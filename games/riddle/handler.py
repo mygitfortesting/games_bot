@@ -1,0 +1,144 @@
+"""Хендлеры игры «🕵️ Детективная логика»."""
+
+from dataclasses import asdict
+
+from aiogram import F, Router, types
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+
+from games.riddle.ai import RiddleRound, check_riddle_attempt, generate_riddle
+from games.riddle.keyboards import (
+    RiddleCb,
+    riddle_finished_kb,
+    riddle_menu_kb,
+    riddle_rule_kb,
+    riddle_solving_kb,
+)
+
+riddle_router = Router(name="riddle")
+
+
+class RiddleStates(StatesGroup):
+    """Состояния FSM для игры «Детективная логика»."""
+
+    solving = State()
+
+
+@riddle_router.callback_query(F.data == RiddleCb.RULES)
+async def rule_riddle(callback: types.CallbackQuery) -> None:
+    """Показывает правила игры «Детективная логика»."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    await callback.message.edit_text(
+        "🕵️ <b>Правила игры «Детективная логика»</b>\n\n"
+        "1. <b>Материалы дела:</b> бот загадывает детективную или логическую загадку "
+        "с неочевидной, но железной логической развязкой.\n"
+        "2. <b>Версия следствия:</b> пиши свои догадки прямо в чат текстом.\n"
+        "3. <b>Критическое правило:</b> бот <b>НЕ даёт подсказок и наводок</b>! "
+        "При неверной версии он лишь скажет, что ответ мимо.\n"
+        "4. <b>Финал:</b> полный разбор откроется только тогда, когда ты назовёшь "
+        "точную причину, либо нажмёшь кнопку «🏳️ Показать ответ».",
+        reply_markup=riddle_rule_kb(),
+        parse_mode="HTML",
+    )
+
+
+@riddle_router.callback_query(F.data == RiddleCb.START)
+async def start_riddle(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Генерирует новую загадку и переводит пользователя в режим отгадывания."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    status_message = await callback.message.answer(
+        "⏳ Детектив изучает материалы дела..."
+    )
+    round_data: RiddleRound = await generate_riddle()
+
+    await state.update_data(
+        riddle_round=asdict(round_data),
+        attempts=0,
+    )
+    await state.set_state(RiddleStates.solving)
+
+    await status_message.delete()
+    await callback.message.answer(
+        f"🕵️ <b>Дело: «{round_data.title}»</b>\n\n"
+        f"{round_data.question}\n\n"
+        f"<i>Напиши свою версию разгадки в чат сообщением:</i>",
+        reply_markup=riddle_solving_kb(),
+        parse_mode="HTML",
+    )
+
+
+@riddle_router.callback_query(F.data == RiddleCb.GIVE_UP)
+async def give_up_riddle(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Сдаться: показывает канонический ответ и сбрасывает состояние FSM."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    await state.set_state(None)
+    data = await state.get_data()
+    riddle_data: dict | None = data.get("riddle_round")
+
+    if not riddle_data:
+        await callback.message.edit_text(
+            "Дело уже закрыто. Начни новое расследование!",
+            reply_markup=riddle_finished_kb(),
+        )
+        return
+
+    title = riddle_data.get("title", "Дело")
+    answer = riddle_data.get("answer", "")
+
+    await callback.message.edit_text(
+        f"🏳️ <b>Дело «{title}» отправлено в архив</b>\n\n"
+        f"💡 <b>Каноническая разгадка:</b>\n{answer}",
+        reply_markup=riddle_finished_kb(),
+        parse_mode="HTML",
+    )
+
+
+@riddle_router.message(RiddleStates.solving, F.text)
+async def process_riddle_guess(message: types.Message, state: FSMContext) -> None:
+    """Проверяет текстовую версию игрока через языковую модель."""
+    if not message.text:
+        return
+
+    data = await state.get_data()
+    riddle_data: dict | None = data.get("riddle_round")
+    if not riddle_data:
+        await state.set_state(None)
+        await message.answer(
+            "Дело не найдено или устарело. Начни новое расследование:",
+            reply_markup=riddle_menu_kb(),
+        )
+        return
+
+    current_attempts: int = int(data.get("attempts", 0))
+    next_attempts = current_attempts + 1
+
+    verdict = await check_riddle_attempt(
+        riddle=riddle_data,
+        user_guess=message.text,
+        attempt_num=next_attempts,
+    )
+
+    if verdict.is_correct:
+        await state.set_state(None)
+        await message.answer(
+            f"🎉 <b>Дело раскрыто!</b> (Попыток: {next_attempts})\n\n{verdict.reply}",
+            reply_markup=riddle_finished_kb(),
+            parse_mode="HTML",
+        )
+    else:
+        await state.update_data(attempts=next_attempts)
+        await message.answer(
+            f"{verdict.reply}\n\n"
+            f"<i>Попытка #{next_attempts}. Попробуй другую версию:</i>",
+            reply_markup=riddle_solving_kb(),
+            parse_mode="HTML",
+        )

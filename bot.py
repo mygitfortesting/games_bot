@@ -18,6 +18,8 @@ from games.courage.handler import courage_router
 from games.courage.keyboards import courage_menu_kb
 from games.echo.handler import echo_router
 from games.echo.keyboards import lab_eho_keyboard
+from games.riddle.handler import riddle_router
+from games.riddle.keyboards import riddle_menu_kb
 from games.truth.handler import truth_router
 from games.truth.keyboards import truth_topics_keyboard
 
@@ -31,6 +33,7 @@ dp = Dispatcher()
 dp.include_router(echo_router)
 dp.include_router(courage_router)
 dp.include_router(truth_router)
+dp.include_router(riddle_router)
 
 
 # CommandStart — готовый встроенный фильтр, который ловит только /start.
@@ -96,6 +99,19 @@ async def open_truth_menu(callback: types.CallbackQuery) -> None:
         await callback.message.answer(
             "✅❌ <b>Правда или ложь</b>\n\nВыбери тему викторины:",
             reply_markup=truth_topics_keyboard(),
+            parse_mode="HTML",
+        )
+
+
+@dp.callback_query(F.data == MainCb.MENU_RIDDLE)
+async def open_riddle_menu(callback: types.CallbackQuery) -> None:
+    await callback.answer()
+    if isinstance(callback.message, types.Message):
+        await callback.message.answer(
+            "🕵️ <b>Детективная логика</b>\n\n"
+            "Тебя ждут запутанные детективные и логические дела. "
+            "Разгадай тайну своими силами без единой подсказки!",
+            reply_markup=riddle_menu_kb(),
             parse_mode="HTML",
         )
 

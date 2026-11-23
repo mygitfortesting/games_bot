@@ -38,7 +38,7 @@ class TruthButton(Enum):
     """Кнопки навигации игры: (текст, сигнал, стиль)."""
 
     NEXT = ("➡️ Дальше", TruthCb.NEXT, "success")
-    CHANGE_TOPIC = ("🔄 Сменить тему", TruthCb.CHOOSE_TOPIC, "primary")
+    CHANGE_TOPIC = ("🔄 Сменить тему", TruthCb.CHOOSE_TOPIC, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text

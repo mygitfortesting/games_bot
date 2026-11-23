@@ -26,6 +26,7 @@ class MainCb(StrEnum):
     MENU_MAIN = "menu:main"
     MENU_PROV_LAB = "menu:lab"
     MENU_TRUTH = "menu:truth"
+    MENU_RIDDLE = "menu:riddle"
     LAB_ECHO = "lab:echo"
     LAB_COURAGE = "lab:courage"
     LAB_PUZZLE = "lab:puzzle"
@@ -34,13 +35,14 @@ class MainCb(StrEnum):
 # Кнопки меню: значение — кортеж (текст, callback_data, стиль).
 # Поля text/cb/style назначаются в __init__, чтобы до них было удобно дотянуться.
 class MainButton(Enum):
-    PROV_LAB = ("🧠 Провокативные игры", MainCb.MENU_PROV_LAB, "success")
-    TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, "success")
+    PROV_LAB = ("🧠 Провокативные игры", MainCb.MENU_PROV_LAB, None)
+    TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
+    RIDDLE = ("🕵️ Детективная логика", MainCb.MENU_RIDDLE, None)
     BACK_TO_MAIN = ("⬅️ Главное меню", MainCb.MENU_MAIN, "primary")
 
-    LAB_ECHO = ("🪞 Эхо-механизм", MainCb.LAB_ECHO, "success")
-    LAB_COURAGE = ("🥷 Тренажёр смелости", MainCb.LAB_COURAGE, "success")
-    LAB_PUZZLE = ("🧩 Психологический пазл", MainCb.LAB_PUZZLE, "success")
+    LAB_ECHO = ("🪞 Эхо-механизм", MainCb.LAB_ECHO, None)
+    LAB_COURAGE = ("🥷 Тренажёр смелости", MainCb.LAB_COURAGE, None)
+    LAB_PUZZLE = ("🧩 Психологический пазл", MainCb.LAB_PUZZLE, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -80,7 +82,11 @@ def add_number_buttons(
 # ⬅️ Главное меню
 def main_menu_keyboard() -> InlineKeyboardMarkup:
     """Клавиатура главного меню бота."""
-    return build_menu(MainButton.PROV_LAB, MainButton.TRUTH_OR_FALSE)
+    return build_menu(
+        MainButton.PROV_LAB,
+        MainButton.TRUTH_OR_FALSE,
+        MainButton.RIDDLE,
+    )
 
 
 # Клавиатура после кнопки 🧠 Провокативная лаборатория
