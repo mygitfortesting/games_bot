@@ -21,12 +21,15 @@ class ButtonSpec(Protocol):
 
 
 # Все callback_data главного меню в одном месте.
-# StrEnum: значения можно сравнивать со строками из Telegram напрямую.
+# Кнопки меню: значение — кортеж (текст, callback_data, стиль).
+# Поля text/cb/style назначаются в __init__, чтобы до них было удобно дотянуться.
 class MainCb(StrEnum):
     MENU_MAIN = "menu:main"
     MENU_PROV_LAB = "menu:lab"
+    MENU_LOGIC_LAB = "menu:logic"
     MENU_TRUTH = "menu:truth"
     MENU_RIDDLE = "menu:riddle"
+    LAB_FORT = "lab:fort"
     LAB_ECHO = "lab:echo"
     LAB_COURAGE = "lab:courage"
     LAB_PUZZLE = "lab:puzzle"
@@ -36,6 +39,7 @@ class MainCb(StrEnum):
 # Поля text/cb/style назначаются в __init__, чтобы до них было удобно дотянуться.
 class MainButton(Enum):
     PROV_LAB = ("🧠 Провокативные игры", MainCb.MENU_PROV_LAB, None)
+    LOGIC_LAB = ("🧩 Логические игры", MainCb.MENU_LOGIC_LAB, None)
     TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
     RIDDLE = ("🕵️ Детективная логика", MainCb.MENU_RIDDLE, None)
     BACK_TO_MAIN = ("⬅️ Главное меню", MainCb.MENU_MAIN, "primary")
@@ -43,6 +47,7 @@ class MainButton(Enum):
     LAB_ECHO = ("🪞 Эхо-механизм", MainCb.LAB_ECHO, None)
     LAB_COURAGE = ("🥷 Тренажёр смелости", MainCb.LAB_COURAGE, None)
     LAB_PUZZLE = ("🧩 Психологический пазл", MainCb.LAB_PUZZLE, None)
+    LAB_FORT = ("🗝 Загадки Старца Фура", MainCb.LAB_FORT, "success")
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -84,8 +89,7 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
     """Клавиатура главного меню бота."""
     return build_menu(
         MainButton.PROV_LAB,
-        MainButton.TRUTH_OR_FALSE,
-        MainButton.RIDDLE,
+        MainButton.LOGIC_LAB,
     )
 
 
@@ -98,4 +102,16 @@ def lab_menu_prov_keyboard() -> InlineKeyboardMarkup:
         MainButton.LAB_PUZZLE,
         MainButton.BACK_TO_MAIN,
         sizes=(2, 1, 1),
+    )
+
+
+# Клавиатура раздела 🧩 Логические игры
+def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
+    """Меню логических игр со списком доступных викторин и загадок."""
+    return build_menu(
+        MainButton.TRUTH_OR_FALSE,
+        MainButton.RIDDLE,
+        MainButton.LAB_FORT,
+        MainButton.BACK_TO_MAIN,
+        sizes=(1, 1, 1, 1),
     )

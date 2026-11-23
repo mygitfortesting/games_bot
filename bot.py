@@ -5,12 +5,15 @@ import logging
 import os
 
 from aiogram import Bot, Dispatcher, F, types
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from dotenv import load_dotenv
 
 from common_keyboards import (
+    MainButton,
     MainCb,
+    build_menu,
+    lab_menu_logic_keyboard,
     lab_menu_prov_keyboard,
     main_menu_keyboard,
 )
@@ -18,6 +21,8 @@ from games.courage.handler import courage_router
 from games.courage.keyboards import courage_menu_kb
 from games.echo.handler import echo_router
 from games.echo.keyboards import lab_eho_keyboard
+from games.fort.handler import fort_router
+from games.fort.keyboards import fort_menu_kb
 from games.riddle.handler import riddle_router
 from games.riddle.keyboards import riddle_menu_kb
 from games.truth.handler import truth_router
@@ -34,6 +39,7 @@ dp.include_router(echo_router)
 dp.include_router(courage_router)
 dp.include_router(truth_router)
 dp.include_router(riddle_router)
+dp.include_router(fort_router)
 
 
 # CommandStart — готовый встроенный фильтр, который ловит только /start.
@@ -45,6 +51,51 @@ async def bot_start(message: types.Message, state: FSMContext) -> None:
     await message.answer(
         f"Привет, {user_name}! Выбери режим игры:",
         reply_markup=main_menu_keyboard(),
+    )
+
+
+@dp.message(Command("prov"))
+async def cmd_prov(message: types.Message, state: FSMContext) -> None:
+    """Команда /prov: открывает раздел провокативных игр."""
+    await state.clear()
+    await message.answer(
+        "🧠 <b>Провокативные игры</b>\n\nВыбери режим тренировки:",
+        reply_markup=lab_menu_prov_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("logic"))
+async def cmd_logic(message: types.Message, state: FSMContext) -> None:
+    """Команда /logic: открывает раздел логических игр."""
+    await state.clear()
+    await message.answer(
+        "🧩 <b>Логические игры</b>\n\nВыбери игру:",
+        reply_markup=lab_menu_logic_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("help"))
+async def cmd_help(message: types.Message) -> None:
+    """Команда /help: краткая справка по всем играм бота."""
+    help_text = (
+        "ℹ️ <b>Справка по играм бота</b>\n\n"
+        "🪞 <b>Эхо-механизм</b> — угадай общий психологический паттерн "
+        "в 4 репликах персонажа.\n\n"
+        "🥷 <b>Тренажёр смелости</b> — ответь клиенту провокативной фразой "
+        "с учётом ограничения и получи разбор супервизора.\n\n"
+        "✅❌ <b>Правда или ложь</b> — блиц-викторина с фактами и мифами "
+        "по 16 темам.\n\n"
+        "🕵️ <b>Детективная логика</b> — логические загадки без подсказок "
+        "до точной разгадки.\n\n"
+        "🗝 <b>Загадки Старца Фура</b> — атмосферные образные загадки "
+        "в духе «Форт Боярд» без единой подсказки."
+    )
+    await message.answer(
+        help_text,
+        reply_markup=build_menu(MainButton.BACK_TO_MAIN),
+        parse_mode="HTML",
     )
 
 
@@ -116,10 +167,46 @@ async def open_riddle_menu(callback: types.CallbackQuery) -> None:
         )
 
 
+@dp.callback_query(F.data == MainCb.LAB_FORT)
+async def open_fort_menu(callback: types.CallbackQuery) -> None:
+    await callback.answer()
+    if isinstance(callback.message, types.Message):
+        await callback.message.answer(
+            "🗝 <b>Загадки Старца Фура</b>\n\n"
+            "Хранитель башни форта Боярд приготовил для тебя поэтичные "
+            "образные загадки. Сумеешь ли ты добыть ключ без единой подсказки?",
+            reply_markup=fort_menu_kb(),
+            parse_mode="HTML",
+        )
+
+
+async def set_main_menu(bot: Bot) -> None:
+    """Устанавливает командное меню бота (кнопка Menu в интерфейсе Telegram)."""
+    commands = [
+        types.BotCommand(command="start", description="🏠 Главное меню"),
+        types.BotCommand(command="prov", description="🧠 Провокативные игры"),
+        types.BotCommand(command="logic", description="🧩 Логические игры"),
+        types.BotCommand(command="help", description="ℹ️ Справка по играм"),
+    ]
+    await bot.set_my_commands(commands)
+
+
+@dp.callback_query(F.data == MainCb.MENU_LOGIC_LAB)
+async def open_logic_lab_menu(callback: types.CallbackQuery) -> None:
+    await callback.answer()
+    if isinstance(callback.message, types.Message):
+        await callback.message.edit_text(
+            "🧩 <b>Логические игры</b>\n\nВыбери игру:",
+            reply_markup=lab_menu_logic_keyboard(),
+            parse_mode="HTML",
+        )
+
+
 async def main() -> None:
     """Собирает бота и запускает long polling."""
     logging.basicConfig(level=logging.INFO)
     bot = Bot(token=TOKEN)
+    await set_main_menu(bot)
     # drop_pending_updates: не обрабатываем накопившиеся апдейты прошлых запусков.
     await dp.start_polling(bot, drop_pending_updates=True)
 
