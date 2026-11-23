@@ -35,12 +35,12 @@ class MainCb(StrEnum):
 # Поля text/cb/style назначаются в __init__, чтобы до них было удобно дотянуться.
 class MainButton(Enum):
     PROV_LAB = ("🧠 Провокативные игры", MainCb.MENU_PROV_LAB, "success")
-    TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, "danger")
+    TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, "success")
     BACK_TO_MAIN = ("⬅️ Главное меню", MainCb.MENU_MAIN, "primary")
 
     LAB_ECHO = ("🪞 Эхо-механизм", MainCb.LAB_ECHO, "success")
     LAB_COURAGE = ("🥷 Тренажёр смелости", MainCb.LAB_COURAGE, "success")
-    LAB_PUZZLE = ("🧩 Психологический пазл", MainCb.LAB_PUZZLE, "danger")
+    LAB_PUZZLE = ("🧩 Психологический пазл", MainCb.LAB_PUZZLE, "success")
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text

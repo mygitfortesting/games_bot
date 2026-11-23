@@ -18,6 +18,8 @@ from games.courage.handler import courage_router
 from games.courage.keyboards import courage_menu_kb
 from games.echo.handler import echo_router
 from games.echo.keyboards import lab_eho_keyboard
+from games.truth.handler import truth_router
+from games.truth.keyboards import truth_topics_keyboard
 
 # загружает переменные окружения из локального файла .env
 # в системное окружение процесса (os.environ).
@@ -28,6 +30,7 @@ dp = Dispatcher()
 # Роутеры игр подключаем ДО хендлеров ниже: порядок регистрации = порядок фильтрации.
 dp.include_router(echo_router)
 dp.include_router(courage_router)
+dp.include_router(truth_router)
 
 
 # CommandStart — готовый встроенный фильтр, который ловит только /start.
@@ -82,6 +85,17 @@ async def open_courage_menu(callback: types.CallbackQuery) -> None:
         await callback.message.answer(
             "🥷 Игра <b>Тренажер смелости</b>:",
             reply_markup=courage_menu_kb(),
+            parse_mode="HTML",
+        )
+
+
+@dp.callback_query(F.data == MainCb.MENU_TRUTH)
+async def open_truth_menu(callback: types.CallbackQuery) -> None:
+    await callback.answer()
+    if isinstance(callback.message, types.Message):
+        await callback.message.answer(
+            "✅❌ <b>Правда или ложь</b>\n\nВыбери тему викторины:",
+            reply_markup=truth_topics_keyboard(),
             parse_mode="HTML",
         )
 
