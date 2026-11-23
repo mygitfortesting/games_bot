@@ -1,22 +1,17 @@
-import json
-import os
 from dataclasses import dataclass
 
-from dotenv import load_dotenv
-from openai import AsyncOpenAI
-
-load_dotenv()
+from services.ai_client import ask_ai_json
 
 
 @dataclass(frozen=True)
 class EchoRound:
-    phrases: list[str]  # 4 реплики одного персонажа
-    options: list[str]  # 4 варианта психологического механизма
-    correct_index: int  # индекс правильного ответа (0..3)
-    explanation: str  # разбор после выбора игрока
+    phrases: list[str]
+    options: list[str]
+    correct_index: int
+    explanation: str
 
 
-SYSTEM_PROMPT = """
+SYSTEM_ECHO_PROMPT = """
 Ты — супервизор и мастер провокативной психологии (школа Фрэнка Фарелли).
 Сгенерируй сложный, тонкий раунд для игры «Эхо — найди повторяющийся механизм».
 
@@ -55,36 +50,19 @@ SYSTEM_PROMPT = """
 
 async def generate_echo_round() -> EchoRound:
     """Запрашивает у OpenRouter новый раунд игры «Эхо»."""
-    client = AsyncOpenAI(
-        api_key=os.getenv("AI_API_KEY", ""),
-        base_url=os.getenv("AI_BASE_URL", ""),
-    )
-    model = os.getenv("AI_MODEL", "")
-
     for attempt in range(2):
-        response = await client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": "Сгенерируй новый уникальный кейс."},
-            ],
-            response_format={"type": "json_object"},
+        data = await ask_ai_json(
+            SYSTEM_ECHO_PROMPT, "Сгенерируй новый уникальный кейс."
         )
-        raw = response.choices[0].message.content or "{}"
-        start = raw.find("{")
-        end = raw.rfind("}")
-        cleaned = raw[start : end + 1] if start != -1 and end != -1 else raw
-
         try:
-            data = json.loads(cleaned, strict=False)
             return EchoRound(
                 phrases=data["phrases"],
                 options=data["options"],
                 correct_index=int(data["correct_index"]),
                 explanation=data["explanation"],
             )
-        except (json.JSONDecodeError, KeyError, ValueError):
+        except (KeyError, ValueError, TypeError):
             if attempt == 1:
                 raise
 
-    raise RuntimeError("Не удалось получить корректный JSON от модели")
+    raise RuntimeError("Некорректная структура JSON для игры «Эхо»")

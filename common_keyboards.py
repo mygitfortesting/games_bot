@@ -1,0 +1,83 @@
+from enum import Enum, StrEnum
+from typing import Protocol
+
+from aiogram.filters.callback_data import CallbackData
+from aiogram.types import InlineKeyboardMarkup
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+
+class ButtonSpec(Protocol):
+    """Любой Enum кнопки с полями text, cb и style."""
+
+    @property
+    def text(self) -> str: ...
+    @property
+    def cb(self) -> str: ...
+    @property
+    def style(self) -> str | None: ...
+
+
+class MainCb(StrEnum):
+    MENU_MAIN = "menu:main"
+    MENU_PROV_LAB = "menu:lab"
+    MENU_TRUTH = "menu:truth"
+    LAB_ECHO = "lab:echo"
+    LAB_COURAGE = "lab:courage"
+    LAB_PUZZLE = "lab:puzzle"
+
+
+class MainButton(Enum):
+    PROV_LAB = ("🧠 Провокативные игры", MainCb.MENU_PROV_LAB, "success")
+    TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, "danger")
+    BACK_TO_MAIN = ("⬅️ Главное меню", MainCb.MENU_MAIN, "primary")
+
+    LAB_ECHO = ("🪞 Эхо-механизм", MainCb.LAB_ECHO, "success")
+    LAB_COURAGE = ("🥷 Тренажёр смелости", MainCb.LAB_COURAGE, "success")
+    LAB_PUZZLE = ("🧩 Психологический пазл", MainCb.LAB_PUZZLE, "danger")
+
+    def __init__(self, text: str, cb: str, style: str | None) -> None:
+        self.text = text
+        self.cb = cb
+        self.style = style
+
+
+def add_button(builder: InlineKeyboardBuilder, item: ButtonSpec) -> None:
+    builder.button(text=item.text, callback_data=item.cb, style=item.style)
+
+
+def build_menu(
+    *buttons: ButtonSpec, sizes: tuple[int, ...] = (1,)
+) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for item in buttons:
+        add_button(builder, item)
+    builder.adjust(*sizes)
+    return builder.as_markup()
+
+
+def add_number_buttons(
+    builder: InlineKeyboardBuilder,
+    count: int,
+    callback_factory: type[CallbackData],
+) -> None:
+    for index in range(count):
+        builder.button(
+            text=str(index + 1),
+            callback_data=callback_factory(choice=index).pack(),
+        )
+
+
+# ⬅️ Главное меню
+def main_menu_keyboard() -> InlineKeyboardMarkup:
+    return build_menu(MainButton.PROV_LAB, MainButton.TRUTH_OR_FALSE)
+
+
+# Клавиатура после кнопки 🧠 Провокативная лаборатория
+def lab_menu_prov_keyboard() -> InlineKeyboardMarkup:
+    return build_menu(
+        MainButton.LAB_ECHO,
+        MainButton.LAB_COURAGE,
+        MainButton.LAB_PUZZLE,
+        MainButton.BACK_TO_MAIN,
+        sizes=(2, 1, 1),
+    )

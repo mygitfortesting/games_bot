@@ -1,0 +1,103 @@
+from dataclasses import asdict
+
+from aiogram import F, Router, types
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+
+from common_keyboards import MainButton, build_menu
+from games.courage.ai import (
+    CourageFeedback,
+    CourageRound,
+    evaluate_courage_reply,
+    generate_courage_round,
+)
+from games.courage.keyboards import (
+    CourageCb,
+    courage_after_reply_kb,
+    courage_rule_kb,
+)
+
+courage_router = Router()
+
+
+class CourageStates(StatesGroup):
+    waiting_reply = State()
+
+
+@courage_router.callback_query(F.data == CourageCb.RULES)
+async def rule_courage(callback: types.CallbackQuery) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+    await callback.message.edit_text(
+        "🥷 <b>Правила и механика «Тренажёра смелости»</b>\n\n"
+        "1. <b>Кейс клиента:</b> бот даёт фразу клиента и игровое ограничение.\n"
+        "2. <b>Твой ход:</b> напиши в чат свой провокативный ответ текстом, "
+        "соблюдая ограничение.\n"
+        "3. <b>Разбор супервизора:</b> ИИ раскроет скрытое противоречие клиента "
+        "и оценит твою реплику по 3 шкалам: <i>Неожиданность</i>, "
+        "<i>Попадание в противоречие</i> и <i>Контакт/дозировка</i>.",
+        reply_markup=courage_rule_kb(),
+        parse_mode="HTML",
+    )
+
+
+@courage_router.callback_query(F.data == CourageCb.START)
+async def start_courage(callback: types.CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    status_message = await callback.message.answer("⏳ Генерирую случай клиента...")
+    round_data: CourageRound = await generate_courage_round()
+
+    # Сохраняем кейс в память и переводим игрока в режим ожидания текстового ответа
+    await state.update_data(courage_round=asdict(round_data))
+    await state.set_state(CourageStates.waiting_reply)
+    await status_message.delete()
+
+    await callback.message.answer(
+        f"🥷 <b>Тренажёр смелости</b>\n\n"
+        f"🗣 <b>Клиент говорит:</b>\n«{round_data.client_phrase}»\n\n"
+        f"⛔ <b>Ограничение:</b> {round_data.constraint}\n"
+        f"🎯 <b>Задание:</b> {round_data.task}\n\n"
+        f"<i>Напиши свой провокативный ответ сообщением в чат:</i>",
+        reply_markup=build_menu(MainButton.BACK_TO_MAIN),
+        parse_mode="HTML",
+    )
+
+
+@courage_router.message(CourageStates.waiting_reply, F.text)
+async def check_courage_answer(message: types.Message, state: FSMContext) -> None:
+    if not message.text:
+        return
+
+    data = await state.get_data()
+    round_data: dict | None = data.get("courage_round")
+    if not round_data:
+        await state.set_state(None)
+        await message.answer(
+            "Кейс устарел. Нажми «Сгенерировать случай», чтобы начать заново.",
+            reply_markup=courage_after_reply_kb(),
+        )
+        return
+
+    status_message = await message.answer("⏳ Супервизор анализирует твой ход...")
+    feedback: CourageFeedback = await evaluate_courage_reply(
+        round_data=round_data,
+        user_reply=message.text,
+    )
+    await state.set_state(None)
+    await status_message.delete()
+
+    await message.answer(
+        f"📊 <b>Оценка супервизора:</b>\n"
+        f"• Неожиданность: <b>{feedback.unexpectedness}/10</b>\n"
+        f"• Попадание в противоречие: <b>{feedback.contradiction_hit}/10</b>\n"
+        f"• Контакт и дозировка: <b>{feedback.contact_dosage}/10</b>\n\n"
+        f"🔍 <b>Скрытое противоречие клиента:</b>\n{round_data['hidden_contradiction']}\n\n"
+        f"💡 <b>Разбор твоей реплики:</b>\n{feedback.review}\n\n"
+        f"🎭 <b>Пример хода в духе Фарелли:</b>\n<i>«{feedback.example_reply}»</i>",
+        reply_markup=courage_after_reply_kb(),
+        parse_mode="HTML",
+    )

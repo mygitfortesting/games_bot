@@ -4,15 +4,18 @@ import os
 
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import CommandStart
+from aiogram.fsm.context import FSMContext
 from dotenv import load_dotenv
 
-from handlers.echo_handler import echo_router
-from keyboards import (
-    Cb,
-    lab_eho_keyboard,
+from common_keyboards import (
+    MainCb,
     lab_menu_prov_keyboard,
     main_menu_keyboard,
 )
+from games.courage.handler import courage_router
+from games.courage.keyboards import courage_menu_kb
+from games.echo.handler import echo_router
+from games.echo.keyboards import lab_eho_keyboard
 
 # загружает переменные окружения из локального файла .env
 # в системное окружение процесса (os.environ).
@@ -21,6 +24,7 @@ TOKEN = os.getenv("BOT_TOKEN", "")
 
 dp = Dispatcher()
 dp.include_router(echo_router)
+dp.include_router(courage_router)
 
 # • dp.message — ящик для входящих сообщений (текст, фото, стикеры, команды).
 # • dp.callback_query — ящик для нажатий на инлайн-кнопки.
@@ -34,7 +38,8 @@ dp.include_router(echo_router)
 
 # CommandStart готовый встроенный фильтр, который ловит только /start
 @dp.message(CommandStart())
-async def bot_start(message: types.Message) -> None:
+async def bot_start(message: types.Message, state: FSMContext) -> None:
+    await state.clear()
     user_name = message.from_user.first_name if message.from_user else "друг"
     await message.answer(
         f"Привет, {user_name}! Выбери режим игры:",
@@ -42,9 +47,9 @@ async def bot_start(message: types.Message) -> None:
     )
 
 
-# Возврат в главное меню по кнопке "⬅️ Главное меню"
-@dp.callback_query(F.data == Cb.MENU_MAIN)
-async def back_to_main_menu(callback: types.CallbackQuery) -> None:
+@dp.callback_query(F.data == MainCb.MENU_MAIN)
+async def back_to_main_menu(callback: types.CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
     await callback.answer()
     if isinstance(callback.message, types.Message):
         await callback.message.edit_text(
@@ -53,8 +58,7 @@ async def back_to_main_menu(callback: types.CallbackQuery) -> None:
         )
 
 
-# Вход в провокативные игры
-@dp.callback_query(F.data == Cb.MENU_PROV_LAB)
+@dp.callback_query(F.data == MainCb.MENU_PROV_LAB)
 async def open_prov_lab_menu(callback: types.CallbackQuery) -> None:
     await callback.answer()
     if isinstance(callback.message, types.Message):
@@ -65,8 +69,7 @@ async def open_prov_lab_menu(callback: types.CallbackQuery) -> None:
         )
 
 
-# Вход в игру "ЭХО"
-@dp.callback_query(F.data == Cb.LAB_ECHO)
+@dp.callback_query(F.data == MainCb.LAB_ECHO)
 async def open_eho_menu(callback: types.CallbackQuery) -> None:
     await callback.answer()
     if isinstance(callback.message, types.Message):
@@ -77,10 +80,21 @@ async def open_eho_menu(callback: types.CallbackQuery) -> None:
         )
 
 
+@dp.callback_query(F.data == MainCb.LAB_COURAGE)
+async def open_courage_menu(callback: types.CallbackQuery) -> None:
+    await callback.answer()
+    if isinstance(callback.message, types.Message):
+        await callback.message.answer(
+            "🥷 Игра <b>Тренажер смелости</b>:",
+            reply_markup=courage_menu_kb(),
+            parse_mode="HTML",
+        )
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     bot = Bot(token=TOKEN)
-    await dp.start_polling(bot)  # запускает бесконечный опрос серверов Telegram
+    await dp.start_polling(bot, drop_pending_updates=True)
 
 
 if __name__ == "__main__":

@@ -3,19 +3,19 @@ from dataclasses import asdict
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 
-from keyboards import (
-    Cb,
+from games.echo.ai import EchoRound, generate_echo_round
+from games.echo.keyboards import (
     EchoCallback,
+    EchoCb,
     echo_after_answer_keyboard,
     lab_echo_answer_keyboard,
     lab_echo_rule,
 )
-from services.ai_echo import EchoRound, generate_echo_round
 
 echo_router = Router()
 
 
-@echo_router.callback_query(F.data == Cb.LAB_ECHO_RULES)
+@echo_router.callback_query(F.data == EchoCb.RULES)
 async def rule_echo(callback: types.CallbackQuery) -> None:
     await callback.answer()
     if not isinstance(callback.message, types.Message):
@@ -36,7 +36,7 @@ async def rule_echo(callback: types.CallbackQuery) -> None:
 
 
 # Хендлер старта игры "ЭХО"
-@echo_router.callback_query(F.data == Cb.LAB_ECHO_START)
+@echo_router.callback_query(F.data == EchoCb.START)
 async def start_echo(callback: types.CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
     if not isinstance(callback.message, types.Message):
