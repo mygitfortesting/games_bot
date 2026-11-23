@@ -26,15 +26,6 @@ dp = Dispatcher()
 dp.include_router(echo_router)
 dp.include_router(courage_router)
 
-# • dp.message — ящик для входящих сообщений (текст, фото, стикеры, команды).
-# • dp.callback_query — ящик для нажатий на инлайн-кнопки.
-# • dp.edited_message — ящик для отредактированных сообщений.
-
-
-# message.answer(...)	Отправляет новое сообщение вниз чата.
-# callback.message.edit_text(...)
-# Перезаписывает текст и кнопки уже существующего сообщения, на котором нажали кнопку.
-
 
 # CommandStart готовый встроенный фильтр, который ловит только /start
 @dp.message(CommandStart())
