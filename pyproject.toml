@@ -1,0 +1,13 @@
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",   # ошибки стиля PEP 8
+    "F",   # неиспользуемые импорты и переменные (Pyflakes)
+    "I",   # красивая сортировка импортов (isort)
+    "UP",  # современный синтаксис Python (pyupgrade)
+    "B",   # частые баги и ловушки (flake8-bugbear)
+    "SIM", # упрощение громоздких конструкций
+]

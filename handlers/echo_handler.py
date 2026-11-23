@@ -1,0 +1,106 @@
+from dataclasses import asdict
+
+from aiogram import F, Router, types
+from aiogram.fsm.context import FSMContext
+
+from keyboards import (
+    Cb,
+    EchoCallback,
+    echo_after_answer_keyboard,
+    lab_echo_answer_keyboard,
+    lab_echo_rule,
+)
+from services.ai_echo import EchoRound, generate_echo_round
+
+echo_router = Router()
+
+
+@echo_router.callback_query(F.data == Cb.LAB_ECHO_RULES)
+async def rule_echo(callback: types.CallbackQuery) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+    await callback.message.edit_text(
+        "🪞 <b>Правила и механика игры «Эхо»</b>\n\n"
+        "1. <b>Кейс персонажа:</b> ИИ придумывает одного героя и 4 его жизненные реплики "
+        "из разных ситуаций (работа, семья, друзья, быт).\n"
+        "2. <b>Поиск паттерна:</b> все 4 фразы маскируются под логику или обстоятельства, "
+        "но за ними стоит <b>один общий психологический механизм</b>.\n"
+        "3. <b>Выбор хода:</b> изучи 4 варианта ответа и нажми кнопку с номером "
+        "(<b>1–4</b>), который точнее всего бьёт в корень сценария.\n"
+        "4. <b>Супервизия:</b> после выбора бот откроет разбор — как этот механизм "
+        "проявился в каждой реплике и почему остальные варианты были ловушками.",
+        reply_markup=lab_echo_rule(),
+        parse_mode="HTML",
+    )
+
+
+# Хендлер старта игры "ЭХО"
+@echo_router.callback_query(F.data == Cb.LAB_ECHO_START)
+async def start_echo(callback: types.CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    status_message = await callback.message.answer("⏳ Генерирую кейс...")
+    round_data: EchoRound = await generate_echo_round()
+
+    # Сохраняем раунд в память пользователя, чтобы потом проверить ответ
+    await state.update_data(echo_round=asdict(round_data))
+
+    phrases_text = "\n".join(
+        f"{num}. «{phrase}»" for num, phrase in enumerate(round_data.phrases, start=1)
+    )
+    options_text = "\n".join(
+        f"<b>{num}.</b> {option}"
+        for num, option in enumerate(round_data.options, start=1)
+    )
+    await status_message.delete()
+    await callback.message.answer(
+        f"🪞 <b>Эхо — найди повторяющийся механизм</b>\n\n"
+        f"<b>Высказывания персонажа:</b>\n{phrases_text}\n\n"
+        f"<b>Варианты ответа:</b>\n{options_text}\n\n"
+        f"<i>Выбери номер правильного механизма:</i>",
+        reply_markup=lab_echo_answer_keyboard(round_data.options),
+        parse_mode="HTML",
+    )
+
+
+# Хендлер проверки ответа игрока
+@echo_router.callback_query(EchoCallback.filter())
+async def check_echo_answer(
+    callback: types.CallbackQuery,
+    callback_data: EchoCallback,
+    state: FSMContext,
+) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    data = await state.get_data()
+    round_data: dict | None = data.get("echo_round")
+    if not round_data:
+        await callback.message.answer(
+            "Раунд устарел. Нажми «Сгенерировать высказывания», чтобы начать заново.",
+            reply_markup=echo_after_answer_keyboard(),
+        )
+        return
+
+    options: list[str] = round_data["options"]
+    correct_index: int = round_data["correct_index"]
+    chosen_text = options[callback_data.choice]
+    correct_text = options[correct_index]
+
+    if callback_data.choice == correct_index:
+        header = "✅ <b>Верно! Ты точно поймала механизм.</b>"
+    else:
+        header = "❌ <b>Не совсем!</b>"
+
+    await callback.message.answer(
+        f"{header}\n\n"
+        f"Твой выбор: <i>{chosen_text}</i>\n"
+        f"Правильный ответ: <b>{correct_text}</b>\n\n"
+        f"💡 <b>Разбор:</b>\n{round_data['explanation']}",
+        reply_markup=echo_after_answer_keyboard(),
+        parse_mode="HTML",
+    )
