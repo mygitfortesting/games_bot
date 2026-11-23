@@ -5,6 +5,8 @@ from services.ai_client import ask_ai_json
 
 @dataclass(frozen=True)
 class CourageRound:
+    """Кейс «Тренажёра смелости»: реплика клиента, ограничение и задание."""
+
     client_phrase: str
     hidden_contradiction: str
     constraint: str
@@ -13,6 +15,8 @@ class CourageRound:
 
 @dataclass(frozen=True)
 class CourageFeedback:
+    """Оценка супервизора: три шкалы 1..10 и текстовый разбор."""
+
     unexpectedness: int  # 1..10
     contradiction_hit: int  # 1..10
     contact_dosage: int  # 1..10
@@ -64,7 +68,7 @@ SYSTEM_COURAGE_EVAL_PROMPT = """
 
 
 async def generate_courage_round() -> CourageRound:
-    """Генерирует кейс для «Тренажёра смелости»."""
+    """Генерирует кейс для «Тренажёра смелости» (с ретраем на 2 попытки)."""
     for attempt in range(2):
         data = await ask_ai_json(
             SYSTEM_COURAGE_GEN_PROMPT, "Сгенерируй новый уникальный кейс."
@@ -95,6 +99,7 @@ async def evaluate_courage_reply(round_data: dict, user_reply: str) -> CourageFe
     for attempt in range(2):
         data = await ask_ai_json(SYSTEM_COURAGE_EVAL_PROMPT, user_prompt)
         try:
+            # Числовые шкалы приходят строками/float — приводим к int явно.
             return CourageFeedback(
                 unexpectedness=int(data["unexpectedness"]),
                 contradiction_hit=int(data["contradiction_hit"]),

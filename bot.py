@@ -1,3 +1,5 @@
+"""Точка входа: запуск бота и хендлеры главного меню."""
+
 import asyncio
 import logging
 import os
@@ -23,11 +25,13 @@ load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN", "")
 
 dp = Dispatcher()
+# Роутеры игр подключаем ДО хендлеров ниже: порядок регистрации = порядок фильтрации.
 dp.include_router(echo_router)
 dp.include_router(courage_router)
 
 
-# CommandStart готовый встроенный фильтр, который ловит только /start
+# CommandStart — готовый встроенный фильтр, который ловит только /start.
+# При старте очищаем FSM: предыдущие игры не должны «висеть» в состоянии ожидания.
 @dp.message(CommandStart())
 async def bot_start(message: types.Message, state: FSMContext) -> None:
     await state.clear()
@@ -83,8 +87,10 @@ async def open_courage_menu(callback: types.CallbackQuery) -> None:
 
 
 async def main() -> None:
+    """Собирает бота и запускает long polling."""
     logging.basicConfig(level=logging.INFO)
     bot = Bot(token=TOKEN)
+    # drop_pending_updates: не обрабатываем накопившиеся апдейты прошлых запусков.
     await dp.start_polling(bot, drop_pending_updates=True)
 
 

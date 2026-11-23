@@ -28,11 +28,14 @@ class EchoButton(Enum):
 
 
 class EchoCallback(CallbackData, prefix="echo"):
+    """Фабрика callback_data с номером выбранного варианта (choice)."""
+
     choice: int
 
 
 # Клавиатура для игры 🪞 Эхо-механизм
 def lab_eho_keyboard() -> InlineKeyboardMarkup:
+    """Стартовое меню игры «Эхо»."""
     return build_menu(
         EchoButton.RULES,
         EchoButton.START,
@@ -43,6 +46,7 @@ def lab_eho_keyboard() -> InlineKeyboardMarkup:
 
 # Правила для игры 🪞 Эхо-механизм
 def lab_echo_rule() -> InlineKeyboardMarkup:
+    """Клавиатура на экране правил: начать игру или вернуться в меню."""
     return build_menu(
         EchoButton.START,
         MainButton.BACK_TO_MAIN,
@@ -52,6 +56,7 @@ def lab_echo_rule() -> InlineKeyboardMarkup:
 def lab_echo_answer_keyboard(options: list[str]) -> InlineKeyboardMarkup:
     """Ряд цифр 1..N для «Эхо» + кнопки навигации из Enum."""
     builder = InlineKeyboardBuilder()
+    # Ряд кнопок-цифр: каждая упаковывает номер варианта через EchoCallback.
     add_number_buttons(builder, len(options), EchoCallback)
     add_button(builder, EchoButton.NEXT)
     add_button(builder, MainButton.BACK_TO_MAIN)
@@ -61,4 +66,5 @@ def lab_echo_answer_keyboard(options: list[str]) -> InlineKeyboardMarkup:
 
 # Клавиатура после ответа в игру 🪞 Эхо: сыграть ещё раунд или вернуться в меню
 def echo_after_answer_keyboard() -> InlineKeyboardMarkup:
+    """Клавиатура после ответа: сыграть ещё раунд или вернуться в меню."""
     return build_menu(EchoButton.NEXT, MainButton.BACK_TO_MAIN)

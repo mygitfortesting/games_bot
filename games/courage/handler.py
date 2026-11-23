@@ -1,3 +1,5 @@
+"""Хендлеры игры «🥷 Тренажёр смелости» (с использованием FSM)."""
+
 from dataclasses import asdict
 
 from aiogram import F, Router, types
@@ -17,10 +19,13 @@ from games.courage.keyboards import (
     courage_rule_kb,
 )
 
-courage_router = Router()
+courage_router = Router(name="courage")
 
 
+# FSM-состояние: бот ждёт от игрока текстовый ответ на реплику клиента.
 class CourageStates(StatesGroup):
+    """Состояния игрока в «Тренажёре смелости»."""
+
     waiting_reply = State()
 
 
@@ -42,6 +47,8 @@ async def rule_courage(callback: types.CallbackQuery) -> None:
     )
 
 
+# После генерации кейса переводим игрока в состояние waiting_reply:
+# теперь обычное текстовое сообщение трактуется как ответ на кейс.
 @courage_router.callback_query(F.data == CourageCb.START)
 async def start_courage(callback: types.CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
@@ -67,6 +74,7 @@ async def start_courage(callback: types.CallbackQuery, state: FSMContext) -> Non
     )
 
 
+# Ловим только текстовые сообщения в состоянии waiting_reply.
 @courage_router.message(CourageStates.waiting_reply, F.text)
 async def check_courage_answer(message: types.Message, state: FSMContext) -> None:
     if not message.text:
@@ -75,6 +83,7 @@ async def check_courage_answer(message: types.Message, state: FSMContext) -> Non
     data = await state.get_data()
     round_data: dict | None = data.get("courage_round")
     if not round_data:
+        # Кейс потерян (FSM очищен) — сбрасываем состояние и просим начать заново.
         await state.set_state(None)
         await message.answer(
             "Кейс устарел. Нажми «Сгенерировать случай», чтобы начать заново.",
@@ -87,6 +96,7 @@ async def check_courage_answer(message: types.Message, state: FSMContext) -> Non
         round_data=round_data,
         user_reply=message.text,
     )
+    # Разбор получен — выводим игрока из FSM-ожидания.
     await state.set_state(None)
     await status_message.delete()
 

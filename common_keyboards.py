@@ -1,3 +1,6 @@
+"""Общие клавиатуры и кнопки главного меню."""
+
+from collections.abc import Callable
 from enum import Enum, StrEnum
 from typing import Protocol
 
@@ -17,6 +20,8 @@ class ButtonSpec(Protocol):
     def style(self) -> str | None: ...
 
 
+# Все callback_data главного меню в одном месте.
+# StrEnum: значения можно сравнивать со строками из Telegram напрямую.
 class MainCb(StrEnum):
     MENU_MAIN = "menu:main"
     MENU_PROV_LAB = "menu:lab"
@@ -26,6 +31,8 @@ class MainCb(StrEnum):
     LAB_PUZZLE = "lab:puzzle"
 
 
+# Кнопки меню: значение — кортеж (текст, callback_data, стиль).
+# Поля text/cb/style назначаются в __init__, чтобы до них было удобно дотянуться.
 class MainButton(Enum):
     PROV_LAB = ("🧠 Провокативные игры", MainCb.MENU_PROV_LAB, "success")
     TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, "danger")
@@ -42,12 +49,14 @@ class MainButton(Enum):
 
 
 def add_button(builder: InlineKeyboardBuilder, item: ButtonSpec) -> None:
+    """Добавляет одну кнопку Enum-спекификации в билдер."""
     builder.button(text=item.text, callback_data=item.cb, style=item.style)
 
 
 def build_menu(
     *buttons: ButtonSpec, sizes: tuple[int, ...] = (1,)
 ) -> InlineKeyboardMarkup:
+    """Собирает готовую клавиатуру из кнопок; sizes задаёт раскладку по строкам."""
     builder = InlineKeyboardBuilder()
     for item in buttons:
         add_button(builder, item)
@@ -58,8 +67,9 @@ def build_menu(
 def add_number_buttons(
     builder: InlineKeyboardBuilder,
     count: int,
-    callback_factory: type[CallbackData],
+    callback_factory: Callable[..., CallbackData],
 ) -> None:
+    """Добавляет кнопки-номера 1..count для любой игры."""
     for index in range(count):
         builder.button(
             text=str(index + 1),
@@ -69,11 +79,13 @@ def add_number_buttons(
 
 # ⬅️ Главное меню
 def main_menu_keyboard() -> InlineKeyboardMarkup:
+    """Клавиатура главного меню бота."""
     return build_menu(MainButton.PROV_LAB, MainButton.TRUTH_OR_FALSE)
 
 
 # Клавиатура после кнопки 🧠 Провокативная лаборатория
 def lab_menu_prov_keyboard() -> InlineKeyboardMarkup:
+    """Меню «Провокативной лаборатории» со списком игр."""
     return build_menu(
         MainButton.LAB_ECHO,
         MainButton.LAB_COURAGE,

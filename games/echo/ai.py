@@ -5,6 +5,8 @@ from services.ai_client import ask_ai_json
 
 @dataclass(frozen=True)
 class EchoRound:
+    """Один раунд игры «Эхо», собранный из JSON-ответа модели."""
+
     phrases: list[str]
     options: list[str]
     correct_index: int
@@ -42,19 +44,24 @@ SYSTEM_ECHO_PROMPT = """
   "phrases": ["реплика 1", "реплика 2", "реплика 3", "реплика 4"],
   "options": ["вариант 1", "вариант 2", "вариант 3", "вариант 4"],
   "correct_index": 0,
-  "explanation": "Разбор: какой общий стержень объединяет все 4 реплики и почему 
+  "explanation": "Разбор: какой общий стержень объединяет все 4 реплики и почему
   остальные варианты не подходят ко всем ситуациям сразу."
 }
 """.strip()
 
 
 async def generate_echo_round() -> EchoRound:
-    """Запрашивает у OpenRouter новый раунд игры «Эхо»."""
+    """Запрашивает у OpenRouter новый раунд игры «Эхо».
+
+    Ретраим дважды: модель может вернуть битый JSON или пропустить поле.
+    """
     for attempt in range(2):
         data = await ask_ai_json(
             SYSTEM_ECHO_PROMPT, "Сгенерируй новый уникальный кейс."
         )
         try:
+            # Валидация структуры: при KeyError/TypeError считаем ответ браком
+            # и просим модель сгенерировать раунд заново.
             return EchoRound(
                 phrases=data["phrases"],
                 options=data["options"],

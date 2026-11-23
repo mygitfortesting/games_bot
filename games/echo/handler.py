@@ -1,3 +1,5 @@
+"""Хендлеры игры «🪞 Эхо-механизм»."""
+
 from dataclasses import asdict
 
 from aiogram import F, Router, types
@@ -12,9 +14,10 @@ from games.echo.keyboards import (
     lab_echo_rule,
 )
 
-echo_router = Router()
+echo_router = Router(name="echo")
 
 
+# Показ правил игры: редактируем текущее сообщение, а не шлём новое.
 @echo_router.callback_query(F.data == EchoCb.RULES)
 async def rule_echo(callback: types.CallbackQuery) -> None:
     await callback.answer()
@@ -35,7 +38,7 @@ async def rule_echo(callback: types.CallbackQuery) -> None:
     )
 
 
-# Хендлер старта игры "ЭХО"
+# Хендлер старта игры «ЭХО»: генерируем раунд и складываем его в FSM-хранилище.
 @echo_router.callback_query(F.data == EchoCb.START)
 async def start_echo(callback: types.CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
@@ -66,7 +69,7 @@ async def start_echo(callback: types.CallbackQuery, state: FSMContext) -> None:
     )
 
 
-# Хендлер проверки ответа игрока
+# Проверка ответа: CallbackData-фильтр сам распаковывает номер выбранного варианта.
 @echo_router.callback_query(EchoCallback.filter())
 async def check_echo_answer(
     callback: types.CallbackQuery,
@@ -80,6 +83,7 @@ async def check_echo_answer(
     data = await state.get_data()
     round_data: dict | None = data.get("echo_round")
     if not round_data:
+        # Раунд не найден: пользователь перезапустил бота или FSM был очищен.
         await callback.message.answer(
             "Раунд устарел. Нажми «Сгенерировать высказывания», чтобы начать заново.",
             reply_markup=echo_after_answer_keyboard(),
