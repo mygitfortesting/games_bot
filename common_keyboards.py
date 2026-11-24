@@ -1,11 +1,12 @@
 """Общие клавиатуры и кнопки главного меню."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Protocol
 
 from aiogram.filters.callback_data import CallbackData
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import BotCommand, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 
@@ -55,6 +56,34 @@ class MainButton(Enum):
         self.text = text
         self.cb = cb
         self.style = style
+
+
+@dataclass(frozen=True)
+class BotCommandSpec:
+    """Описание команды бота: команда без слэша, текст меню и подпись для логов."""
+
+    command: str
+    menu_text: str
+    log_text: str
+
+    @property
+    def slash(self) -> str:
+        """Команда в том виде, в каком её пишет пользователь: ``/start``."""
+        return f"/{self.command}"
+
+    def to_bot_command(self) -> BotCommand:
+        """Превращает описание в ``BotCommand`` для меню Telegram."""
+        return BotCommand(command=self.command, description=self.menu_text)
+
+
+# Все команды бота в одном месте. Отсюда берут описание и ``set_main_menu``
+# в ``bot.py``, и расшифровка команд в ленте событий ``services/analytics.py``.
+BOT_COMMANDS: tuple[BotCommandSpec, ...] = (
+    BotCommandSpec("start", "🏠 Главное меню", "🏠 команда /start"),
+    BotCommandSpec("prov", "🧠 Провокативные игры", "🧠 команда /prov"),
+    BotCommandSpec("logic", "🧩 Логические игры", "🧩 команда /logic"),
+    BotCommandSpec("help", "ℹ️ Справка по играм", "ℹ️ команда /help"),
+)
 
 
 def add_button(builder: InlineKeyboardBuilder, item: ButtonSpec) -> None:

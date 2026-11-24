@@ -20,16 +20,19 @@ Middleware подключён на уровень ``Dispatcher.update``, то е
   в ленту не попадают, чтобы не спамить канал.
 
 Закреплённый живой дашборд:
-- если задана переменная ``STATS_MSG_ID`` (ID заранее отправленного ботом и
-  закреплённого сообщения в ``LOG_CHAT_ID``), то при значимых событиях (/start и
-  запуск игры) middleware обновляет счётчики в памяти и **редактирует** это
-  сообщение методом ``bot.edit_message_text``: там видно число уникальных
-  пользователей за сессию и число запусков по каждой игре.
+- при запуске бота ``init_dashboard(bot)`` сам отправляет в ``LOG_CHAT_ID`` стартовое
+  сообщение со счётчиками, запоминает его ID и закрепляет вверху канала;
+- если переменная ``STATS_MSG_ID`` задана заранее (дашборд отправлен вручную), новое
+  сообщение не создаётся — правится уже существующее;
+- при значимых событиях (/start и запуск игры) middleware обновляет счётчики в
+  памяти и **редактирует** сообщение методом ``bot.edit_message_text``: там видно
+  число уникальных пользователей за сессию и число запусков по каждой игре.
 
 Переменные окружения:
 - ``LOG_CHAT_ID`` — ID приватного канала/чата для логов (например ``-1001234567890``).
 - ``ADMIN_ID`` — ID владельца бота, чьи действия не логируются (необязательно).
-- ``STATS_MSG_ID`` — ID закреплённого сообщения-дашборда в лог-канале (необязательно).
+- ``STATS_MSG_ID`` — ID закреплённого сообщения-дашборда (необязательно: без неё
+  дашборд создаётся и закрепляется автоматически при запуске).
 """
 
 import asyncio
@@ -43,7 +46,7 @@ from aiogram import BaseMiddleware
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import TelegramObject, Update
 
-from common_keyboards import ButtonSpec, MainButton, MainCb
+from common_keyboards import BOT_COMMANDS, ButtonSpec, MainButton, MainCb
 from games.courage.keyboards import CourageButton
 from games.echo.keyboards import EchoButton, EchoCallback
 from games.fort.keyboards import FortButton
@@ -80,29 +83,30 @@ PARAM_TITLES: dict[type[CallbackData], str] = {
     EchoCallback: "🪞 Выбор паттерна в Эхо: вариант {choice_text}",
 }
 
-# Ответ «Правда или ложь» словами: True — правда, False — ложь.
-TRUTH_CHOICE_TITLES: dict[bool, str] = {True: "✅ Правда", False: "❌ Ложь"}
-
-# Расшифровка команд бота.
-COMMAND_TITLES: dict[str, str] = {
-    "/start": "🏠 команда /start",
-    "/prov": "🧠 команда /prov",
-    "/logic": "🧩 команда /logic",
-    "/help": "ℹ️ команда /help",
+# Ответ «Правда или ложь» словами: названия берём из кнопок TruthButton.
+TRUTH_CHOICE_TITLES: dict[bool, str] = {
+    True: TruthButton.TRUE.text,
+    False: TruthButton.FALSE.text,
 }
+
+# Расшифровка команд бота — подписи из общих BOT_COMMANDS (common_keyboards).
+COMMAND_TITLES: dict[str, str] = {cmd.slash: cmd.log_text for cmd in BOT_COMMANDS}
 
 # Переходы по меню, которые в ленту не пишем — это шум, а не действие.
 NOISE_CALLBACKS: frozenset[str] = frozenset(
     {MainCb.MENU_MAIN, MainCb.MENU_PROV_LAB, MainCb.MENU_LOGIC_LAB}
 )
 
-# Callback_data запуска игры → короткое название для строки дашборда.
+# Callback_data запуска игры → название игры из текста кнопки MainButton.
 GAME_LAUNCHES: dict[str, str] = {
-    MainCb.LAB_ECHO: "🪞 Эхо",
-    MainCb.LAB_COURAGE: "🥷 Смелость",
-    MainCb.MENU_TRUTH: "✅❌ Правда или ложь",
-    MainCb.MENU_RIDDLE: "🕵️ Детективная логика",
-    MainCb.LAB_FORT: "🗝 Загадки Фура",
+    btn.cb: btn.text
+    for btn in (
+        MainButton.LAB_ECHO,
+        MainButton.LAB_COURAGE,
+        MainButton.TRUTH_OR_FALSE,
+        MainButton.RIDDLE,
+        MainButton.LAB_FORT,
+    )
 }
 
 # Подпись для текстового ответа игрока в игре.
@@ -115,8 +119,15 @@ class _Event:
 
     text: str
     user_id: int
+    user_name: str
     callback_data: str | None
     command: str | None
+
+
+def _user_name(user: Any) -> str:
+    """Человекочитаемое имя игрока для ленты: полное имя и @username, если есть."""
+    name = user.full_name or user.first_name or "без имени"
+    return f"{name} (@{user.username})" if user.username else name
 
 
 def _parse_callback(data: str) -> str:
@@ -154,6 +165,7 @@ def _describe_event(event: Update) -> _Event | None:
         return _Event(
             text=_parse_callback(data),
             user_id=user.id,
+            user_name=_user_name(user),
             callback_data=data or None,
             command=None,
         )
@@ -161,15 +173,23 @@ def _describe_event(event: Update) -> _Event | None:
     if message is None or message.from_user is None:
         return None
     user = message.from_user
+    user_name = _user_name(user)
     if message.text and message.text.startswith("/"):
         # Отбрасываем аргументы команды: "/start@bot args" → "/start".
         command = message.text.split()[0].split("@")[0].lower()
         text = COMMAND_TITLES.get(command, f"⌨️ Команда {command}")
-        return _Event(text=text, user_id=user.id, callback_data=None, command=command)
+        return _Event(
+            text=text,
+            user_id=user.id,
+            user_name=user_name,
+            callback_data=None,
+            command=command,
+        )
     if message.text:
         return _Event(
             text=TEXT_REPLY_LABEL,
             user_id=user.id,
+            user_name=user_name,
             callback_data=None,
             command=None,
         )
@@ -271,7 +291,40 @@ class TelegramLogMiddleware(BaseMiddleware):
     @staticmethod
     def _build_log_text(parsed: _Event) -> str:
         """Добавляет к действию подпись автора события."""
-        return f"{parsed.text}\n👤 id {parsed.user_id}"
+        return f"{parsed.text}\n👤 {parsed.user_name}, id {parsed.user_id}"
+
+    async def init_dashboard(self, bot: Any) -> None:
+        """Создаёт и закрепляет живой дашборд при запуске бота.
+
+        - Без ``LOG_CHAT_ID`` дашборда нет — метод ничего не делает.
+        - Если ``STATS_MSG_ID`` уже задан в окружении (дашборд закреплён вручную),
+          новое сообщение не создаётся — будем править существующее.
+        - Иначе отправляет в лог-канал стартовое ``render_stats()``, запоминает
+          ID сообщения в ``self.stats_msg_id`` и закрепляет его вверху канала.
+
+        Ошибки Telegram (нет прав на закрепление, канал недоступен) глотаются:
+        запуск бота из-за статистики падать не должен.
+        """
+        if not self.log_chat_id or self.stats_msg_id:
+            return
+        try:
+            message: Any = await bot.send_message(
+                chat_id=self.log_chat_id,
+                text=self.render_stats(),
+                disable_notification=True,
+            )
+            self.stats_msg_id = str(message.message_id)
+        except Exception as exc:  # noqa: BLE001 — дашборд не должен ломать запуск
+            logger.warning("Не удалось отправить дашборд статистики: %s", exc)
+            return
+        try:
+            await bot.pin_chat_message(
+                chat_id=self.log_chat_id,
+                message_id=int(self.stats_msg_id),
+                disable_notification=True,
+            )
+        except Exception as exc:  # noqa: BLE001 — нет прав на закрепление — не беда
+            logger.warning("Не удалось закрепить дашборд статистики: %s", exc)
 
     async def _update_stats(self, bot: Any, parsed: _Event) -> None:
         """Обновляет счётчики и, если задан ``STATS_MSG_ID``, правит дашборд."""

@@ -13,6 +13,7 @@ from aiohttp import web
 from dotenv import load_dotenv
 
 from common_keyboards import (
+    BOT_COMMANDS,
     MainButton,
     MainCb,
     build_menu,
@@ -41,7 +42,8 @@ dp = Dispatcher()
 # Тихая лента событий: middleware на уровне апдейтов видит каждое обновление
 # (outer_middleware срабатывает до фильтров) и фоново пишет его в приватный
 # Telegram-канал. Без переменной окружения LOG_CHAT_ID работает в тихом режиме.
-dp.update.outer_middleware(TelegramLogMiddleware())
+log_middleware = TelegramLogMiddleware()
+dp.update.outer_middleware(log_middleware)
 # Роутеры игр подключаем ДО хендлеров ниже: порядок регистрации = порядок фильтрации.
 dp.include_router(echo_router)
 dp.include_router(courage_router)
@@ -199,13 +201,12 @@ async def open_menu_screen(callback: types.CallbackQuery) -> None:
 
 
 async def set_main_menu(bot: Bot) -> None:
-    """Устанавливает командное меню бота (кнопка Menu в интерфейсе Telegram)."""
-    commands = [
-        types.BotCommand(command="start", description="🏠 Главное меню"),
-        types.BotCommand(command="prov", description="🧠 Провокативные игры"),
-        types.BotCommand(command="logic", description="🧩 Логические игры"),
-        types.BotCommand(command="help", description="ℹ️ Справка по играм"),
-    ]
+    """Устанавливает командное меню бота (кнопка Menu в интерфейсе Telegram).
+
+    Список команд берётся из общей константы ``BOT_COMMANDS``: её же
+    использует лента событий для расшифровки команд в логах.
+    """
+    commands = [spec.to_bot_command() for spec in BOT_COMMANDS]
     await bot.set_my_commands(commands)
 
 
@@ -219,6 +220,9 @@ async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     bot = Bot(token=TOKEN)
     await set_main_menu(bot)
+    # Живой дашборд: сам отправит и закрепит сообщение со статистикой в лог-канале
+    # (если LOG_CHAT_ID задан и STATS_MSG_ID ещё не указан в окружении).
+    await log_middleware.init_dashboard(bot)
     runner = await _start_web_server()
     try:
         await dp.start_polling(bot, drop_pending_updates=True)

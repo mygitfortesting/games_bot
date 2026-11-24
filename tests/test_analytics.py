@@ -1,13 +1,14 @@
 """Тесты тихой ленты событий: тихий режим, описание действий и устойчивость."""
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from aiogram.types import Update
 
-from common_keyboards import MainCb
+from common_keyboards import MainButton, MainCb
 from services.analytics import CALLBACK_TITLES, TelegramLogMiddleware
 
 
@@ -125,7 +126,7 @@ async def test_button_click_is_logged_with_human_title() -> None:
     assert kwargs["disable_notification"] is True
     text: str = kwargs["text"]
     assert "🥷 Тренажёр смелости" in text
-    assert "id 42" in text
+    assert "👤 Аня, id 42" in text
 
 
 async def test_menu_transitions_are_not_logged() -> None:
@@ -151,6 +152,33 @@ async def test_unknown_callback_data_is_logged_as_is() -> None:
 
     text: str = bot.send_message.await_args.kwargs["text"]
     assert "fort:unknown" in text
+
+
+async def test_user_name_with_username_is_logged() -> None:
+    """В ленту выводится полное имя игрока и @username, если он есть."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
+
+    await middleware(AsyncMock(), make_update("/help"), {"bot": bot})
+    await _drain(middleware)
+
+    text: str = bot.send_message.await_args.kwargs["text"]
+    assert "👤 Аня (@anya), id 42" in text
+
+
+async def test_user_without_username_is_logged_by_name() -> None:
+    """Без username в ленте остаётся только имя и ID."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
+
+    await middleware(
+        AsyncMock(), make_callback_update(MainCb.MENU_RIDDLE), {"bot": bot}
+    )
+    await _drain(middleware)
+
+    text: str = bot.send_message.await_args.kwargs["text"]
+    assert "👤 Аня, id 42" in text
+    assert "@" not in text
 
 
 def test_callback_titles_collect_all_game_buttons() -> None:
@@ -247,7 +275,7 @@ async def test_stats_message_is_updated_on_start_and_game() -> None:
     assert kwargs["chat_id"] == "-100500"
     assert kwargs["message_id"] == 777
     assert "Уникальных пользователей: 2" in kwargs["text"]
-    assert "🪞 Эхо: 2" in kwargs["text"]
+    assert f"{MainButton.LAB_ECHO.text}: 2" in kwargs["text"]
 
 
 async def test_stats_counters_without_stats_message() -> None:
@@ -263,7 +291,7 @@ async def test_stats_counters_without_stats_message() -> None:
 
     bot.edit_message_text.assert_not_awaited()
     assert middleware._users == {5}
-    assert middleware._launches == {"🕵️ Детективная логика": 1}
+    assert middleware._launches == {MainButton.RIDDLE.text: 1}
 
 
 async def test_stats_edit_error_is_swallowed() -> None:
@@ -289,3 +317,78 @@ async def test_missing_bot_does_not_break_handler() -> None:
     assert result == "ok"
     handler.assert_awaited_once()
     assert middleware._tasks == set()
+
+
+async def test_init_dashboard_sends_and_pins_message() -> None:
+    """Без STATS_MSG_ID дашборд отправляется и закрепляется при запуске."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
+    bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=555))
+    bot.pin_chat_message = AsyncMock(return_value=True)
+
+    await middleware.init_dashboard(bot)
+
+    bot.send_message.assert_awaited_once()
+    send_kwargs = bot.send_message.await_args.kwargs
+    assert send_kwargs["chat_id"] == "-100500"
+    assert "Живая статистика сессии" in send_kwargs["text"]
+    assert middleware.stats_msg_id == "555"
+
+    bot.pin_chat_message.assert_awaited_once_with(
+        chat_id="-100500", message_id=555, disable_notification=True
+    )
+
+
+async def test_init_dashboard_keeps_manual_stats_message() -> None:
+    """Если STATS_MSG_ID задан вручную, новое сообщение не создаётся."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500", stats_msg_id=777)
+    bot = make_bot()
+    bot.pin_chat_message = AsyncMock(return_value=True)
+
+    await middleware.init_dashboard(bot)
+
+    bot.send_message.assert_not_awaited()
+    bot.pin_chat_message.assert_not_awaited()
+    assert middleware.stats_msg_id == "777"
+
+
+async def test_init_dashboard_silent_without_log_chat() -> None:
+    """Без LOG_CHAT_ID дашборд не создаётся и не закрепляется."""
+    middleware = TelegramLogMiddleware(log_chat_id="")
+    bot = make_bot()
+    bot.pin_chat_message = AsyncMock(return_value=True)
+
+    await middleware.init_dashboard(bot)
+
+    bot.send_message.assert_not_awaited()
+    bot.pin_chat_message.assert_not_awaited()
+    assert middleware.stats_msg_id == ""
+
+
+async def test_init_dashboard_pin_error_is_swallowed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Нет прав на закрепление — дашборд всё равно запоминается, ошибка только в лог."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
+    bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=556))
+    bot.pin_chat_message = AsyncMock(side_effect=RuntimeError("not enough rights"))
+
+    with caplog.at_level("WARNING", logger="services.analytics"):
+        await middleware.init_dashboard(bot)
+
+    assert middleware.stats_msg_id == "556"
+    assert "Не удалось закрепить дашборд статистики" in caplog.text
+
+
+async def test_init_dashboard_send_error_keeps_stats_empty() -> None:
+    """Канал недоступен — запуск не падает, дашборд просто не создан."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
+    bot.send_message = AsyncMock(side_effect=RuntimeError("chat not found"))
+    bot.pin_chat_message = AsyncMock(return_value=True)
+
+    await middleware.init_dashboard(bot)
+
+    assert middleware.stats_msg_id == ""
+    bot.pin_chat_message.assert_not_awaited()

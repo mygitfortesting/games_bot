@@ -34,18 +34,6 @@ class TruthCb(StrEnum):
     NEXT = "truth:next"
 
 
-class TruthButton(Enum):
-    """Кнопки навигации игры: (текст, сигнал, стиль)."""
-
-    NEXT = ("➡️ Дальше", TruthCb.NEXT, "success")
-    CHANGE_TOPIC = ("🔄 Сменить тему", TruthCb.CHOOSE_TOPIC, None)
-
-    def __init__(self, text: str, cb: str, style: str | None) -> None:
-        self.text = text
-        self.cb = cb
-        self.style = style
-
-
 class TruthTopicCallback(CallbackData, prefix="truth_topic"):
     """Фабрика callback_data для выбора темы игры."""
 
@@ -56,6 +44,40 @@ class TruthAnswerCallback(CallbackData, prefix="truth_ans"):
     """Фабрика callback_data для ответа: Правда (True) или Ложь (False)."""
 
     choice: bool
+
+
+class TruthButton(Enum):
+    """Кнопки игры: (текст, сигнал, стиль).
+
+    У кнопок ответа ``TRUE``/``FALSE`` вместо сигнала ``None``: ``callback_data``
+    им упаковывает ``TruthAnswerCallback``, поэтому поле ``cb`` заполняется уже
+    после разбора ``choice`` (см. ``__init__``).
+    """
+
+    NEXT = ("➡️ Дальше", TruthCb.NEXT, "success")
+    CHANGE_TOPIC = ("🔄 Сменить тему", TruthCb.CHOOSE_TOPIC, None)
+    TRUE = ("✅ Правда", None, "success")
+    FALSE = ("❌ Ложь", None, "danger")
+
+    def __init__(self, text: str, cb: str | None, style: str | None) -> None:
+        self.text = text
+        self.style = style
+        # True — кнопка «Правда», False — «Ложь», None — навигационная кнопка.
+        self.answer: bool | None = self._answer_choice()
+        self.cb: str = (
+            TruthAnswerCallback(choice=self.answer).pack()
+            if self.answer is not None
+            else str(cb)
+        )
+
+    def _answer_choice(self) -> bool | None:
+        """Возвращает выбранный ответ или ``None``, если кнопка не ответная."""
+        match self.name:
+            case "TRUE":
+                return True
+            case "FALSE":
+                return False
+        return None
 
 
 class TopicButton:
@@ -91,8 +113,8 @@ def truth_topics_keyboard() -> InlineKeyboardMarkup:
 def truth_game_keyboard() -> InlineKeyboardMarkup:
     """Клавиатура раунда: кнопки выбора ответа и служебные кнопки."""
     return build_menu(
-        TruthAnswerButton("✅ Правда", choice=True, style="success"),
-        TruthAnswerButton("❌ Ложь", choice=False, style="danger"),
+        TruthButton.TRUE,
+        TruthButton.FALSE,
         TruthButton.CHANGE_TOPIC,
         MainButton.BACK_TO_MAIN,
         sizes=(2, 2),
