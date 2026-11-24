@@ -3,7 +3,7 @@
 Учебный проект на **Python 3.12+** и **aiogram 3**: Telegram-бот с психологическими
 играми в стиле провокативной терапии (школа Фрэнка Фарелли). Сценарии генерирует
 и оценивает LLM через OpenAI-совместимые API: основной провайдер (Google AI Studio)
-и два бесплатных резерва — OpenRouter и Mistral AI (переключаются автоматически).
+и два бесплатных резерва — OpenRouter и Cohere (переключаются автоматически).
 
 ## Игровые режимы
 
@@ -98,10 +98,10 @@ AI_MODEL=название_модели_например_openai/gpt-4o-mini
 # BACKUP_AI_API_KEY=ключ_OpenRouter
 # BACKUP_AI_BASE_URL=https://openrouter.ai
 # BACKUP_AI_MODEL=openrouter/free
-# необязательно: резервный провайдер #2 (Mistral AI)
-# BACKUP2_AI_API_KEY=ключ_Mistral
-# BACKUP2_AI_BASE_URL=https://api.mistral.ai/v1
-# BACKUP2_AI_MODEL=mistral-small-latest
+# необязательно: резервный провайдер #2 (Cohere)
+# BACKUP2_AI_API_KEY=ключ_Cohere
+# BACKUP2_AI_BASE_URL=https://api.cohere.com/compatibility/v1
+# BACKUP2_AI_MODEL=command-a-03-2025
 # необязательно: ID приватного канала/чата для тихой ленты событий
 # (без него лента работает в тихом режиме и ничего не отправляет)
 LOG_CHAT_ID=-1001234567890

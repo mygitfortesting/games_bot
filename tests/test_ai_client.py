@@ -198,7 +198,7 @@ async def test_ask_ai_json_reraises_when_all_models_busy(mock_openai_cls) -> Non
 async def test_ask_ai_json_falls_back_to_second_backup(
     mock_openai_cls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Если основная цепочка и OpenRouter упали, запрос уходит в Mistral AI."""
+    """Если основная цепочка и OpenRouter упали, запрос уходит в Cohere."""
     monkeypatch.setenv("BACKUP_AI_API_KEY", "backup-1")
     monkeypatch.setenv("BACKUP2_AI_API_KEY", "backup-2")
     client = mock_openai_cls.return_value
@@ -206,7 +206,7 @@ async def test_ask_ai_json_falls_back_to_second_backup(
         side_effect=[
             *(make_status_error(503) for _ in _model_chain()),
             make_status_error(503),  # первый резерв (OpenRouter)
-            FakeCompletion(json.dumps({"ok": True})),  # второй резерв (Mistral)
+            FakeCompletion(json.dumps({"ok": True})),  # второй резерв (Cohere)
         ]
     )
     assert await ask_ai_json("system", "user") == {"ok": True}
@@ -214,9 +214,13 @@ async def test_ask_ai_json_falls_back_to_second_backup(
     last_kwargs = mock_openai_cls.call_args.kwargs
     assert last_kwargs["api_key"] == "backup-2"
     assert last_kwargs["base_url"] == DEFAULT_BACKUP2_BASE_URL
+    assert last_kwargs["base_url"] == "https://api.cohere.com/compatibility/v1"
     assert (
         client.chat.completions.create.await_args.kwargs["model"]
-        == DEFAULT_BACKUP2_MODEL
+        == DEFAULT_BACKUP2_MODEL.split(",")[0]
+    )
+    assert client.chat.completions.create.await_args.kwargs["model"] == (
+        "command-a-03-2025"
     )
 
 

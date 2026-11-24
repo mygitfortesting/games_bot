@@ -6,7 +6,7 @@
 
 Учебный Telegram-бот на **Python 3.12+** и **aiogram 3** («Провокативная лаборатория»).
 Игры: «🪞 Эхо-механизм» и «🥷 Тренажёр смелости». Генерация и оценка — через
-OpenAI-совместимые API (основной Google AI Studio + резервы OpenRouter и Mistral AI)
+OpenAI-совместимые API (основной Google AI Studio + резервы OpenRouter и Cohere)
 (клиент совместим с OpenAI SDK).
 
 ## Архитектура: по фичам, а не по слоям
@@ -31,9 +31,9 @@ games/<game_name>/
   вырезает JSON из ответа модели (лишний текст вокруг `{...}` допустим).
   Если основной провайдер (Google AI Studio) недоступен, запрос уходит в резервы
   по цепочке: OpenRouter (`BACKUP_AI_API_KEY`, `BACKUP_AI_BASE_URL`,
-  `BACKUP_AI_MODEL`) и затем Mistral AI (`BACKUP2_AI_API_KEY`,
+  `BACKUP_AI_MODEL`) и затем Cohere (`BACKUP2_AI_API_KEY`,
   `BACKUP2_AI_BASE_URL`, `BACKUP2_AI_MODEL`; по умолчанию
-  `https://api.mistral.ai/v1` и `mistral-small-latest`). Все переменные
+  `https://api.cohere.com/compatibility/v1` и `command-a-03-2025`). Все переменные
   `BACKUP*` опциональны.
   Игры **не создают свои клиенты** — только вызывают `ask_ai_json`.
 - `services/analytics.py` — **тихая лента событий**: `TelegramLogMiddleware(BaseMiddleware)`

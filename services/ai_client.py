@@ -1,4 +1,4 @@
-"""Единый AI-клиент: Google AI Studio -> резерв OpenRouter -> резерв Mistral AI."""
+"""Единый AI-клиент: Google AI Studio -> резерв OpenRouter -> резерв Cohere."""
 
 import json
 import logging
@@ -34,8 +34,8 @@ AI_TIMEOUT_SECONDS = 20.0
 DEFAULT_PRIMARY_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 DEFAULT_BACKUP_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_BACKUP_MODEL = "openrouter/free"
-DEFAULT_BACKUP2_BASE_URL = "https://api.mistral.ai/v1"
-DEFAULT_BACKUP2_MODEL = "mistral-small-latest"
+DEFAULT_BACKUP2_BASE_URL = "https://api.cohere.com/compatibility/v1"
+DEFAULT_BACKUP2_MODEL = "command-a-03-2025,command-r7b-12-2024,command-r-plus-08-2024"
 
 
 def _model_chain() -> list[str]:
@@ -135,7 +135,7 @@ async def ask_ai_json(
     *,
     temperature: float = 0.8,
 ) -> dict[str, Any]:
-    """Запрос к ИИ (Google AI Studio -> резерв OpenRouter -> резерв Mistral) в JSON."""
+    """Запрос к ИИ (Google AI Studio -> резерв OpenRouter -> резерв Cohere) в JSON."""
     models = _model_chain()
     if not models:
         raise RuntimeError("Не задана переменная окружения AI_MODEL")
@@ -180,7 +180,7 @@ async def ask_ai_json(
     else:
         logger.warning("Backup provider skipped: BACKUP_AI_API_KEY is empty")
 
-    # 3. Второй резервный провайдер (Mistral AI).
+    # 3. Второй резервный провайдер (Cohere).
     backup2_key = os.getenv("BACKUP2_AI_API_KEY", "").strip()
     if backup2_key:
         backup2_url = (
