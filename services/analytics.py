@@ -15,34 +15,73 @@ Middleware подключён на уровень ``Dispatcher.update``, то е
   никогда не должна ронять и не должна замедлять работу бота;
 - если переменная окружения ``LOG_CHAT_ID`` не задана, middleware работает в
   «тихом режиме» — просто передаёт управление дальше без отправки;
-- клики владельца бота (``ADMIN_ID``) можно не логировать, если ``ADMIN_ID`` задан.
+- клики владельца бота (``ADMIN_ID``) можно не логировать, если ``ADMIN_ID`` задан;
+- промежуточные переходы по меню (``menu:main``, ``menu:lab``, ``menu:logic``)
+  в ленту не попадают, чтобы не спамить канал.
+
+Закреплённый живой дашборд:
+- если задана переменная ``STATS_MSG_ID`` (ID заранее отправленного ботом и
+  закреплённого сообщения в ``LOG_CHAT_ID``), то при значимых событиях (/start и
+  запуск игры) middleware обновляет счётчики в памяти и **редактирует** это
+  сообщение методом ``bot.edit_message_text``: там видно число уникальных
+  пользователей за сессию и число запусков по каждой игре.
 
 Переменные окружения:
 - ``LOG_CHAT_ID`` — ID приватного канала/чата для логов (например ``-1001234567890``).
 - ``ADMIN_ID`` — ID владельца бота, чьи действия не логируются (необязательно).
+- ``STATS_MSG_ID`` — ID закреплённого сообщения-дашборда в лог-канале (необязательно).
 """
 
 import asyncio
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from aiogram import BaseMiddleware
+from aiogram.filters.callback_data import CallbackData
 from aiogram.types import TelegramObject, Update
 
-from common_keyboards import MainButton
+from common_keyboards import ButtonSpec, MainButton, MainCb
+from games.courage.keyboards import CourageButton
+from games.echo.keyboards import EchoButton, EchoCallback
+from games.fort.keyboards import FortButton
+from games.riddle.keyboards import RiddleButton
+from games.truth.keyboards import TruthAnswerCallback, TruthButton, TruthTopicCallback
 
 logger = logging.getLogger(__name__)
 
+
 # Расшифровка callback_data кнопок в человекочитаемые названия.
-# Внутренние шаги игр (номера вариантов, переходы по раундам) сюда не входят —
-# для них в лог уходит само значение callback_data.
+# Автоматически берём пары (callback_data: текст кнопки) из Enum кнопок всех игр и
+# главного меню: руками строки не пишем, названия меняются вместе с кнопками.
+BUTTON_ENUMS: tuple[Iterable[ButtonSpec], ...] = (
+    MainButton,
+    EchoButton,
+    CourageButton,
+    TruthButton,
+    RiddleButton,
+    FortButton,
+)
 
+CALLBACK_TITLES: dict[str, str] = {}
+for _buttons in BUTTON_ENUMS:
+    for _btn in _buttons:
+        # Одно callback_data могут делить две кнопки («Начать» и «Следующая»),
+        # поэтому первое название оставляем, а дубли не перезаписывают его.
+        CALLBACK_TITLES.setdefault(str(_btn.cb), _btn.text)
 
-# Автоматически берём пары (callback_data: текст кнопки) из единого Enum кнопок
-CALLBACK_TITLES: dict[str, str] = {btn.cb: btn.text for btn in MainButton}
+# Параметризованные CallbackData: фабрика → шаблон подписи. Фабрики распаковывают
+# callback_data сами (``.unpack``), а поля подставляются в шаблон через ``format``.
+PARAM_TITLES: dict[type[CallbackData], str] = {
+    TruthTopicCallback: "🎯 Выбор темы в Правде или лжи",
+    TruthAnswerCallback: "✅❌ Ответ в Правде или лжи: {choice_text}",
+    EchoCallback: "🪞 Выбор паттерна в Эхо: вариант {choice_text}",
+}
 
+# Ответ «Правда или ложь» словами: True — правда, False — ложь.
+TRUTH_CHOICE_TITLES: dict[bool, str] = {True: "✅ Правда", False: "❌ Ложь"}
 
 # Расшифровка команд бота.
 COMMAND_TITLES: dict[str, str] = {
@@ -52,27 +91,88 @@ COMMAND_TITLES: dict[str, str] = {
     "/help": "ℹ️ команда /help",
 }
 
+# Переходы по меню, которые в ленту не пишем — это шум, а не действие.
+NOISE_CALLBACKS: frozenset[str] = frozenset(
+    {MainCb.MENU_MAIN, MainCb.MENU_PROV_LAB, MainCb.MENU_LOGIC_LAB}
+)
+
+# Callback_data запуска игры → короткое название для строки дашборда.
+GAME_LAUNCHES: dict[str, str] = {
+    MainCb.LAB_ECHO: "🪞 Эхо",
+    MainCb.LAB_COURAGE: "🥷 Смелость",
+    MainCb.MENU_TRUTH: "✅❌ Правда или ложь",
+    MainCb.MENU_RIDDLE: "🕵️ Детективная логика",
+    MainCb.LAB_FORT: "🗝 Загадки Фура",
+}
+
 # Подпись для текстового ответа игрока в игре.
 TEXT_REPLY_LABEL = "✍️ Отправил текстовый ответ"
 
 
-def _describe_action(event: Update) -> str | None:
-    """Превращает ``Update`` в понятное описание действия пользователя.
+@dataclass(frozen=True)
+class _Event:
+    """Разобранное действие пользователя: текст события и служебные данные."""
 
-    Возвращает ``None``, если апдейт не содержит действий, которые мы логируем
-    (например служебные обновления без пользователя).
+    text: str
+    user_id: int
+    callback_data: str | None
+    command: str | None
+
+
+def _parse_callback(data: str) -> str:
+    """Превращает ``callback_data`` в понятную подпись.
+
+    1. Простые сигналы берутся из ``CALLBACK_TITLES`` (текст кнопки).
+    2. Параметризованные — из ``PARAM_TITLES`` с распаковкой полей.
+    3. Всё остальное логируется исходным значением.
     """
+    title = CALLBACK_TITLES.get(data)
+    if title is not None:
+        return title
+    for callback_type, template in PARAM_TITLES.items():
+        try:
+            unpacked: CallbackData = callback_type.unpack(data)
+        except (TypeError, ValueError):
+            continue
+        values: dict[str, Any] = unpacked.model_dump()
+        choice = values.get("choice")
+        if isinstance(choice, bool):
+            # Ответ викторины: True → «✅ Правда», False → «❌ Ложь».
+            values["choice_text"] = TRUTH_CHOICE_TITLES[choice]
+        elif isinstance(choice, int):
+            # Кнопки-цифры в «Эхо» нумеруются с единицы для игрока.
+            values["choice_text"] = str(choice + 1)
+        return template.format(**values)
+    return f"🔘 Кнопка: {data}" if data else "🔘 Кнопка"
+
+
+def _describe_event(event: Update) -> _Event | None:
+    """Превращает ``Update`` в описание действия или ``None`` (логировать нечего)."""
     if event.callback_query is not None:
+        user = event.callback_query.from_user
         data = event.callback_query.data or ""
-        return CALLBACK_TITLES.get(data, f"🔘 Кнопка: {data}" if data else "🔘 Кнопка")
+        return _Event(
+            text=_parse_callback(data),
+            user_id=user.id,
+            callback_data=data or None,
+            command=None,
+        )
     message = event.message
-    if message is not None:
-        if message.text and message.text.startswith("/"):
-            # Отбрасываем аргументы команды: "/start@bot args" → "/start".
-            command = message.text.split()[0].split("@")[0].lower()
-            return COMMAND_TITLES.get(command, f"⌨️ Команда {command}")
-        if message.text:
-            return TEXT_REPLY_LABEL
+    if message is None or message.from_user is None:
+        return None
+    user = message.from_user
+    if message.text and message.text.startswith("/"):
+        # Отбрасываем аргументы команды: "/start@bot args" → "/start".
+        command = message.text.split()[0].split("@")[0].lower()
+        text = COMMAND_TITLES.get(command, f"⌨️ Команда {command}")
+        return _Event(text=text, user_id=user.id, callback_data=None, command=command)
+    if message.text:
+        return _Event(
+            text=TEXT_REPLY_LABEL,
+            user_id=user.id,
+            callback_data=None,
+            command=None,
+        )
     return None
 
 
@@ -93,22 +193,34 @@ class TelegramLogMiddleware(BaseMiddleware):
     """
 
     def __init__(
-        self, log_chat_id: str | int | None = None, admin_id: str | int | None = None
+        self,
+        log_chat_id: str | int | None = None,
+        admin_id: str | int | None = None,
+        stats_msg_id: str | int | None = None,
     ) -> None:
         """Читает настройки ленты событий из окружения.
 
         - ``LOG_CHAT_ID`` — ID приватного канала/чата для логов. Пустое значение —
           тихий режим (ничего не отправляем).
         - ``ADMIN_ID`` — ID владельца бота: его клики не логируются. Необязателен.
+        - ``STATS_MSG_ID`` — ID закреплённого сообщения-дашборда. Необязателен.
 
-        Аргументы ``log_chat_id`` / ``admin_id`` нужны только для тестов: если они
-        не переданы, значения берутся из ``os.getenv``.
+        Аргументы нужны только для тестов: если они не переданы, значения берутся
+        из ``os.getenv``.
         """
         super().__init__()
         chat = log_chat_id if log_chat_id is not None else os.getenv("LOG_CHAT_ID", "")
         self.log_chat_id: str = str(chat or "").strip()
         admin = admin_id if admin_id is not None else os.getenv("ADMIN_ID", "")
         self.admin_id: str = str(admin or "").strip()
+        stats = (
+            stats_msg_id if stats_msg_id is not None else os.getenv("STATS_MSG_ID", "")
+        )
+        self.stats_msg_id: str = str(stats or "").strip()
+        # Счётчики живого дашборда: уникальные пользователи и запуски по играм.
+        self._users: set[int] = set()
+        self._launches: dict[str, int] = {}
+        self._stats_lock = asyncio.Lock()
         # Ссылки на фоновые задачи держим здесь, чтобы сборщик мусора их не убил.
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -122,8 +234,9 @@ class TelegramLogMiddleware(BaseMiddleware):
 
         1. Если ``LOG_CHAT_ID`` нет — сразу ``return await handler(event, data)``
            (тихий режим).
-        2. Собирает текст лога; клики владельца (``ADMIN_ID``) пропускает.
-        3. Запускает отправку через ``asyncio.create_task`` и **не ждёт** её.
+        2. Собирает текст лога; клики владельца (``ADMIN_ID``) и шум меню пропускает.
+        3. Запускает отправку через ``asyncio.create_task`` (и обновление дашборда)
+           и **не ждёт** её.
         4. Возвращает результат хендлера — обновление обрабатывается как обычно.
         """
         # Тихий режим: канала нет — не тратим время на сборку сообщения.
@@ -131,37 +244,69 @@ class TelegramLogMiddleware(BaseMiddleware):
             return await handler(event, data)
 
         try:
-            text = self._build_log_text(event)
+            parsed = _describe_event(event)
             bot = data.get("bot")
-            # Без бота (например в тестах) или без полезного действия — молчим.
-            if text is not None and bot is not None:
-                # create_task запускает корутину отдельно: бот не ждёт Telegram.
-                task = asyncio.create_task(self._send_log(bot, text))
-                self._tasks.add(task)
-                task.add_done_callback(self._tasks.discard)
+            if parsed is not None and bot is not None:
+                # Клики владельца бота не логируются, но в статистике учитываются:
+                # иначе тестовые прогоны владельца не было бы видно на дашборде.
+                is_admin = bool(self.admin_id and str(parsed.user_id) == self.admin_id)
+                is_noise = parsed.callback_data in NOISE_CALLBACKS
+                if not is_noise and not is_admin:
+                    # create_task запускает корутину отдельно: бот не ждёт Telegram.
+                    self._spawn(self._send_log(bot, self._build_log_text(parsed)))
+                if parsed.command == "/start" or parsed.callback_data is not None:
+                    self._spawn(self._update_stats(bot, parsed))
         except Exception as exc:  # noqa: BLE001 — лента не должна ломать бота
             logger.warning("Не удалось подготовить событие лога: %s", exc)
 
         # Обязательно передаём управление дальше — иначе хендлеры не сработают.
         return await handler(event, data)
 
-    def _build_log_text(self, event: Update) -> str | None:
-        """Собирает текст события или ``None``, если логировать нечего."""
-        action = _describe_action(event)
-        if action is None:
-            return None
-        user = event.message.from_user if event.message else None
-        if user is None and event.callback_query is not None:
-            user = event.callback_query.from_user
-        if user is None:
-            return None
-        # Клики владельца бота можно не логировать, чтобы лента не шумела.
-        if self.admin_id and str(user.id) == self.admin_id:
-            return None
-        name = " ".join(part for part in (user.first_name, user.last_name) if part)
-        username = f" (@{user.username})" if user.username else ""
-        who = f"{name or 'без имени'}{username}, id {user.id}"
-        return f"{action}\n👤 {who}"
+    def _spawn(self, coro: Awaitable[None]) -> None:
+        """Запускает корутину в фоне, не дожидаясь её завершения."""
+        task: asyncio.Task[None] = asyncio.create_task(coro)  # type: ignore[arg-type]
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    @staticmethod
+    def _build_log_text(parsed: _Event) -> str:
+        """Добавляет к действию подпись автора события."""
+        return f"{parsed.text}\n👤 id {parsed.user_id}"
+
+    async def _update_stats(self, bot: Any, parsed: _Event) -> None:
+        """Обновляет счётчики и, если задан ``STATS_MSG_ID``, правит дашборд."""
+        # /start считается за начало сессии пользователя; запуск игры — за игру.
+        game = GAME_LAUNCHES.get(parsed.callback_data or "")
+        if parsed.command != "/start" and game is None:
+            return
+        async with self._stats_lock:
+            self._users.add(parsed.user_id)
+            if game is not None:
+                self._launches[game] = self._launches.get(game, 0) + 1
+            if not self.stats_msg_id:
+                return
+            try:
+                await bot.edit_message_text(
+                    chat_id=self.log_chat_id,
+                    message_id=int(self.stats_msg_id),
+                    text=self.render_stats(),
+                )
+            except Exception as exc:  # noqa: BLE001 — дашборд не должен ломать бота
+                logger.warning("Не удалось обновить дашборд статистики: %s", exc)
+
+    def render_stats(self) -> str:
+        """Собирает текст закреплённого сообщения-дашборда."""
+        if self._launches:
+            games = "\n".join(
+                f"{name}: {count}" for name, count in sorted(self._launches.items())
+            )
+        else:
+            games = "пока никто не играл"
+        return (
+            "📊 Живая статистика сессии\n"
+            f"👥 Уникальных пользователей: {len(self._users)}\n"
+            f"🎮 Запуски игр:\n{games}"
+        )
 
     async def _send_log(self, bot: Any, text: str) -> None:
         """Фоновая отправка события в лог-канал; ошибки только логируются."""

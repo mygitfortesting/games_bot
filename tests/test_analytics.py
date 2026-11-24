@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock
 import pytest
 from aiogram.types import Update
 
-from services.analytics import TelegramLogMiddleware
+from common_keyboards import MainCb
+from services.analytics import CALLBACK_TITLES, TelegramLogMiddleware
 
 
 def make_update(text: str = "/start", user_id: int = 42) -> Update:
@@ -94,7 +95,9 @@ async def test_admin_clicks_are_not_logged() -> None:
 
     handler = AsyncMock(return_value="handled")
     bot = make_bot()
-    result = await middleware(handler, make_callback_update("menu:logic"), {"bot": bot})
+    result = await middleware(
+        handler, make_callback_update(MainCb.LAB_ECHO), {"bot": bot}
+    )
     await _drain(middleware)
 
     assert result == "handled"
@@ -109,7 +112,9 @@ async def test_button_click_is_logged_with_human_title() -> None:
     handler = AsyncMock(return_value="handled")
     bot = make_bot()
 
-    result = await middleware(handler, make_callback_update("menu:logic"), {"bot": bot})
+    result = await middleware(
+        handler, make_callback_update(MainCb.LAB_COURAGE), {"bot": bot}
+    )
     await _drain(middleware)
 
     assert result == "handled"
@@ -119,21 +124,64 @@ async def test_button_click_is_logged_with_human_title() -> None:
     assert kwargs["chat_id"] == "-100500"
     assert kwargs["disable_notification"] is True
     text: str = kwargs["text"]
-    assert "🧩 Логические игры" in text
-    assert "Аня" in text
+    assert "🥷 Тренажёр смелости" in text
     assert "id 42" in text
 
 
-async def test_unknown_callback_data_is_logged_as_is() -> None:
-    """Внутренние шаги игры логируются исходным callback_data."""
+async def test_menu_transitions_are_not_logged() -> None:
+    """Переходы по меню (menu:main, menu:lab, menu:logic) в ленту не попадают."""
     middleware = TelegramLogMiddleware(log_chat_id="-100500")
     bot = make_bot()
 
-    await middleware(AsyncMock(), make_callback_update("echo:ans:2"), {"bot": bot})
+    for cb in (MainCb.MENU_MAIN, MainCb.MENU_PROV_LAB, MainCb.MENU_LOGIC_LAB):
+        await middleware(AsyncMock(), make_callback_update(cb), {"bot": bot})
+    await _drain(middleware)
+
+    bot.send_message.assert_not_awaited()
+    bot.edit_message_text.assert_not_awaited()
+
+
+async def test_unknown_callback_data_is_logged_as_is() -> None:
+    """Неизвестные внутренние шаги логируются исходным callback_data."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
+
+    await middleware(AsyncMock(), make_callback_update("fort:unknown"), {"bot": bot})
     await _drain(middleware)
 
     text: str = bot.send_message.await_args.kwargs["text"]
-    assert "echo:ans:2" in text
+    assert "fort:unknown" in text
+
+
+def test_callback_titles_collect_all_game_buttons() -> None:
+    """Словарь названий собран из Enum всех игр и главного меню."""
+    assert CALLBACK_TITLES[MainCb.LAB_ECHO] == "🪞 Эхо-механизм"
+    assert CALLBACK_TITLES["lab:echo-start"] in {
+        "Сгенерировать высказывания",
+        "➡️ Следующий кейс",
+    }
+    assert CALLBACK_TITLES["riddle:give-up"] == "🏳️ Я сдаюсь!"
+    assert CALLBACK_TITLES["fort:start"] == "🗝 Войти в башню"
+
+
+async def test_parametrized_callbacks_are_logged_with_titles() -> None:
+    """Параметризованные колбэки получают человекочитаемые подписи."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
+
+    callbacks = [
+        "truth_topic:cinema",
+        "truth_ans:True",
+        "echo:1",
+    ]
+    for cb in callbacks:
+        await middleware(AsyncMock(), make_callback_update(cb), {"bot": bot})
+    await _drain(middleware)
+
+    texts = [call.kwargs["text"] for call in bot.send_message.await_args_list]
+    assert "🎯 Выбор темы в Правде или лжи" in texts[0]
+    assert "✅❌ Ответ в Правде или лжи: ✅ Правда" in texts[1]
+    assert "🪞 Выбор паттерна в Эхо: вариант 2" in texts[2]
 
 
 async def test_command_and_text_reply_are_logged() -> None:
@@ -172,6 +220,63 @@ async def test_send_error_is_swallowed(caplog: pytest.LogCaptureFixture) -> None
     handler.assert_awaited_once()
     bot.send_message.assert_awaited_once()
     assert "Не удалось отправить событие в лог-канал" in caplog.text
+
+
+async def test_stats_message_is_updated_on_start_and_game() -> None:
+    """При STATS_MSG_ID дашборд правится на /start и запуске игры."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500", stats_msg_id=777)
+    assert middleware.stats_msg_id == "777"
+    bot = make_bot()
+    bot.edit_message_text = AsyncMock(return_value=None)
+
+    await middleware(AsyncMock(), make_update("/start", user_id=1), {"bot": bot})
+    await middleware(
+        AsyncMock(), make_callback_update(MainCb.LAB_ECHO, user_id=1), {"bot": bot}
+    )
+    await middleware(
+        AsyncMock(), make_callback_update(MainCb.LAB_ECHO, user_id=2), {"bot": bot}
+    )
+    # Обычные игровые действия дашборд не трогают.
+    await middleware(
+        AsyncMock(), make_callback_update("lab:echo-rules", user_id=3), {"bot": bot}
+    )
+    await _drain(middleware)
+
+    assert bot.edit_message_text.await_count == 3
+    kwargs = bot.edit_message_text.await_args_list[-1].kwargs
+    assert kwargs["chat_id"] == "-100500"
+    assert kwargs["message_id"] == 777
+    assert "Уникальных пользователей: 2" in kwargs["text"]
+    assert "🪞 Эхо: 2" in kwargs["text"]
+
+
+async def test_stats_counters_without_stats_message() -> None:
+    """Без STATS_MSG_ID счётчики ведутся, но сообщение не правится."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
+    bot.edit_message_text = AsyncMock(return_value=None)
+
+    await middleware(
+        AsyncMock(), make_callback_update(MainCb.MENU_RIDDLE, user_id=5), {"bot": bot}
+    )
+    await _drain(middleware)
+
+    bot.edit_message_text.assert_not_awaited()
+    assert middleware._users == {5}
+    assert middleware._launches == {"🕵️ Детективная логика": 1}
+
+
+async def test_stats_edit_error_is_swallowed() -> None:
+    """Ошибка правки дашборда не мешает хендлеру и ленте событий."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500", stats_msg_id=777)
+    bot = make_bot()
+    bot.edit_message_text = AsyncMock(side_effect=RuntimeError("сообщение удалено"))
+
+    result = await middleware(AsyncMock(return_value="ok"), make_update(), {"bot": bot})
+    await _drain(middleware)
+
+    assert result == "ok"
+    bot.send_message.assert_awaited_once()
 
 
 async def test_missing_bot_does_not_break_handler() -> None:
