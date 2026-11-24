@@ -30,7 +30,7 @@ UNAVAILABLE_ERRORS: tuple[type[Exception], ...] = (
     openai.APIConnectionError,
 )
 
-AI_TIMEOUT_SECONDS = 10.0
+AI_TIMEOUT_SECONDS = 20.0
 DEFAULT_BACKUP_BASE_URL = "https://openrouter.ai"
 DEFAULT_BACKUP_MODEL = "openrouter/free"
 
