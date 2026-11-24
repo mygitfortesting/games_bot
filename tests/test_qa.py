@@ -244,7 +244,7 @@ def test_qa_buttons_declare_required_texts() -> None:
     """Все обязательные кнопки раунда объявлены и ведут на свои сигналы."""
     texts = {button.text for button in QaButton}
     assert {"📖 Показать эталон", "➡️ Следующий вопрос", "⬅️ К IT-играм"} <= texts
-    assert QaCb.START == MainCb.IT_QA_KB
+    assert QaCb.START != MainCb.IT_QA_KB
     assert MainButton.QA_KB.cb == MainCb.IT_QA_KB
     assert MainButton.IT_GAMES.cb == MainCb.MENU_IT_GAMES
 

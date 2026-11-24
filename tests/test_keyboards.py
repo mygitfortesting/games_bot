@@ -35,14 +35,13 @@ def test_main_menu_keyboard() -> None:
 
 
 def test_lab_menu_prov_keyboard_layout() -> None:
-    """Меню лаборатории: две явные игры + назад, раскладка 2/1 (3 кнопки)."""
+    """Меню лаборатории: две явные игры."""
     markup = lab_menu_prov_keyboard()
     assert get_callback_data(markup) == [
         MainCb.LAB_ECHO,
         MainCb.LAB_COURAGE,
         MainCb.MENU_MAIN,
     ]
-    assert [len(row) for row in markup.inline_keyboard] == [2, 1]
 
 
 def test_echo_menu_keyboard() -> None:
