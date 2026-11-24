@@ -10,7 +10,7 @@ from common_keyboards import MainCb, build_menu
 class QaCb(StrEnum):
     """Сигналы callback_data игры «QA по базе знаний»."""
 
-    START = "it:qa-start"
+    START = "it:qa-round"
     RULES = "it:qa-rules"
     NEXT = "it:qa-next"
     SHOW_ANSWER = "it:qa-show-answer"

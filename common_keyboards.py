@@ -66,10 +66,10 @@ class MainButton(Enum):
     LAB_ECHO = ("🪞 Эхо-механизм", MainCb.LAB_ECHO, None)
     LAB_COURAGE = ("🥷 Тренажёр смелости", MainCb.LAB_COURAGE, None)
 
-    TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
     RIDDLE = ("🕵️ Детективная логика", MainCb.MENU_RIDDLE, None)
     LAB_FORT = ("🗝 Загадки Старца Фура", MainCb.LAB_FORT, None)
     LAB_MOZG = ("🧠 Мозгобойня", MainCb.LAB_MOZG, None)
+    TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
 
     QA_KB = ("🐞 QA по базе знаний", MainCb.IT_QA_KB, None)
 
@@ -154,7 +154,6 @@ def lab_menu_prov_keyboard() -> InlineKeyboardMarkup:
         MainButton.LAB_ECHO,
         MainButton.LAB_COURAGE,
         MainButton.BACK_TO_MAIN,
-        sizes=(2, 1),
     )
 
 
@@ -166,6 +165,7 @@ def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
         MainButton.LAB_MOZG,
         MainButton.TRUTH_OR_FALSE,
         MainButton.BACK_TO_MAIN,
+        sizes=(2, 2, 1),
     )
 
 
