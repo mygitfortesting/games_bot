@@ -17,7 +17,9 @@ DEFAULT_FALLBACK_MODELS = (
     "gemini-3.1-flash-lite,"
     "gemma-4-26b-a4b-it,"
     "gemma-4-31b-it,"
-    "gemini-3.8-flash"
+    "gemini-3.8-flash,"
+    "gemini-3.6-flash,"
+    "gemini-3-flash"
 )
 
 # Ошибки, означающие «эта модель сейчас недоступна» — сразу берём следующую.
@@ -30,12 +32,17 @@ UNAVAILABLE_ERRORS: tuple[type[Exception], ...] = (
     openai.APIConnectionError,
 )
 
-AI_TIMEOUT_SECONDS = 20.0
+AI_TIMEOUT_SECONDS = 15.0
 DEFAULT_PRIMARY_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 DEFAULT_BACKUP_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_BACKUP_MODEL = "openrouter/free"
 DEFAULT_BACKUP2_BASE_URL = "https://api.cohere.com/compatibility/v1"
-DEFAULT_BACKUP2_MODEL = "command-a-03-2025,command-r7b-12-2024,command-r-plus-08-2024"
+DEFAULT_BACKUP2_MODEL = (
+    "command-a-plus-05-2026,"
+    "command-a-03-2025,"
+    "command-r7b-12-2024,"
+    "command-r-plus-08-2024"
+)
 
 
 def _model_chain() -> list[str]:
