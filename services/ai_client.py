@@ -11,8 +11,13 @@ from openai.types.chat import ChatCompletionMessageParam
 # Бесплатные модели OpenRouter регулярно отвечают 503/429: основной модели мало,
 # поэтому по умолчанию пробуем цепочку запасных. Переопределяется через
 # переменную окружения AI_FALLBACK_MODELS (список через запятую).
-DEFAULT_FALLBACK_MODELS = "gemini-3.5-flash-lite,gemini-3.8-flash,gemma-4-26b-a4b-it"
-
+DEFAULT_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite,"
+    "gemma-4-26b-a4b-it,"
+    "gemma-4-31b-it,"
+    "gemini-3.1-flash-lite,"
+    "gemini-3.8-flash"
+)
 # Ошибки, означающие «эта модель сейчас недоступна»: перегрузка (503),
 # превышен лимит бесплатной модели (429) и отсутствие модели (404).
 # Ждать бессмысленно — сразу берём следующую модель из цепочки.
