@@ -29,11 +29,14 @@ games/<game_name>/
   переменными `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, дважды ретраит запрос и
   вырезает JSON из ответа модели (лишний текст вокруг `{...}` допустим).
   Игры **не создают свои клиенты** — только вызывают `ask_ai_json`.
-- `services/analytics.py` — **аналитика Graspil**: `GraspilMiddleware(BaseMiddleware)`
-  подключён в `bot.py` через `dp.update.outer_middleware(...)`, сериализует `Update`
-  и фоново (`asyncio.create_task`) шлёт его на `POST /v1/send-batch-update`
-  с таймаутом 3 с. Требует `GRASPIL_API_KEY`; без ключа — тихий режим (сетевых
-  запросов нет). Любые ошибки аналитики глотаются и не влияют на бота.
+- `services/analytics.py` — **тихая лента событий**: `TelegramLogMiddleware(BaseMiddleware)`
+  подключён в `bot.py` через `dp.update.outer_middleware(...)`, распознаёт команду
+  (`/start`, `/prov`, `/logic`, `/help`), нажатие кнопки (расшифровка `callback_data`
+  в человекочитаемое название, иначе — сам `callback_data`) и текстовый ответ в игре,
+  после чего фоново (`asyncio.create_task`) шлёт короткое сообщение в приватный канал
+  `LOG_CHAT_ID` через `bot.send_message(..., disable_notification=True)`. Действия
+  владельца (`ADMIN_ID`) не логируются. Без `LOG_CHAT_ID` — тихий режим (ничего не
+  отправляется). Любые ошибки ленты глотаются и не влияют на бота.
 
 ## Правила кнопок и сигналов
 

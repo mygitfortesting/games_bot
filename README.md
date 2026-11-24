@@ -38,7 +38,7 @@ study_bot/
 ├── common_keyboards.py     # общие кнопки (MainCb, MainButton) и хелперы сборки клавиатур
 ├── services/
 │   ├── ai_client.py        # единый AI-клиент: ask_ai_json() поверх OpenRouter
-│   └── analytics.py        # GraspilMiddleware: фоновый экспорт Update в Graspil
+│   └── analytics.py        # TelegramLogMiddleware: тихая лента событий в приватный канал
 ├── games/
 │   ├── echo/               # игра «🪞 Эхо-механизм»
 │   │   ├── ai.py           # модель EchoRound, промпт, генерация раунда
@@ -86,8 +86,11 @@ BOT_TOKEN=токен_вашего_бота_от_BotFather
 AI_API_KEY=ключ_OpenRouter
 AI_BASE_URL=https://openrouter.ai/api/v1
 AI_MODEL=название_модели_например_openai/gpt-4o-mini
-# необязательно: ключ аналитики Graspil (без него аналитика работает в тихом режиме)
-GRASPIL_API_KEY=ключ_Graspil
+# необязательно: ID приватного канала/чата для тихой ленты событий
+# (без него лента работает в тихом режиме и ничего не отправляет)
+LOG_CHAT_ID=-1001234567890
+# необязательно: ваш Telegram ID — свои клики в ленту не пишутся
+ADMIN_ID=123456789
 ```
 
 4. Запустите бота:

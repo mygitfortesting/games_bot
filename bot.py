@@ -30,7 +30,7 @@ from games.riddle.handler import riddle_router
 from games.riddle.keyboards import riddle_menu_kb
 from games.truth.handler import truth_router
 from games.truth.keyboards import truth_topics_keyboard
-from services.analytics import GraspilMiddleware
+from services.analytics import TelegramLogMiddleware
 
 # загружает переменные окружения из локального файла .env
 # в системное окружение процесса (os.environ).
@@ -38,10 +38,10 @@ load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN", "")
 
 dp = Dispatcher()
-# Аналитика Graspil: middleware на уровне апдейтов видит каждое обновление
-# (outer_middleware срабатывает до фильтров) и фоново отправляет его в сервис.
-# Без переменной окружения GRASPIL_API_KEY работает в тихом режиме.
-dp.update.outer_middleware(GraspilMiddleware())
+# Тихая лента событий: middleware на уровне апдейтов видит каждое обновление
+# (outer_middleware срабатывает до фильтров) и фоново пишет его в приватный
+# Telegram-канал. Без переменной окружения LOG_CHAT_ID работает в тихом режиме.
+dp.update.outer_middleware(TelegramLogMiddleware())
 # Роутеры игр подключаем ДО хендлеров ниже: порядок регистрации = порядок фильтрации.
 dp.include_router(echo_router)
 dp.include_router(courage_router)

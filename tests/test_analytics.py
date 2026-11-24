@@ -1,16 +1,16 @@
-"""Тесты аналитики Graspil: тихий режим, формат запроса и устойчивость к ошибкам."""
+"""Тесты тихой ленты событий: тихий режим, описание действий и устойчивость."""
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 from aiogram.types import Update
 
-from services.analytics import GRASPIL_BATCH_URL, GraspilMiddleware
+from services.analytics import TelegramLogMiddleware
 
 
-def make_update() -> Update:
+def make_update(text: str = "/start", user_id: int = 42) -> Update:
     """Собирает минимальный валидный Update (message с текстом)."""
     return Update.model_validate(
         {
@@ -18,241 +18,169 @@ def make_update() -> Update:
             "message": {
                 "message_id": 1,
                 "date": 1700000000,
-                "chat": {"id": 42, "type": "private"},
-                "from": {"id": 42, "is_bot": False, "first_name": "Аня"},
-                "text": "/start",
+                "chat": {"id": user_id, "type": "private"},
+                "from": {
+                    "id": user_id,
+                    "is_bot": False,
+                    "first_name": "Аня",
+                    "username": "anya",
+                },
+                "text": text,
             },
         }
     )
 
 
-class FakeResponse:
-    """Минимальный мок ответа aiohttp: тело, статус и лог обращений к text()."""
-
-    def __init__(self, body: str = "ok", status: int = 200) -> None:
-        self.text = AsyncMock(return_value=body)
-        self.status = status
-
-
-class FakeSession:
-    """Мок ClientSession: запоминает вызовы post и параметры запроса."""
-
-    def __init__(
-        self, error: Exception | None = None, response: FakeResponse | None = None
-    ) -> None:
-        self.calls: list[dict[str, Any]] = []
-        self.error = error
-        self.response = response or FakeResponse()
-        self.timeout: Any = None
-
-    async def __aenter__(self) -> "FakeSession":
-        return self
-
-    async def __aexit__(self, *args: Any) -> None:
-        return None
-
-    def post(self, url: str, **kwargs: Any) -> Any:
-        """Возвращает объект-контекст с методом text()."""
-        if self.error is not None:
-            raise self.error
-        self.calls.append({"url": url, **kwargs})
-        response = self.response
-
-        class _Ctx:
-            async def __aenter__(self_inner) -> FakeResponse:
-                return response
-
-            async def __aexit__(self_inner, *args: Any) -> None:
-                return None
-
-        return _Ctx()
+def make_callback_update(cb: str, user_id: int = 42) -> Update:
+    """Собирает Update с нажатием инлайн-кнопки."""
+    return Update.model_validate(
+        {
+            "update_id": 100501,
+            "callback_query": {
+                "id": "cb-1",
+                "chat_instance": "1",
+                "data": cb,
+                "from": {"id": user_id, "is_bot": False, "first_name": "Аня"},
+                "message": {
+                    "message_id": 2,
+                    "date": 1700000000,
+                    "chat": {"id": user_id, "type": "private"},
+                    "text": "Меню",
+                },
+            },
+        }
+    )
 
 
-def fake_session_factory(session: FakeSession) -> Any:
-    """Возвращает фабрику ClientSession, всегда отдающую один и тот же мок."""
-
-    def factory(**kwargs: Any) -> FakeSession:
-        session.timeout = kwargs.get("timeout")
-        return session
-
-    return factory
+def make_bot() -> AsyncMock:
+    """Мок бота с асинхронным ``send_message``."""
+    bot = AsyncMock()
+    bot.send_message = AsyncMock(return_value=None)
+    return bot
 
 
-async def test_silent_mode_without_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Без Api-Key нет сетевых запросов, а хендлер всё равно вызывается."""
-    monkeypatch.delenv("GRASPIL_API_KEY", raising=False)
-    monkeypatch.delenv("GRASPIL_RESOURCE_KEY", raising=False)
-    middleware = GraspilMiddleware()
-    assert middleware.api_key == ""
-    assert middleware.resource_key == ""
+async def _drain(middleware: TelegramLogMiddleware) -> None:
+    """Дожидается выполнения всех фоновых задач middleware."""
+    tasks = list(middleware._tasks)
+    if tasks:
+        await asyncio.gather(*tasks)
+
+
+async def test_silent_mode_without_log_chat_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Без LOG_CHAT_ID ничего не отправляется, а хендлер всё равно вызывается."""
+    monkeypatch.delenv("LOG_CHAT_ID", raising=False)
+    monkeypatch.delenv("ADMIN_ID", raising=False)
+    middleware = TelegramLogMiddleware()
+    assert middleware.log_chat_id == ""
 
     handler = AsyncMock(return_value="result")
-    session = FakeSession()
-    with patch(
-        "services.analytics.ClientSession", side_effect=fake_session_factory(session)
-    ):
-        result = await middleware(handler, make_update(), {})
+    bot = make_bot()
+    result = await middleware(handler, make_update(), {"bot": bot})
+    await _drain(middleware)
 
     assert result == "result"
     handler.assert_awaited_once()
-    assert session.calls == []
+    bot.send_message.assert_not_awaited()
+    assert middleware._tasks == set()
 
 
-async def test_silent_mode_for_empty_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Пустой/пробельный ключ тоже трактуется как тихий режим."""
-    monkeypatch.setenv("GRASPIL_API_KEY", "   ")
-    middleware = GraspilMiddleware()
-    assert middleware.api_key == ""
+async def test_admin_clicks_are_not_logged() -> None:
+    """Клики владельца бота (ADMIN_ID) в ленту не попадают."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500", admin_id=42)
+    assert middleware.log_chat_id == "-100500"
+    assert middleware.admin_id == "42"
 
-    handler = AsyncMock(return_value=None)
-    await middleware(handler, make_update(), {})
-    handler.assert_awaited_once()
-
-
-async def test_sends_batch_update_in_background() -> None:
-    """Апдейт уходит на send-batch-update с нужными заголовками и телом."""
-    middleware = GraspilMiddleware(api_key="secret")
     handler = AsyncMock(return_value="handled")
-    session = FakeSession()
-
-    with patch(
-        "services.analytics.ClientSession", side_effect=fake_session_factory(session)
-    ):
-        result = await middleware(handler, make_update(), {})
-        # Дожидаемся фоновых задач, чтобы проверить отправленный запрос.
-        await asyncio.gather(*middleware._tasks)
+    bot = make_bot()
+    result = await middleware(handler, make_callback_update("menu:logic"), {"bot": bot})
+    await _drain(middleware)
 
     assert result == "handled"
     handler.assert_awaited_once()
-    assert len(session.calls) == 1
-
-    call = session.calls[0]
-    assert call["url"] == GRASPIL_BATCH_URL
-    # Без GRASPIL_RESOURCE_KEY в заголовках только Content-Type и Api-Key.
-    assert call["headers"] == {
-        "Content-Type": "application/json",
-        "Api-Key": "secret",
-    }
-    assert "Resource-Key" not in call["headers"]
-    payload = call["json"]
-    assert isinstance(payload, list)
-    assert len(payload) == 1
-    assert payload[0]["update"]["update_id"] == 100500
-    assert payload[0]["update"]["message"]["text"] == "/start"
-    # Дата — ISO-8601 с миллисекундами в UTC ("+00:00").
-    assert len(payload[0]["date"]) == len("2024-01-01T00:00:00.000+00:00")
+    bot.send_message.assert_not_awaited()
+    assert middleware._tasks == set()
 
 
-async def test_reads_resource_key_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Отдельный GRASPIL_RESOURCE_KEY уходит в заголовке Resource-Key."""
-    monkeypatch.setenv("GRASPIL_API_KEY", "api-key")
-    monkeypatch.setenv("GRASPIL_RESOURCE_KEY", "res-key")
-    middleware = GraspilMiddleware()
-    assert middleware.resource_key == "res-key"
+async def test_button_click_is_logged_with_human_title() -> None:
+    """Нажатие кнопки обычным пользователем уходит красивым сообщением."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    handler = AsyncMock(return_value="handled")
+    bot = make_bot()
 
-    handler = AsyncMock(return_value=None)
-    session = FakeSession()
-    with patch(
-        "services.analytics.ClientSession", side_effect=fake_session_factory(session)
-    ):
-        await middleware(handler, make_update(), {})
-        await asyncio.gather(*middleware._tasks)
+    result = await middleware(handler, make_callback_update("menu:logic"), {"bot": bot})
+    await _drain(middleware)
 
-    assert session.calls[0]["headers"] == {
-        "Content-Type": "application/json",
-        "Api-Key": "api-key",
-        "Resource-Key": "res-key",
-    }
-
-
-async def test_api_key_with_resource_suffix_is_kept_as_is() -> None:
-    """Ключ формата "ключ:ресурс" целиком передаётся в Api-Key."""
-    middleware = GraspilMiddleware(api_key=" key:resource ")
-    assert middleware.api_key == "key:resource"
-
-    session = FakeSession()
-    with patch(
-        "services.analytics.ClientSession", side_effect=fake_session_factory(session)
-    ):
-        await middleware._send_update({"update_id": 1})
-
-    assert session.calls[0]["headers"]["Api-Key"] == "key:resource"
-    assert "Resource-Key" not in session.calls[0]["headers"]
+    assert result == "handled"
+    handler.assert_awaited_once()
+    bot.send_message.assert_awaited_once()
+    kwargs = bot.send_message.await_args.kwargs
+    assert kwargs["chat_id"] == "-100500"
+    assert kwargs["disable_notification"] is True
+    text: str = kwargs["text"]
+    assert "🧩 Логические игры" in text
+    assert "Аня" in text
+    assert "id 42" in text
 
 
-async def test_logs_success_status(caplog: pytest.LogCaptureFixture) -> None:
-    """Ответ со статусом < 400 логируется как info."""
-    middleware = GraspilMiddleware(api_key="secret")
-    session = FakeSession(response=FakeResponse(body="accepted", status=202))
+async def test_unknown_callback_data_is_logged_as_is() -> None:
+    """Внутренние шаги игры логируются исходным callback_data."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
 
-    with (
-        patch("services.analytics.ClientSession", return_value=session),
-        caplog.at_level("INFO", logger="services.analytics"),
-    ):
-        await middleware._send_update({"update_id": 1})
+    await middleware(AsyncMock(), make_callback_update("echo:ans:2"), {"bot": bot})
+    await _drain(middleware)
 
-    assert session.response.text.await_count == 1
-    assert "Graspil принял апдейт (202)" in caplog.text
-    assert "отклонил" not in caplog.text
+    text: str = bot.send_message.await_args.kwargs["text"]
+    assert "echo:ans:2" in text
 
 
-async def test_logs_warning_with_body_on_error_status(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Ответ со статусом >= 400 логируется как warning вместе с телом."""
-    middleware = GraspilMiddleware(api_key="secret")
-    session = FakeSession(response=FakeResponse(body="invalid api key", status=401))
+async def test_command_and_text_reply_are_logged() -> None:
+    """Команда и текстовый ответ игрока логируются без самого текста."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    bot = make_bot()
 
-    with (
-        patch("services.analytics.ClientSession", return_value=session),
-        caplog.at_level("INFO", logger="services.analytics"),
-    ):
-        await middleware._send_update({"update_id": 1})
+    await middleware(AsyncMock(), make_update("/logic"), {"bot": bot})
+    await middleware(
+        AsyncMock(), make_update("мой тайный ответ про клиента"), {"bot": bot}
+    )
+    await _drain(middleware)
 
-    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
-    assert len(warnings) == 1
-    assert "Graspil отклонил запрос (401): invalid api key" in caplog.text
-    assert "принял" not in caplog.text
+    assert bot.send_message.await_count == 2
+    first: str = bot.send_message.await_args_list[0].kwargs["text"]
+    second: str = bot.send_message.await_args_list[1].kwargs["text"]
+    assert "/logic" in first
+    assert "✍️ Отправил текстовый ответ" in second
+    assert "мой тайный ответ" not in second
 
 
-async def test_network_error_does_not_break_handler(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Сетевая ошибка в фоновой отправке не мешает хендлеру вернуть результат."""
-    middleware = GraspilMiddleware(api_key="secret")
+async def test_send_error_is_swallowed(caplog: pytest.LogCaptureFixture) -> None:
+    """Ошибка send_message не мешает хендлеру вернуть результат."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
     handler = AsyncMock(return_value="ok")
-    session = FakeSession(error=ConnectionError("сеть упала"))
+    bot = make_bot()
+    bot.send_message = AsyncMock(side_effect=RuntimeError("Telegram недоступен"))
 
-    with (
-        patch(
-            "services.analytics.ClientSession",
-            side_effect=fake_session_factory(session),
-        ),
-        caplog.at_level("WARNING", logger="services.analytics"),
-    ):
-        result = await middleware(handler, make_update(), {})
-        await asyncio.gather(*middleware._tasks)
+    with caplog.at_level("WARNING", logger="services.analytics"):
+        result = await middleware(
+            handler, make_update("ответ игрока", user_id=7), {"bot": bot}
+        )
+        await _drain(middleware)
 
     assert result == "ok"
     handler.assert_awaited_once()
-    assert "Не удалось отправить апдейт в Graspil: сеть упала" in caplog.text
+    bot.send_message.assert_awaited_once()
+    assert "Не удалось отправить событие в лог-канал" in caplog.text
 
 
-async def test_send_error_inside_session_is_swallowed(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Исключение внутри самого запроса post() тоже проглатывается."""
-    middleware = GraspilMiddleware(api_key="secret")
-    session = MagicMock()
-    session.__aenter__ = AsyncMock(return_value=session)
-    session.__aexit__ = AsyncMock(return_value=None)
-    session.post = MagicMock(side_effect=TimeoutError("таймаут"))
+async def test_missing_bot_does_not_break_handler() -> None:
+    """Без объекта bot в data middleware просто пропускает логирование."""
+    middleware = TelegramLogMiddleware(log_chat_id="-100500")
+    handler = AsyncMock(return_value="ok")
 
-    with (
-        patch("services.analytics.ClientSession", return_value=session),
-        caplog.at_level("WARNING", logger="services.analytics"),
-    ):
-        await middleware._send_update({"update_id": 1})
+    result: Any = await middleware(handler, make_update("/help"), {})
 
-    session.post.assert_called_once()
-    assert "Не удалось отправить апдейт в Graspil: таймаут" in caplog.text
+    assert result == "ok"
+    handler.assert_awaited_once()
+    assert middleware._tasks == set()

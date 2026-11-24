@@ -1,83 +1,114 @@
-"""Аналитика Graspil: фоновая отправка каждого Update из aiogram в Graspil.
+"""Тихая лента событий: фоновая отправка действий пользователей в лог-канал.
 
 Модуль содержит **асинхронный middleware** (``BaseMiddleware`` из aiogram 3), который
-перехватывает все входящие обновления Telegram и отправляет их копию в сервис
-аналитики Graspil. Middleware подключён на уровень ``Dispatcher.update``, то есть
-видит **каждое** обновление (сообщения, callback-запросы, инлайн-запросы и т.д.)
-до того, как оно попадёт в хендлеры игр.
+перехватывает все входящие обновления Telegram и отправляет короткое человекочитаемое
+сообщение в приватный Telegram-канал (``LOG_CHAT_ID``). Никаких внешних сервисов
+аналитики не используется — только сам Telegram, поэтому лента бесплатна.
+
+Middleware подключён на уровень ``Dispatcher.update``, то есть видит **каждое**
+обновление до того, как оно попадёт в хендлеры игр.
 
 Ключевые принципы:
 - отправка идёт **в фоне** через ``asyncio.create_task(...)``, поэтому бот не ждёт
-  ответа Graspil и хендлеры выполняются с обычной скоростью;
-- любые ошибки сети/аналитики глушатся в ``try ... except Exception``: аналитика
+  отправки лога и хендлеры выполняются с обычной скоростью;
+- любые ошибки отправки глушатся в ``try ... except Exception``: лента событий
   никогда не должна ронять и не должна замедлять работу бота;
-- если переменная окружения ``GRASPIL_API_KEY`` не задана, middleware работает в
-  «тихом режиме» — просто передаёт управление дальше без сетевых запросов.
+- если переменная окружения ``LOG_CHAT_ID`` не задана, middleware работает в
+  «тихом режиме» — просто передаёт управление дальше без отправки;
+- клики владельца бота (``ADMIN_ID``) можно не логировать, если ``ADMIN_ID`` задан.
 
-Ключи: ``GRASPIL_API_KEY`` — основной ключ (уходит в заголовке ``Api-Key``; формат
-``"ключ:ресурс"`` тоже поддерживается). Если задан отдельный ``GRASPIL_RESOURCE_KEY``,
-он дополнительно уходит в заголовке ``Resource-Key``.
+Переменные окружения:
+- ``LOG_CHAT_ID`` — ID приватного канала/чата для логов (например ``-1001234567890``).
+- ``ADMIN_ID`` — ID владельца бота, чьи действия не логируются (необязательно).
 """
 
 import asyncio
 import logging
 import os
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from typing import Any
 
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Update
-from aiohttp import ClientSession, ClientTimeout
+
+from common_keyboards import MainButton
 
 logger = logging.getLogger(__name__)
 
-# Официальный эндпоинт Graspil для пакетной отправки обновлений Telegram.
-GRASPIL_BATCH_URL = "https://api.graspil.com/v1/send-batch-update"
-# Таймаут сетевого запроса: аналитика не важнее работы бота, 3 секунд достаточно.
-GRASPIL_TIMEOUT_SECONDS = 3.0
+# Расшифровка callback_data кнопок в человекочитаемые названия.
+# Внутренние шаги игр (номера вариантов, переходы по раундам) сюда не входят —
+# для них в лог уходит само значение callback_data.
 
 
-class GraspilMiddleware(BaseMiddleware):
-    """Middleware, который фоново отправляет каждый ``Update`` в Graspil.
+# Автоматически берём пары (callback_data: текст кнопки) из единого Enum кнопок
+CALLBACK_TITLES: dict[str, str] = {btn.cb: btn.text for btn in MainButton}
+
+
+# Расшифровка команд бота.
+COMMAND_TITLES: dict[str, str] = {
+    "/start": "🏠 команда /start",
+    "/prov": "🧠 команда /prov",
+    "/logic": "🧩 команда /logic",
+    "/help": "ℹ️ команда /help",
+}
+
+# Подпись для текстового ответа игрока в игре.
+TEXT_REPLY_LABEL = "✍️ Отправил текстовый ответ"
+
+
+def _describe_action(event: Update) -> str | None:
+    """Превращает ``Update`` в понятное описание действия пользователя.
+
+    Возвращает ``None``, если апдейт не содержит действий, которые мы логируем
+    (например служебные обновления без пользователя).
+    """
+    if event.callback_query is not None:
+        data = event.callback_query.data or ""
+        return CALLBACK_TITLES.get(data, f"🔘 Кнопка: {data}" if data else "🔘 Кнопка")
+    message = event.message
+    if message is not None:
+        if message.text and message.text.startswith("/"):
+            # Отбрасываем аргументы команды: "/start@bot args" → "/start".
+            command = message.text.split()[0].split("@")[0].lower()
+            return COMMAND_TITLES.get(command, f"⌨️ Команда {command}")
+        if message.text:
+            return TEXT_REPLY_LABEL
+    return None
+
+
+class TelegramLogMiddleware(BaseMiddleware):
+    """Middleware, который фоново пишет действия пользователей в лог-канал.
 
     ``BaseMiddleware`` — базовый класс aiogram 3 для middleware. Его метод
-    ``__call__`` получает ``event`` (тип зависит от уровня подключения: здесь —
-    ``Update``), ``data`` (данные контекста вызова) и ``handler`` (следующий шаг
-    цепочки обработки). Middleware **обязан** вернуть результат ``await handler(...)``,
-    иначе обновление не будет обработано хендлерами.
+    ``__call__`` получает ``event`` (здесь — ``Update``), ``data`` (данные
+    контекста вызова, в том числе ``bot``) и ``handler`` (следующий шаг обработки).
+    Middleware **обязан** вернуть результат ``await handler(...)``, иначе обновление
+    не будет обработано хендлерами.
 
     Подключение в ``bot.py``::
 
-        dp.update.outer_middleware(GraspilMiddleware())
+        dp.update.outer_middleware(TelegramLogMiddleware())
 
     ``outer_middleware`` срабатывает на входе в апдейт — до фильтров и хендлеров.
     """
 
     def __init__(
-        self, api_key: str | None = None, resource_key: str | None = None
+        self, log_chat_id: str | int | None = None, admin_id: str | int | None = None
     ) -> None:
-        """Читает ключи Graspil из окружения.
+        """Читает настройки ленты событий из окружения.
 
-        - ``GRASPIL_API_KEY`` — основной ключ, уходит в заголовке ``Api-Key``.
-          Значение формата ``"ключ:ресурс"`` тоже валидно (так Graspil принимал
-          ключ раньше), поэтому строку не разбираем.
-        - ``GRASPIL_RESOURCE_KEY`` — необязательный отдельный ключ ресурса, уходит
-          в заголовке ``Resource-Key``.
+        - ``LOG_CHAT_ID`` — ID приватного канала/чата для логов. Пустое значение —
+          тихий режим (ничего не отправляем).
+        - ``ADMIN_ID`` — ID владельца бота: его клики не логируются. Необязателен.
 
-        Аргументы ``api_key`` / ``resource_key`` нужны только для тестов: если они
-        не переданы, значения берутся из ``os.getenv``. Пустой ``api_key`` — тихий
-        режим.
+        Аргументы ``log_chat_id`` / ``admin_id`` нужны только для тестов: если они
+        не переданы, значения берутся из ``os.getenv``.
         """
         super().__init__()
-        key = api_key if api_key is not None else os.getenv("GRASPIL_API_KEY", "")
-        self.api_key: str = (key or "").strip()
-        resource = (
-            resource_key
-            if resource_key is not None
-            else os.getenv("GRASPIL_RESOURCE_KEY", "")
-        )
-        self.resource_key: str = (resource or "").strip()
+        chat = log_chat_id if log_chat_id is not None else os.getenv("LOG_CHAT_ID", "")
+        self.log_chat_id: str = str(chat or "").strip()
+        admin = admin_id if admin_id is not None else os.getenv("ADMIN_ID", "")
+        self.admin_id: str = str(admin or "").strip()
         # Ссылки на фоновые задачи держим здесь, чтобы сборщик мусора их не убил.
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -87,69 +118,58 @@ class GraspilMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
-        """Отправляет апдейт в Graspil в фоне и передаёт управление дальше.
+        """Пишет действие в лог-канал в фоне и передаёт управление дальше.
 
-        1. Если ключа нет — сразу ``return await handler(event, data)`` (тихий режим).
-        2. Сериализует ``Update`` в JSON-словарь (``model_dump`` с ``mode="json"``,
-           чтобы дата превратилась в строку, а не в ``datetime``).
+        1. Если ``LOG_CHAT_ID`` нет — сразу ``return await handler(event, data)``
+           (тихий режим).
+        2. Собирает текст лога; клики владельца (``ADMIN_ID``) пропускает.
         3. Запускает отправку через ``asyncio.create_task`` и **не ждёт** её.
-        4. Возвращает результат хендлера — так обновление обрабатывается как обычно.
+        4. Возвращает результат хендлера — обновление обрабатывается как обычно.
         """
-        # Тихий режим: ключа нет — не тратим время и не шлём сетевые запросы.
-        if not self.api_key:
+        # Тихий режим: канала нет — не тратим время на сборку сообщения.
+        if not self.log_chat_id or not isinstance(event, Update):
             return await handler(event, data)
 
-        if isinstance(event, Update):
-            # mode="json" — сериализуемый вид (datetime → ISO-строка и т.п.),
-            # exclude_none — не тащим в аналитику десятки пустых полей.
-            update_dict = event.model_dump(mode="json", exclude_none=True)
-            # create_task запускает корутину отдельно: бот не ждёт Graspil.
-            task = asyncio.create_task(self._send_update(update_dict))
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
+        try:
+            text = self._build_log_text(event)
+            bot = data.get("bot")
+            # Без бота (например в тестах) или без полезного действия — молчим.
+            if text is not None and bot is not None:
+                # create_task запускает корутину отдельно: бот не ждёт Telegram.
+                task = asyncio.create_task(self._send_log(bot, text))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+        except Exception as exc:  # noqa: BLE001 — лента не должна ломать бота
+            logger.warning("Не удалось подготовить событие лога: %s", exc)
 
         # Обязательно передаём управление дальше — иначе хендлеры не сработают.
         return await handler(event, data)
 
-    async def _send_update(self, update_dict: dict[str, Any]) -> None:
-        """Фоновая отправка одного ``Update`` в ``send-batch-update`` Graspil.
+    def _build_log_text(self, event: Update) -> str | None:
+        """Собирает текст события или ``None``, если логировать нечего."""
+        action = _describe_action(event)
+        if action is None:
+            return None
+        user = event.message.from_user if event.message else None
+        if user is None and event.callback_query is not None:
+            user = event.callback_query.from_user
+        if user is None:
+            return None
+        # Клики владельца бота можно не логировать, чтобы лента не шумела.
+        if self.admin_id and str(user.id) == self.admin_id:
+            return None
+        name = " ".join(part for part in (user.first_name, user.last_name) if part)
+        username = f" (@{user.username})" if user.username else ""
+        who = f"{name or 'без имени'}{username}, id {user.id}"
+        return f"{action}\n👤 {who}"
 
-        Тело запроса — массив из одного элемента:
-        ``[{"date": <ISO-время UTC>, "update": <сериализованный Update>}]``.
-        Ответ читается всегда: успех логируется как info, отказ (статус >= 400) —
-        как warning вместе с телом ответа. Любая сетевая ошибка тоже только
-        логируется и не влияет на работу бота.
-        """
-        payload = [
-            {
-                # Время отправки в UTC с миллисекундной точностью.
-                "date": datetime.now(UTC).isoformat(timespec="milliseconds"),
-                "update": update_dict,
-            }
-        ]
-        headers = {
-            "Content-Type": "application/json",
-            "Api-Key": self.api_key,
-        }
-        # Необязательный заголовок: отдельный ключ ресурса, если он задан.
-        if self.resource_key:
-            headers["Resource-Key"] = self.resource_key
+    async def _send_log(self, bot: Any, text: str) -> None:
+        """Фоновая отправка события в лог-канал; ошибки только логируются."""
         try:
-            timeout = ClientTimeout(total=GRASPIL_TIMEOUT_SECONDS)
-            async with (
-                ClientSession(timeout=timeout) as session,
-                session.post(
-                    GRASPIL_BATCH_URL, json=payload, headers=headers
-                ) as response,
-            ):
-                # Тело читаем всегда: оно нужно в диагностике при ошибке и
-                # закрывает соединение корректно.
-                body = await response.text()
-                if response.status >= 400:
-                    logger.warning(
-                        "Graspil отклонил запрос (%s): %s", response.status, body
-                    )
-                else:
-                    logger.info("Graspil принял апдейт (%s)", response.status)
-        except Exception as exc:  # noqa: BLE001 — аналитика не должна ломать бота
-            logger.warning("Не удалось отправить апдейт в Graspil: %s", exc)
+            await bot.send_message(
+                chat_id=self.log_chat_id,
+                text=text,
+                disable_notification=True,
+            )
+        except Exception as exc:  # noqa: BLE001 — лента не должна ломать бота
+            logger.warning("Не удалось отправить событие в лог-канал: %s", exc)
