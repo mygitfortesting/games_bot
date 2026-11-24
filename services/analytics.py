@@ -13,6 +13,10 @@
   никогда не должна ронять и не должна замедлять работу бота;
 - если переменная окружения ``GRASPIL_API_KEY`` не задана, middleware работает в
   «тихом режиме» — просто передаёт управление дальше без сетевых запросов.
+
+Ключи: ``GRASPIL_API_KEY`` — основной ключ (уходит в заголовке ``Api-Key``; формат
+``"ключ:ресурс"`` тоже поддерживается). Если задан отдельный ``GRASPIL_RESOURCE_KEY``,
+он дополнительно уходит в заголовке ``Resource-Key``.
 """
 
 import asyncio
@@ -50,15 +54,30 @@ class GraspilMiddleware(BaseMiddleware):
     ``outer_middleware`` срабатывает на входе в апдейт — до фильтров и хендлеров.
     """
 
-    def __init__(self, api_key: str | None = None) -> None:
-        """Читает ключ Graspil из окружения (``GRASPIL_API_KEY``).
+    def __init__(
+        self, api_key: str | None = None, resource_key: str | None = None
+    ) -> None:
+        """Читает ключи Graspil из окружения.
 
-        Аргумент ``api_key`` нужен только для тестов: если он не передан, ключ
-        берётся из ``os.getenv``. Пустой ключ — тихий режим.
+        - ``GRASPIL_API_KEY`` — основной ключ, уходит в заголовке ``Api-Key``.
+          Значение формата ``"ключ:ресурс"`` тоже валидно (так Graspil принимал
+          ключ раньше), поэтому строку не разбираем.
+        - ``GRASPIL_RESOURCE_KEY`` — необязательный отдельный ключ ресурса, уходит
+          в заголовке ``Resource-Key``.
+
+        Аргументы ``api_key`` / ``resource_key`` нужны только для тестов: если они
+        не переданы, значения берутся из ``os.getenv``. Пустой ``api_key`` — тихий
+        режим.
         """
         super().__init__()
         key = api_key if api_key is not None else os.getenv("GRASPIL_API_KEY", "")
-        self.api_key: str = key.strip()
+        self.api_key: str = (key or "").strip()
+        resource = (
+            resource_key
+            if resource_key is not None
+            else os.getenv("GRASPIL_RESOURCE_KEY", "")
+        )
+        self.resource_key: str = (resource or "").strip()
         # Ссылки на фоновые задачи держим здесь, чтобы сборщик мусора их не убил.
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -97,7 +116,9 @@ class GraspilMiddleware(BaseMiddleware):
 
         Тело запроса — массив из одного элемента:
         ``[{"date": <ISO-время UTC>, "update": <сериализованный Update>}]``.
-        Любая ошибка (сеть, таймаут, неожиданный формат) только логируется.
+        Ответ читается всегда: успех логируется как info, отказ (статус >= 400) —
+        как warning вместе с телом ответа. Любая сетевая ошибка тоже только
+        логируется и не влияет на работу бота.
         """
         payload = [
             {
@@ -110,6 +131,9 @@ class GraspilMiddleware(BaseMiddleware):
             "Content-Type": "application/json",
             "Api-Key": self.api_key,
         }
+        # Необязательный заголовок: отдельный ключ ресурса, если он задан.
+        if self.resource_key:
+            headers["Resource-Key"] = self.resource_key
         try:
             timeout = ClientTimeout(total=GRASPIL_TIMEOUT_SECONDS)
             async with (
@@ -118,7 +142,14 @@ class GraspilMiddleware(BaseMiddleware):
                     GRASPIL_BATCH_URL, json=payload, headers=headers
                 ) as response,
             ):
-                # Тело читаем, чтобы соединение закрылось корректно.
-                await response.text()
-        except Exception:  # noqa: BLE001 — аналитика не должна ломать бота
-            logger.debug("Не удалось отправить апдейт в Graspil", exc_info=True)
+                # Тело читаем всегда: оно нужно в диагностике при ошибке и
+                # закрывает соединение корректно.
+                body = await response.text()
+                if response.status >= 400:
+                    logger.warning(
+                        "Graspil отклонил запрос (%s): %s", response.status, body
+                    )
+                else:
+                    logger.info("Graspil принял апдейт (%s)", response.status)
+        except Exception as exc:  # noqa: BLE001 — аналитика не должна ломать бота
+            logger.warning("Не удалось отправить апдейт в Graspil: %s", exc)
