@@ -189,17 +189,6 @@ def test_default_fallback_models_order() -> None:
     ]
 
 
-def test_default_fallback_models_contains_all_five() -> None:
-    """В дефолтной цепочке ровно пять моделей, как в ТЗ."""
-    assert DEFAULT_FALLBACK_MODELS.split(",") == [
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
-        "gemma-4-26b-a4b-it",
-        "gemma-4-31b-it",
-        "gemini-3.8-flash",
-    ]
-
-
 @patch("games.echo.ai.ask_ai_json", new_callable=AsyncMock)
 async def test_generate_echo_round(mock_ask) -> None:
     """generate_echo_round собирает EchoRound из JSON-ответа."""

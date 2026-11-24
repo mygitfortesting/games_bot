@@ -162,7 +162,8 @@ async def process_fort_guess(message: types.Message, state: FSMContext) -> None:
         await state.set_state(None)
         await message.answer(
             f"🎉 <b>Ключ от башни твой!</b> (Попыток: {next_attempts})\n\n"
-            f"{verdict.reply}",
+            f"{verdict.reply}\n\n"
+            f"💡 <b>Разгадка:</b>\n{fort_data.get('answer', '')}",
             reply_markup=fort_finished_kb(),
             parse_mode="HTML",
         )

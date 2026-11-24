@@ -1,6 +1,7 @@
 """Единый AI-клиент проекта: основной Google AI Studio + резервный OpenRouter."""
 
 import json
+import logging
 import os
 from typing import Any
 
@@ -8,9 +9,9 @@ import openai
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
 
-# Бесплатные модели Google AI Studio регулярно отвечают 503/429: основной модели мало,
-# поэтому по умолчанию пробуем цепочку запасных. Переопределяется через
-# переменную окружения AI_FALLBACK_MODELS (список через запятую).
+logger = logging.getLogger(__name__)
+
+# Цепочка бесплатных моделей Google AI Studio по умолчанию.
 DEFAULT_FALLBACK_MODELS = (
     "gemini-3.5-flash-lite,"
     "gemini-3.1-flash-lite,"
@@ -19,24 +20,18 @@ DEFAULT_FALLBACK_MODELS = (
     "gemini-3.8-flash"
 )
 
-# Ошибки, означающие «эта модель сейчас недоступна»: перегрузка (503),
-# превышен лимит бесплатной модели (429), некорректный запрос (400: модель не
-# поддерживает json_object или system-роль), отсутствие модели (404) или таймаут.
-# Ждать бессмысленно — сразу берём следующую модель из цепочки.
+# Ошибки, означающие «эта модель сейчас недоступна» — сразу берём следующую.
 UNAVAILABLE_ERRORS: tuple[type[Exception], ...] = (
     openai.InternalServerError,
     openai.RateLimitError,
-    openai.BadRequestError,
     openai.NotFoundError,
+    openai.BadRequestError,
     openai.APITimeoutError,
     openai.APIConnectionError,
 )
 
-# Таймаут одного запроса: бот не должен зависать на плашке «⏳ Готовлю...».
 AI_TIMEOUT_SECONDS = 10.0
-
-# Настройки резервного провайдера (OpenRouter) на случай сбоя всех основных моделей.
-DEFAULT_BACKUP_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_BACKUP_BASE_URL = "https://openrouter.ai"
 DEFAULT_BACKUP_MODEL = "openrouter/free"
 
 
@@ -54,6 +49,7 @@ def _model_chain() -> list[str]:
 
 async def _try_provider(
     *,
+    provider_name: str,
     api_key: str,
     base_url: str,
     models: list[str],
@@ -62,6 +58,12 @@ async def _try_provider(
     temperature: float,
 ) -> tuple[dict[str, Any] | None, Exception | None]:
     """Пробует получить валидный JSON от списка моделей одного провайдера."""
+    if not api_key or not base_url:
+        logger.warning(
+            "AI provider '%s' skipped: missing api_key or base_url", provider_name
+        )
+        return None, None
+
     client = AsyncOpenAI(
         api_key=api_key,
         base_url=base_url,
@@ -72,6 +74,12 @@ async def _try_provider(
 
     for model in models:
         for attempt in range(2):
+            logger.info(
+                "AI request -> provider=%s, model=%s, attempt=%d",
+                provider_name,
+                model,
+                attempt + 1,
+            )
             messages: list[ChatCompletionMessageParam] = [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -84,7 +92,13 @@ async def _try_provider(
                     temperature=temperature,
                 )
             except UNAVAILABLE_ERRORS as error:
-                # Модель недоступна или зависла — не ждём и переходим к следующей.
+                logger.warning(
+                    "AI model failed -> provider=%s, model=%s, error=%s: %s",
+                    provider_name,
+                    model,
+                    type(error).__name__,
+                    error,
+                )
                 last_error = error
                 break
 
@@ -94,8 +108,17 @@ async def _try_provider(
             cleaned = raw[start : end + 1] if start != -1 and end != -1 else raw
 
             try:
-                return json.loads(cleaned, strict=False), None
+                parsed = json.loads(cleaned, strict=False)
+                logger.info("AI success -> provider=%s, model=%s", provider_name, model)
+                return parsed, None
             except json.JSONDecodeError as error:
+                logger.warning(
+                    "AI invalid JSON -> provider=%s, model=%s, attempt=%d, raw=%r",
+                    provider_name,
+                    model,
+                    attempt + 1,
+                    raw[:200],
+                )
                 last_error = error
                 if attempt == 1:
                     break
@@ -106,21 +129,19 @@ async def _try_provider(
 async def ask_ai_json(
     system_prompt: str,
     user_prompt: str,
+    *,
     temperature: float = 0.8,
 ) -> dict[str, Any]:
-    """Отправляет запрос к ИИ (Google AI Studio -> резерв OpenRouter) и парсит JSON.
-
-    ``temperature`` задаёт «креативность» модели: ниже — стабильнее и точнее
-    (проверка ответов), выше — разнообразнее (генерация загадок и раундов).
-    """
+    """Отправляет запрос к ИИ (Google AI Studio -> резерв OpenRouter) и парсит JSON."""
     models = _model_chain()
     if not models:
         raise RuntimeError("Не задана переменная окружения AI_MODEL")
 
-    # 1. Сначала идём по всем моделям основного провайдера (Google AI Studio).
+    # 1. Основной провайдер (Google AI Studio).
     result, last_error = await _try_provider(
-        api_key=os.getenv("AI_API_KEY", ""),
-        base_url=os.getenv("AI_BASE_URL", ""),
+        provider_name="primary",
+        api_key=os.getenv("AI_API_KEY", "").strip(),
+        base_url=os.getenv("AI_BASE_URL", "").strip(),
         models=models,
         system_prompt=system_prompt,
         user_prompt=user_prompt,
@@ -129,7 +150,7 @@ async def ask_ai_json(
     if result is not None:
         return result
 
-    # 2. Если ни одна основная модель не ответила — пробуем резервный OpenRouter.
+    # 2. Резервный провайдер (OpenRouter).
     backup_key = os.getenv("BACKUP_AI_API_KEY", "").strip()
     if backup_key:
         backup_url = (
@@ -141,6 +162,7 @@ async def ask_ai_json(
             if m.strip()
         ]
         backup_result, backup_error = await _try_provider(
+            provider_name="backup",
             api_key=backup_key,
             base_url=backup_url,
             models=backup_models,
@@ -152,6 +174,8 @@ async def ask_ai_json(
             return backup_result
         if backup_error is not None:
             last_error = backup_error
+    else:
+        logger.warning("Backup provider skipped: BACKUP_AI_API_KEY is empty")
 
     if last_error is not None:
         raise last_error

@@ -149,7 +149,9 @@ async def process_riddle_guess(message: types.Message, state: FSMContext) -> Non
     if verdict.is_correct:
         await state.set_state(None)
         await message.answer(
-            f"🎉 <b>Дело раскрыто!</b> (Попыток: {next_attempts})\n\n{verdict.reply}",
+            f"🎉 <b>Дело раскрыто!</b> (Попыток: {next_attempts})\n\n"
+            f"{verdict.reply}\n\n"
+            f"💡 <b>Каноническая разгадка:</b>\n{riddle_data.get('answer', '')}",
             reply_markup=riddle_finished_kb(),
             parse_mode="HTML",
         )

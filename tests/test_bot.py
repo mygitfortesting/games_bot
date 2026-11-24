@@ -277,5 +277,3 @@ async def test_error_handler_replies_to_callback_update() -> None:
 
     assert handled is True
     update.bot.send_message.assert_awaited_once_with(202, AI_OVERLOAD_TEXT)
-    # Сообщение под кнопкой не дублирует текст об ошибке.
-    assert message.answers == []

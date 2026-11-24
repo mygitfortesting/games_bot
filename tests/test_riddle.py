@@ -303,11 +303,11 @@ async def test_give_up_riddle_handler() -> None:
 
 
 async def test_process_riddle_guess_correct() -> None:
-    """Верный ответ игрока: сброс FSM, поздравление и число попыток."""
+    """Верный ответ: сброс FSM, похвала ведущего и сохранённая разгадка."""
     round_dict = {
         "title": "Тайна сейфа",
         "question": "Загадка",
-        "answer": "Ответ",
+        "answer": "Ключ уронили в вентиляцию.",
     }
     state = make_state(
         initial_data={"riddle_round": round_dict, "attempts": 2},
@@ -317,7 +317,7 @@ async def test_process_riddle_guess_correct() -> None:
 
     fake_verdict = RiddleVerdict(
         is_correct=True,
-        reply="Полный разбор: ключ действительно упал в шахту.",
+        reply="Блестяще! Дело закрыто.",
     )
 
     with patch(
@@ -331,6 +331,10 @@ async def test_process_riddle_guess_correct() -> None:
     assert len(message.answers) == 1
     assert "Дело раскрыто!" in message.answers[0]
     assert "Попыток: 3" in message.answers[0]
+    # Похвала ведущего и каноническая разгадка из FSM идут в одном сообщении.
+    assert "Блестяще! Дело закрыто." in message.answers[0]
+    assert "Каноническая разгадка:" in message.answers[0]
+    assert round_dict["answer"] in message.answers[0]
 
 
 async def test_process_riddle_guess_wrong() -> None:

@@ -360,8 +360,12 @@ async def test_give_up_mozg_handler() -> None:
 
 
 async def test_process_mozg_guess_correct() -> None:
-    """Верный ответ: победа, разбор и сброс состояния."""
-    round_dict = {"category": "c", "question": "q", "answer": "Время"}
+    """Верный ответ: победа, похвала ведущего и сохранённый разбор."""
+    round_dict = {
+        "category": "c",
+        "question": "q",
+        "answer": "Время. Его нельзя вернуть.",
+    }
     state = make_state(
         initial_data={"mozg_round": round_dict, "attempts": 1},
         initial_state=MozgStates.solving.state,
@@ -379,8 +383,12 @@ async def test_process_mozg_guess_correct() -> None:
     assert await state.get_state() is None
     assert len(message.answers) == 1
     assert "Точное попадание" in message.answers[0]
-    assert "Время" in message.answers[0]
+    # Похвала ведущего и канонический ответ из FSM идут в одном сообщении.
     assert "Ведущий аплодирует!" in message.answers[0]
+    assert round_dict["answer"] in message.answers[0]
+    assert message.answers[0].index("Ведущий аплодирует!") < message.answers[0].index(
+        round_dict["answer"]
+    )
 
 
 async def test_process_mozg_guess_wrong() -> None:

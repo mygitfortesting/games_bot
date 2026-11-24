@@ -203,12 +203,12 @@ async def process_mozg_guess(message: types.Message, state: FSMContext) -> None:
     )
 
     if verdict.is_correct:
-        # Победа: сбрасываем FSM и открываем ответ с разбором.
+        # Победа: сбрасываем FSM и открываем сохранённый ответ с разбором.
         await state.set_state(None)
         await message.answer(
             f"🎉 <b>Точное попадание!</b> (Попыток: {next_attempts})\n\n"
-            f"✅ <b>Ответ:</b>\n{round_data.get('answer', '')}\n\n"
-            f"{verdict.reply}",
+            f"<i>{verdict.reply}</i>\n\n"
+            f"✅ <b>Ответ:</b>\n{round_data.get('answer', '')}",
             reply_markup=mozg_finished_kb(),
             parse_mode="HTML",
         )

@@ -297,10 +297,10 @@ async def test_give_up_fort_handler() -> None:
 
 
 async def test_process_fort_guess_correct() -> None:
-    """Верный ответ: сброс FSM, поздравление и число попыток."""
+    """Верный ответ: сброс FSM, похвала ведущего и сохранённая разгадка."""
     round_dict = {
         "riddle": "Загадка",
-        "answer": "Ответ",
+        "answer": "Ответ. Оно неподвижно, но бежит.",
     }
     state = make_state(
         initial_data={"fort_round": round_dict, "attempts": 1},
@@ -324,6 +324,10 @@ async def test_process_fort_guess_correct() -> None:
     assert len(message.answers) == 1
     assert "Ключ от башни твой!" in message.answers[0]
     assert "Попыток: 2" in message.answers[0]
+    # Похвала ведущего и каноническая разгадка из FSM идут в одном сообщении.
+    assert "Великолепно! Ты получаешь ключ форта." in message.answers[0]
+    assert "Разгадка:" in message.answers[0]
+    assert round_dict["answer"] in message.answers[0]
 
 
 async def test_process_fort_guess_wrong() -> None:
