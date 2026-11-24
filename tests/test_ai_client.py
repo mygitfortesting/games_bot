@@ -36,6 +36,16 @@ class FakeCompletion:
         ]
 
 
+@pytest.fixture(autouse=True)
+def _clean_ai_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Гарантирует одинаковое окружение в CI и локально (независимо от .env)."""
+    monkeypatch.setenv("AI_API_KEY", "test-key")
+    monkeypatch.delenv("AI_MODEL", raising=False)
+    monkeypatch.delenv("AI_FALLBACK_MODELS", raising=False)
+    monkeypatch.delenv("BACKUP_AI_API_KEY", raising=False)
+    monkeypatch.delenv("BACKUP2_AI_API_KEY", raising=False)
+
+
 def echo_payload() -> dict:
     """Корректный JSON раунда «Эхо»."""
     return {
@@ -189,8 +199,8 @@ async def test_ask_ai_json_falls_back_to_second_backup(
     mock_openai_cls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Если основная цепочка и OpenRouter упали, запрос уходит в Mistral AI."""
-    monkeypatch.setenv("BACKUP_AI_API_KEY", "backup-key")
-    monkeypatch.setenv("BACKUP2_AI_API_KEY", "backup2-key")
+    monkeypatch.setenv("BACKUP_AI_API_KEY", "backup-1")
+    monkeypatch.setenv("BACKUP2_AI_API_KEY", "backup-2")
     client = mock_openai_cls.return_value
     client.chat.completions.create = AsyncMock(
         side_effect=[
@@ -202,7 +212,7 @@ async def test_ask_ai_json_falls_back_to_second_backup(
     assert await ask_ai_json("system", "user") == {"ok": True}
     assert client.chat.completions.create.await_count == len(_model_chain()) + 2
     last_kwargs = mock_openai_cls.call_args.kwargs
-    assert last_kwargs["api_key"] == "backup2-key"
+    assert last_kwargs["api_key"] == "backup-2"
     assert last_kwargs["base_url"] == DEFAULT_BACKUP2_BASE_URL
     assert (
         client.chat.completions.create.await_args.kwargs["model"]
