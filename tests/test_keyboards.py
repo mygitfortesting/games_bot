@@ -24,12 +24,13 @@ def get_callback_data(markup: InlineKeyboardMarkup) -> list[str]:
 
 
 def test_main_menu_keyboard() -> None:
-    """Главное меню: две категории игр."""
+    """Главное меню: три категории игр."""
     markup = main_menu_keyboard()
-    assert len(markup.inline_keyboard) == 2
+    assert len(markup.inline_keyboard) == 3
     assert get_callback_data(markup) == [
         MainCb.MENU_PROV_LAB,
         MainCb.MENU_LOGIC_LAB,
+        MainCb.MENU_IT_GAMES,
     ]
 
 

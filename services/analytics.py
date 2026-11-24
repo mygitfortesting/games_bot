@@ -51,6 +51,7 @@ from games.courage.keyboards import CourageButton
 from games.echo.keyboards import EchoButton, EchoCallback
 from games.fort.keyboards import FortButton
 from games.mozgoboynya.keyboards import MozgButton
+from games.qa.keyboards import QaButton
 from games.riddle.keyboards import RiddleButton
 from games.truth.keyboards import TruthAnswerCallback, TruthButton, TruthTopicCallback
 
@@ -68,6 +69,7 @@ BUTTON_ENUMS: tuple[Iterable[ButtonSpec], ...] = (
     RiddleButton,
     FortButton,
     MozgButton,
+    QaButton,
 )
 
 CALLBACK_TITLES: dict[str, str] = {}
@@ -96,7 +98,12 @@ COMMAND_TITLES: dict[str, str] = {cmd.slash: cmd.log_text for cmd in BOT_COMMAND
 
 # Переходы по меню, которые в ленту не пишем — это шум, а не действие.
 NOISE_CALLBACKS: frozenset[str] = frozenset(
-    {MainCb.MENU_MAIN, MainCb.MENU_PROV_LAB, MainCb.MENU_LOGIC_LAB}
+    {
+        MainCb.MENU_MAIN,
+        MainCb.MENU_PROV_LAB,
+        MainCb.MENU_LOGIC_LAB,
+        MainCb.MENU_IT_GAMES,
+    }
 )
 
 # Callback_data запуска игры → название игры из текста кнопки MainButton.
@@ -109,6 +116,7 @@ GAME_LAUNCHES: dict[str, str] = {
         MainButton.RIDDLE,
         MainButton.LAB_FORT,
         MainButton.LAB_MOZG,
+        MainButton.QA_KB,
     )
 }
 

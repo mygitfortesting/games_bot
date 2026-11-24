@@ -18,6 +18,7 @@ from common_keyboards import (
     MainButton,
     MainCb,
     build_menu,
+    it_menu_keyboard,
     lab_menu_logic_keyboard,
     lab_menu_prov_keyboard,
     main_menu_keyboard,
@@ -29,6 +30,7 @@ from games.echo.keyboards import lab_eho_keyboard
 from games.fort.handler import fort_router
 from games.fort.keyboards import fort_menu_kb
 from games.mozgoboynya.handler import mozg_router
+from games.qa.handler import qa_router
 from games.riddle.handler import riddle_router
 from games.riddle.keyboards import riddle_menu_kb
 from games.truth.handler import truth_router
@@ -58,6 +60,7 @@ MENU_DIVIDER = "━━━━━━━━━━━━━━━━━━━━"
 MAIN_MENU_TEXT = f"<b>🎮 ИГРОВАЯ ЛАБОРАТОРИЯ</b>\n{MENU_DIVIDER}\nВыбери режим игры:"
 PROV_MENU_TEXT = f"<b>🧠 ПРОВОКАТИВНЫЕ ИГРЫ</b>\n{MENU_DIVIDER}\nВыбери тренажёр:"
 LOGIC_MENU_TEXT = f"<b>🧩 ЛОГИЧЕСКИЕ ИГРЫ</b>\n{MENU_DIVIDER}\nВыбери игру:"
+IT_MENU_TEXT = f"<b>💻 IT-ИГРЫ</b>\n{MENU_DIVIDER}\nВыбери тренажёр:"
 
 
 @dp.errors()
@@ -94,6 +97,7 @@ dp.include_router(truth_router)
 dp.include_router(riddle_router)
 dp.include_router(fort_router)
 dp.include_router(mozg_router)
+dp.include_router(qa_router)
 
 # Конфигурация экранов, открываемых по callback: callback_data → (текст, фабрика клавиатуры).
 MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]] = {
@@ -104,6 +108,10 @@ MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]]
     MainCb.MENU_LOGIC_LAB: (
         LOGIC_MENU_TEXT,
         lab_menu_logic_keyboard,
+    ),
+    MainCb.MENU_IT_GAMES: (
+        IT_MENU_TEXT,
+        it_menu_keyboard,
     ),
     MainCb.LAB_ECHO: ("🪞 Игра <b>Эхо</b>:", lab_eho_keyboard),
     MainCb.LAB_COURAGE: (
@@ -190,6 +198,17 @@ async def cmd_logic(message: types.Message, state: FSMContext) -> None:
     )
 
 
+@dp.message(Command("it"))
+async def cmd_it(message: types.Message, state: FSMContext) -> None:
+    """Команда /it: открывает раздел 💻 IT-игр."""
+    await _send_section(
+        message,
+        state,
+        IT_MENU_TEXT,
+        it_menu_keyboard,
+    )
+
+
 @dp.message(Command("help"))
 async def cmd_help(message: types.Message) -> None:
     """Команда /help: краткая справка по всем играм бота."""
@@ -206,7 +225,9 @@ async def cmd_help(message: types.Message) -> None:
         "🗝 <b>Загадки Старца Фура</b> — атмосферные образные загадки "
         "в духе «Форт Боярд» без единой подсказки.\n\n"
         "🧠 <b>Мозгобойня</b> — паб-квиз на эрудицию, скрытые связи, "
-        "«чёрный ящик» и нестандартную логику без единого намёка."
+        "«чёрный ящик» и нестандартную логику без единого намёка.\n\n"
+        "🐞 <b>QA по базе знаний</b> — вопросы с собеседования и кейсы "
+        "по конспекту QA с разбором ответа до уровня Senior QA."
     )
     await message.answer(
         help_text,

@@ -44,21 +44,24 @@ class MainCb(StrEnum):
     MENU_MAIN = "menu:main"
     MENU_PROV_LAB = "menu:lab"
     MENU_LOGIC_LAB = "menu:logic"
+    MENU_IT_GAMES = "menu:it"
     MENU_TRUTH = "menu:truth"
     MENU_RIDDLE = "menu:riddle"
     LAB_FORT = "lab:fort"
     LAB_ECHO = "lab:echo"
     LAB_COURAGE = "lab:courage"
     LAB_MOZG = "lab:mozg"
+    IT_QA_KB = "it:qa-start"
 
 
 # Кнопки меню: значение — кортеж (текст, callback_data, стиль).
 # Поля text/cb/style назначаются в __init__, чтобы до них было удобно дотянуться.
 class MainButton(Enum):
-    BACK_TO_MAIN = ("⬅️ Главное меню", MainCb.MENU_MAIN, "primary")
+    BACK_TO_MAIN = ("🏠 Главное меню", MainCb.MENU_MAIN, "primary")
 
     PROV_LAB = ("🧠 Провокативные игры", MainCb.MENU_PROV_LAB, None)
     LOGIC_LAB = ("🧩 Логические игры", MainCb.MENU_LOGIC_LAB, None)
+    IT_GAMES = ("💻 IT-игры", MainCb.MENU_IT_GAMES, None)
 
     LAB_ECHO = ("🪞 Эхо-механизм", MainCb.LAB_ECHO, None)
     LAB_COURAGE = ("🥷 Тренажёр смелости", MainCb.LAB_COURAGE, None)
@@ -67,6 +70,8 @@ class MainButton(Enum):
     RIDDLE = ("🕵️ Детективная логика", MainCb.MENU_RIDDLE, None)
     LAB_FORT = ("🗝 Загадки Старца Фура", MainCb.LAB_FORT, None)
     LAB_MOZG = ("🧠 Мозгобойня", MainCb.LAB_MOZG, None)
+
+    QA_KB = ("🐞 QA по базе знаний", MainCb.IT_QA_KB, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -98,6 +103,7 @@ BOT_COMMANDS: tuple[BotCommandSpec, ...] = (
     BotCommandSpec("start", "🏠 Главное меню", "🏠 команда /start"),
     BotCommandSpec("prov", "🧠 Провокативные игры", "🧠 команда /prov"),
     BotCommandSpec("logic", "🧩 Логические игры", "🧩 команда /logic"),
+    BotCommandSpec("it", "💻 IT-игры", "💻 команда /it"),
     BotCommandSpec("help", "ℹ️ Справка по играм", "ℹ️ команда /help"),
 )
 
@@ -138,6 +144,7 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
     return build_menu(
         MainButton.PROV_LAB,
         MainButton.LOGIC_LAB,
+        MainButton.IT_GAMES,
     )
 
 
@@ -159,4 +166,13 @@ def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
         MainButton.LAB_MOZG,
         MainButton.TRUTH_OR_FALSE,
         MainButton.BACK_TO_MAIN,
+    )
+
+
+def it_menu_keyboard() -> InlineKeyboardMarkup:
+    """Меню раздела «💻 IT-игры» со списком тренажёров."""
+    return build_menu(
+        MainButton.QA_KB,
+        MainButton.BACK_TO_MAIN,
+        sizes=(1, 1),
     )

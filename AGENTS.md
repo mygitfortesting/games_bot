@@ -5,9 +5,10 @@
 - Для новых задач читай только `AGENTS.md` и те файлы, которые явно упомянуты в запросе; не перечитывай весь проект без необходимости.
 
 Учебный Telegram-бот на **Python 3.12+** и **aiogram 3** («Игровая лаборатория»).
-Два раздела:
+Три раздела:
 - **Провокативные игры:** «🪞 Эхо-механизм» (`echo`), «🥷 Тренажёр смелости» (`courage`).
 - **Логические игры:** «🕵️ Детективная логика» (`riddle`), «🗝 Загадки Старца Фура» (`fort`), «🧠 Мозгобойня» (`mozgoboynya`), «✅❌ Правда или ложь» (`truth`).
+- **IT-игры:** «🐞 QA по базе знаний» (`qa`).
 
 Генерация и оценка — через OpenAI-совместимые API: основной **Google AI Studio** + автоматические резервы **OpenRouter** и **Cohere** (клиент построен на OpenAI SDK).
 
@@ -22,11 +23,15 @@ games/<game_name>/
 └── handler.py    # Router с хендлерами aiogram (callback_query / message)
 ```
 
+Пакет может содержать и дополнительные модули без ИИ: в `games/qa/` есть
+`kb_loader.py` — чистый парсер конспекта `data/qa_kb.md` на `pathlib` и `re`
+(`KbSection`, `parse_kb`, `load_kb_sections`).
+
 Общие хелперы самих игр живут в `games/common.py` (вне пакетов игр).
 
 Общие части:
 
-- `bot.py` — точка входа: `Dispatcher`, `MemoryStorage`, подключение роутеров игр, главное меню (экраны разделов/игр — в `MENU_SCREENS`: `MainCb -> (текст, фабрика клавиатуры)`), глобальный перехватчик ошибок `@dp.errors()` (единое уведомление при сбое ИИ без дублей) и встроенный healthcheck-веб-сервер `aiohttp` на `PORT` для деплоя на Render. Только здесь (меню, `/start`, `/prov`, `/logic`, кнопка «⬅️ Главное меню») допустим `state.clear()`.
+- `bot.py` — точка входа: `Dispatcher`, `MemoryStorage`, подключение роутеров игр, главное меню (экраны разделов/игр — в `MENU_SCREENS`: `MainCb -> (текст, фабрика клавиатуры)`), глобальный перехватчик ошибок `@dp.errors()` (единое уведомление при сбое ИИ без дублей) и встроенный healthcheck-веб-сервер `aiohttp` на `PORT` для деплоя на Render. Только здесь (меню, `/start`, `/prov`, `/logic`, `/it`, кнопка «⬅️ Главное меню») допустим `state.clear()`.
 - `common_keyboards.py` — общие кнопки и хелперы клавиатур:
   - `MainCb` (сигналы меню), `MainButton` (кнопки меню), команды `BOT_COMMANDS`;
   - `ButtonSpec` (Protocol с полями `text`/`cb`/`style`) и `TextButtonSpec` + фабрика `text_button(text, cb, style)` — для кнопок, у которых `callback_data` упаковывает `CallbackData` (номера вариантов, темы викторины);
@@ -46,7 +51,7 @@ games/<game_name>/
 
 ## Правила кнопок и сигналов
 
-- Сигналы (callback_data) — `StrEnum` с суффиксом `*Cb` (`EchoCb`, `CourageCb`, `FortCb`, `RiddleCb`, `MozgCb`, `TruthCb`, `MainCb`). Значения вида `"lab:echo-start"`.
+- Сигналы (callback_data) — `StrEnum` с суффиксом `*Cb` (`EchoCb`, `CourageCb`, `FortCb`, `RiddleCb`, `MozgCb`, `TruthCb`, `QaCb`, `MainCb`). Значения вида `"lab:echo-start"`.
 - Кнопки — `Enum` с суффиксом `*Button`, кортеж `(text, cb, style)`, поля `text`, `cb`, `style` назначаются в `__init__`.
 - Для параметризованных колбэков — фабрика `CallbackData` с `prefix` (например `EchoCallback(CallbackData, prefix="echo")`), фильтр в хендлере — `EchoCallback.filter()`, упаковка — `.pack()`.
 - Клавиатуры собираются только через `build_menu` / `add_button` / `add_number_buttons` из `common_keyboards.py`, раскладка задаётся `sizes=(...)`.

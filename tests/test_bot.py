@@ -109,6 +109,7 @@ async def test_bot_start_sends_main_menu() -> None:
     assert set(get_callback_data(markup)) == {
         MainCb.MENU_PROV_LAB,
         MainCb.MENU_LOGIC_LAB,
+        MainCb.MENU_IT_GAMES,
     }
 
 
@@ -259,9 +260,13 @@ def test_logic_menu_is_alphabetical() -> None:
 
 
 def test_main_menu_keyboard_shape() -> None:
-    """Главное меню содержит две кнопки-раздела."""
+    """Главное меню содержит три кнопки-раздела."""
     callbacks = get_callback_data(main_menu_keyboard())
-    assert callbacks == [MainCb.MENU_PROV_LAB, MainCb.MENU_LOGIC_LAB]
+    assert callbacks == [
+        MainCb.MENU_PROV_LAB,
+        MainCb.MENU_LOGIC_LAB,
+        MainCb.MENU_IT_GAMES,
+    ]
 
 
 def test_missing_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:

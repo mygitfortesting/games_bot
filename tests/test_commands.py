@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from aiogram import Bot, types
 
-from bot import cmd_help, cmd_logic, cmd_prov, set_main_menu
+from bot import cmd_help, cmd_it, cmd_logic, cmd_prov, set_main_menu
 from common_keyboards import MainCb, lab_menu_logic_keyboard
 
 
@@ -59,22 +59,24 @@ def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
 
 
 async def test_set_main_menu() -> None:
-    """Проверяет регистрацию 4 команд в меню Telegram."""
+    """Проверяет регистрацию 5 команд в меню Telegram."""
     bot = AsyncMock(spec=Bot)
     await set_main_menu(bot)
 
     bot.set_my_commands.assert_awaited_once()
     commands: list[types.BotCommand] = bot.set_my_commands.await_args[0][0]
 
-    assert len(commands) == 4
+    assert len(commands) == 5
     cmd_map = {cmd.command: cmd.description for cmd in commands}
     assert "start" in cmd_map
     assert "prov" in cmd_map
     assert "logic" in cmd_map
+    assert "it" in cmd_map
     assert "help" in cmd_map
     assert "Главное меню" in cmd_map["start"]
     assert "Провокативные игры" in cmd_map["prov"]
     assert "Логические игры" in cmd_map["logic"]
+    assert "IT-игры" in cmd_map["it"]
     assert "Справка" in cmd_map["help"]
 
 
@@ -114,6 +116,24 @@ async def test_cmd_logic() -> None:
     assert MainCb.MENU_TRUTH in callbacks
     assert MainCb.MENU_RIDDLE in callbacks
     assert MainCb.LAB_FORT in callbacks
+    assert MainCb.MENU_MAIN in callbacks
+
+
+async def test_cmd_it() -> None:
+    """Команда /it сбрасывает FSM и открывает меню IT-игр."""
+    message = FakeMessage("/it")
+    state = make_state(initial_state="in_game")
+
+    await cmd_it(message, state)  # type: ignore[arg-type]
+
+    state.clear.assert_awaited_once()
+    assert len(message.answers) == 1
+    assert "IT-ИГРЫ" in message.answers[0]
+
+    markup = message.markups[0]
+    assert markup is not None
+    callbacks = get_callback_data(markup)
+    assert MainCb.IT_QA_KB in callbacks
     assert MainCb.MENU_MAIN in callbacks
 
 
