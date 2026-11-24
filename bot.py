@@ -3,8 +3,10 @@
 import asyncio
 import logging
 import os
+from collections.abc import Callable
 
 from aiogram import Bot, Dispatcher, F, types
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiohttp import web
@@ -42,6 +44,34 @@ dp.include_router(truth_router)
 dp.include_router(riddle_router)
 dp.include_router(fort_router)
 
+# Конфигурация экранов, открываемых по callback: callback_data → (текст, фабрика клавиатуры).
+MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]] = {
+    MainCb.MENU_PROV_LAB: (
+        "🧠 <b>Провокативная лаборатория</b>\n\nВыбери режим тренировки:",
+        lab_menu_prov_keyboard,
+    ),
+    MainCb.MENU_LOGIC_LAB: (
+        "🧩 <b>Логические игры</b>\n\nВыбери игру:",
+        lab_menu_logic_keyboard,
+    ),
+    MainCb.LAB_ECHO: ("🪞 Игра <b>Эхо</b>:", lab_eho_keyboard),
+    MainCb.LAB_COURAGE: (
+        "🥷 Игра <b>Тренажер смелости</b>:",
+        courage_menu_kb,
+    ),
+    MainCb.MENU_TRUTH: (
+        "✅❌ <b>Правда или ложь</b>\n\nВыбери тему викторины:",
+        truth_topics_keyboard,
+    ),
+    MainCb.MENU_RIDDLE: (
+        "🕵️ <b>Детективная логика</b>\n\n"
+        "Тебя ждут запутанные детективные и логические дела. "
+        "Разгадай тайну своими силами без единой подсказки!",
+        riddle_menu_kb,
+    ),
+    MainCb.LAB_FORT: ("🗝 <b>Загадки Старца Фура!</b>\n\n", fort_menu_kb),
+}
+
 
 async def _healthcheck(_request: web.Request) -> web.Response:
     return web.Response(text="OK")
@@ -70,25 +100,40 @@ async def bot_start(message: types.Message, state: FSMContext) -> None:
     )
 
 
+async def _send_section(
+    message: types.Message,
+    state: FSMContext,
+    text: str,
+    keyboard_factory: Callable[[], types.InlineKeyboardMarkup],
+) -> None:
+    """Сбрасывает FSM и отправляет экран раздела с клавиатурой."""
+    await state.clear()
+    await message.answer(
+        text,
+        reply_markup=keyboard_factory(),
+        parse_mode="HTML",
+    )
+
+
 @dp.message(Command("prov"))
 async def cmd_prov(message: types.Message, state: FSMContext) -> None:
     """Команда /prov: открывает раздел провокативных игр."""
-    await state.clear()
-    await message.answer(
+    await _send_section(
+        message,
+        state,
         "🧠 <b>Провокативные игры</b>\n\nВыбери режим тренировки:",
-        reply_markup=lab_menu_prov_keyboard(),
-        parse_mode="HTML",
+        lab_menu_prov_keyboard,
     )
 
 
 @dp.message(Command("logic"))
 async def cmd_logic(message: types.Message, state: FSMContext) -> None:
     """Команда /logic: открывает раздел логических игр."""
-    await state.clear()
-    await message.answer(
+    await _send_section(
+        message,
+        state,
         "🧩 <b>Логические игры</b>\n\nВыбери игру:",
-        reply_markup=lab_menu_logic_keyboard(),
-        parse_mode="HTML",
+        lab_menu_logic_keyboard,
     )
 
 
@@ -120,76 +165,30 @@ async def back_to_main_menu(callback: types.CallbackQuery, state: FSMContext) ->
     await state.clear()
     await callback.answer()
     if isinstance(callback.message, types.Message):
-        await callback.message.edit_text(
-            "Выбери режим игры:",
-            reply_markup=main_menu_keyboard(),
-        )
+        try:
+            await callback.message.edit_text(
+                "Выбери режим игры:",
+                reply_markup=main_menu_keyboard(),
+            )
+        except TelegramBadRequest:
+            # Сообщение устарело или не редактируется — отправляем новое.
+            await callback.message.answer(
+                "Выбери режим игры:",
+                reply_markup=main_menu_keyboard(),
+            )
 
 
-@dp.callback_query(F.data == MainCb.MENU_PROV_LAB)
-async def open_prov_lab_menu(callback: types.CallbackQuery) -> None:
+@dp.callback_query(F.data.in_(MENU_SCREENS))
+async def open_menu_screen(callback: types.CallbackQuery) -> None:
+    """Открывает экран раздела/игры по конфигурации MENU_SCREENS."""
+    if callback.data is None:
+        return
+    text, keyboard_factory = MENU_SCREENS[MainCb(callback.data)]
     await callback.answer()
     if isinstance(callback.message, types.Message):
         await callback.message.answer(
-            "🧠 <b>Провокативная лаборатория</b>\n\nВыбери режим тренировки:",
-            reply_markup=lab_menu_prov_keyboard(),
-            parse_mode="HTML",
-        )
-
-
-@dp.callback_query(F.data == MainCb.LAB_ECHO)
-async def open_eho_menu(callback: types.CallbackQuery) -> None:
-    await callback.answer()
-    if isinstance(callback.message, types.Message):
-        await callback.message.answer(
-            "🪞 Игра <b>Эхо</b>:",
-            reply_markup=lab_eho_keyboard(),
-            parse_mode="HTML",
-        )
-
-
-@dp.callback_query(F.data == MainCb.LAB_COURAGE)
-async def open_courage_menu(callback: types.CallbackQuery) -> None:
-    await callback.answer()
-    if isinstance(callback.message, types.Message):
-        await callback.message.answer(
-            "🥷 Игра <b>Тренажер смелости</b>:",
-            reply_markup=courage_menu_kb(),
-            parse_mode="HTML",
-        )
-
-
-@dp.callback_query(F.data == MainCb.MENU_TRUTH)
-async def open_truth_menu(callback: types.CallbackQuery) -> None:
-    await callback.answer()
-    if isinstance(callback.message, types.Message):
-        await callback.message.answer(
-            "✅❌ <b>Правда или ложь</b>\n\nВыбери тему викторины:",
-            reply_markup=truth_topics_keyboard(),
-            parse_mode="HTML",
-        )
-
-
-@dp.callback_query(F.data == MainCb.MENU_RIDDLE)
-async def open_riddle_menu(callback: types.CallbackQuery) -> None:
-    await callback.answer()
-    if isinstance(callback.message, types.Message):
-        await callback.message.answer(
-            "🕵️ <b>Детективная логика</b>\n\n"
-            "Тебя ждут запутанные детективные и логические дела. "
-            "Разгадай тайну своими силами без единой подсказки!",
-            reply_markup=riddle_menu_kb(),
-            parse_mode="HTML",
-        )
-
-
-@dp.callback_query(F.data == MainCb.LAB_FORT)
-async def open_fort_menu(callback: types.CallbackQuery) -> None:
-    await callback.answer()
-    if isinstance(callback.message, types.Message):
-        await callback.message.answer(
-            "🗝 <b>Загадки Старца Фура!</b>\n\n",
-            reply_markup=fort_menu_kb(),
+            text,
+            reply_markup=keyboard_factory(),
             parse_mode="HTML",
         )
 
@@ -205,18 +204,9 @@ async def set_main_menu(bot: Bot) -> None:
     await bot.set_my_commands(commands)
 
 
-@dp.callback_query(F.data == MainCb.MENU_LOGIC_LAB)
-async def open_logic_lab_menu(callback: types.CallbackQuery) -> None:
-    await callback.answer()
-    if isinstance(callback.message, types.Message):
-        await callback.message.edit_text(
-            "🧩 <b>Логические игры</b>\n\nВыбери игру:",
-            reply_markup=lab_menu_logic_keyboard(),
-            parse_mode="HTML",
-        )
-
-
 async def main() -> None:
+    if not TOKEN:
+        raise RuntimeError("Не задана переменная окружения BOT_TOKEN")
     logging.basicConfig(level=logging.INFO)
     bot = Bot(token=TOKEN)
     await set_main_menu(bot)
