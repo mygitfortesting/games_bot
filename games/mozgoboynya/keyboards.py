@@ -1,0 +1,45 @@
+"""Клавиатуры и сигналы для игры «🧠 Мозгобойня»."""
+
+from enum import Enum, StrEnum
+
+from aiogram.types import InlineKeyboardMarkup
+
+from common_keyboards import MainButton, build_menu
+
+
+class MozgCb(StrEnum):
+    """Сигналы callback_data игры «Мозгобойня»."""
+
+    START = "mozg:start"
+    GIVE_UP = "mozg:give_up"
+
+
+class MozgButton(Enum):
+    """Кнопки игры: кортеж (текст, callback_data, стиль)."""
+
+    START = ("🎲 Запустить раунд", MozgCb.START, None)
+    GIVE_UP = ("🏳️ Я сдаюсь", MozgCb.GIVE_UP, "danger")
+    NEXT = ("➡️ Следующий вопрос", MozgCb.START, None)
+
+    def __init__(self, text: str, cb: str, style: str | None) -> None:
+        self.text = text
+        self.cb = cb
+        self.style = style
+
+
+def mozg_solving_kb() -> InlineKeyboardMarkup:
+    """Клавиатура во время раунда: сдаться или уйти в главное меню."""
+    return build_menu(
+        MozgButton.GIVE_UP,
+        MainButton.BACK_TO_MAIN,
+        sizes=(1, 1),
+    )
+
+
+def mozg_finished_kb() -> InlineKeyboardMarkup:
+    """Клавиатура после победы или сдачи: следующий вопрос или в меню."""
+    return build_menu(
+        MozgButton.NEXT,
+        MainButton.BACK_TO_MAIN,
+        sizes=(1, 1),
+    )

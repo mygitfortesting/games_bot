@@ -34,6 +34,7 @@ class MainCb(StrEnum):
     LAB_ECHO = "lab:echo"
     LAB_COURAGE = "lab:courage"
     LAB_PUZZLE = "lab:puzzle"
+    LAB_MOZG = "lab:mozg"
 
 
 # Кнопки меню: значение — кортеж (текст, callback_data, стиль).
@@ -51,6 +52,7 @@ class MainButton(Enum):
     TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
     RIDDLE = ("🕵️ Детективная логика", MainCb.MENU_RIDDLE, None)
     LAB_FORT = ("🗝 Загадки Старца Фура", MainCb.LAB_FORT, None)
+    LAB_MOZG = ("🧠 Мозгобойня", MainCb.LAB_MOZG, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -143,6 +145,7 @@ def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
         MainButton.TRUTH_OR_FALSE,
         MainButton.RIDDLE,
         MainButton.LAB_FORT,
+        MainButton.LAB_MOZG,
         MainButton.BACK_TO_MAIN,
-        sizes=(1, 1, 1, 1),
+        sizes=(1, 1, 1, 1, 1),
     )

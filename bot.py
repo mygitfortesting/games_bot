@@ -27,6 +27,7 @@ from games.echo.handler import echo_router
 from games.echo.keyboards import lab_eho_keyboard
 from games.fort.handler import fort_router
 from games.fort.keyboards import fort_menu_kb
+from games.mozgoboynya.handler import mozg_router
 from games.riddle.handler import riddle_router
 from games.riddle.keyboards import riddle_menu_kb
 from games.truth.handler import truth_router
@@ -50,6 +51,7 @@ dp.include_router(courage_router)
 dp.include_router(truth_router)
 dp.include_router(riddle_router)
 dp.include_router(fort_router)
+dp.include_router(mozg_router)
 
 # Конфигурация экранов, открываемых по callback: callback_data → (текст, фабрика клавиатуры).
 MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]] = {
@@ -158,7 +160,9 @@ async def cmd_help(message: types.Message) -> None:
         "🕵️ <b>Детективная логика</b> — логические загадки без подсказок "
         "до точной разгадки.\n\n"
         "🗝 <b>Загадки Старца Фура</b> — атмосферные образные загадки "
-        "в духе «Форт Боярд» без единой подсказки."
+        "в духе «Форт Боярд» без единой подсказки.\n\n"
+        "🧠 <b>Мозгобойня</b> — паб-квиз на эрудицию, скрытые связи, "
+        "«чёрный ящик» и нестандартную логику без единого намёка."
     )
     await message.answer(
         help_text,

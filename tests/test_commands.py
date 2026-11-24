@@ -145,5 +145,6 @@ def test_lab_menu_logic_keyboard() -> None:
         MainCb.MENU_TRUTH,
         MainCb.MENU_RIDDLE,
         MainCb.LAB_FORT,
+        MainCb.LAB_MOZG,
         MainCb.MENU_MAIN,
     ]

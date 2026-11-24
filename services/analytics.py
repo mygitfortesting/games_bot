@@ -50,6 +50,7 @@ from common_keyboards import BOT_COMMANDS, ButtonSpec, MainButton, MainCb
 from games.courage.keyboards import CourageButton
 from games.echo.keyboards import EchoButton, EchoCallback
 from games.fort.keyboards import FortButton
+from games.mozgoboynya.keyboards import MozgButton
 from games.riddle.keyboards import RiddleButton
 from games.truth.keyboards import TruthAnswerCallback, TruthButton, TruthTopicCallback
 
@@ -66,6 +67,7 @@ BUTTON_ENUMS: tuple[Iterable[ButtonSpec], ...] = (
     TruthButton,
     RiddleButton,
     FortButton,
+    MozgButton,
 )
 
 CALLBACK_TITLES: dict[str, str] = {}
@@ -106,6 +108,7 @@ GAME_LAUNCHES: dict[str, str] = {
         MainButton.TRUTH_OR_FALSE,
         MainButton.RIDDLE,
         MainButton.LAB_FORT,
+        MainButton.LAB_MOZG,
     )
 }
 
