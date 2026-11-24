@@ -37,7 +37,8 @@ study_bot/
 ├── bot.py                  # точка входа: Dispatcher, команды, главное меню, роутеры
 ├── common_keyboards.py     # общие кнопки (MainCb, MainButton) и хелперы сборки клавиатур
 ├── services/
-│   └── ai_client.py        # единый AI-клиент: ask_ai_json() поверх OpenRouter
+│   ├── ai_client.py        # единый AI-клиент: ask_ai_json() поверх OpenRouter
+│   └── analytics.py        # GraspilMiddleware: фоновый экспорт Update в Graspil
 ├── games/
 │   ├── echo/               # игра «🪞 Эхо-механизм»
 │   │   ├── ai.py           # модель EchoRound, промпт, генерация раунда
@@ -85,6 +86,8 @@ BOT_TOKEN=токен_вашего_бота_от_BotFather
 AI_API_KEY=ключ_OpenRouter
 AI_BASE_URL=https://openrouter.ai/api/v1
 AI_MODEL=название_модели_например_openai/gpt-4o-mini
+# необязательно: ключ аналитики Graspil (без него аналитика работает в тихом режиме)
+GRASPIL_API_KEY=ключ_Graspil
 ```
 
 4. Запустите бота:

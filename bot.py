@@ -30,6 +30,7 @@ from games.riddle.handler import riddle_router
 from games.riddle.keyboards import riddle_menu_kb
 from games.truth.handler import truth_router
 from games.truth.keyboards import truth_topics_keyboard
+from services.analytics import GraspilMiddleware
 
 # загружает переменные окружения из локального файла .env
 # в системное окружение процесса (os.environ).
@@ -37,6 +38,10 @@ load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN", "")
 
 dp = Dispatcher()
+# Аналитика Graspil: middleware на уровне апдейтов видит каждое обновление
+# (outer_middleware срабатывает до фильтров) и фоново отправляет его в сервис.
+# Без переменной окружения GRASPIL_API_KEY работает в тихом режиме.
+dp.update.outer_middleware(GraspilMiddleware())
 # Роутеры игр подключаем ДО хендлеров ниже: порядок регистрации = порядок фильтрации.
 dp.include_router(echo_router)
 dp.include_router(courage_router)
@@ -205,6 +210,10 @@ async def set_main_menu(bot: Bot) -> None:
 
 
 async def main() -> None:
+    """Запускает бота: меню команд, healthcheck-сервер и polling Telegram.
+
+    Без ``BOT_TOKEN`` запуск невозможен, поэтому сразу бросаем понятный RuntimeError.
+    """
     if not TOKEN:
         raise RuntimeError("Не задана переменная окружения BOT_TOKEN")
     logging.basicConfig(level=logging.INFO)
