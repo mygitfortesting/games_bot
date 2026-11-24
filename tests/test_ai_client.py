@@ -1,6 +1,7 @@
 """Тесты единого AI-клиента и парсинга LLM-ответов (без реальных запросов)."""
 
 import json
+import os
 import sys
 from unittest.mock import AsyncMock, patch
 
@@ -14,7 +15,7 @@ from games.courage.ai import (
     generate_courage_round,
 )
 from games.echo.ai import EchoRound, generate_echo_round
-from services.ai_client import AI_TIMEOUT_SECONDS, ask_ai_json
+from services.ai_client import AI_TIMEOUT_SECONDS, _model_chain, ask_ai_json
 
 pytestmark = pytest.mark.asyncio
 
@@ -153,8 +154,11 @@ async def test_ask_ai_json_reraises_when_all_models_busy(mock_openai_cls) -> Non
     client.chat.completions.create = AsyncMock(side_effect=make_status_error(503))
     with pytest.raises(openai.InternalServerError):
         await ask_ai_json("system", "user")
-    # Основная модель + 3 запасные из AI_FALLBACK_MODELS по умолчанию.
-    assert client.chat.completions.create.await_count == 4
+    # Все модели основной цепочки + резервный провайдер (если задан BACKUP_AI_API_KEY).
+    expected_calls = len(_model_chain()) + (
+        1 if os.getenv("BACKUP_AI_API_KEY", "").strip() else 0
+    )
+    assert client.chat.completions.create.await_count == expected_calls
 
 
 @patch("games.echo.ai.ask_ai_json", new_callable=AsyncMock)

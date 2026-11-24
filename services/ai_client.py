@@ -1,4 +1,4 @@
-"""Единый AI-клиент проекта: запросы к OpenRouter через OpenAI-совместимый SDK."""
+"""Единый AI-клиент проекта: основной Google AI Studio + резервный OpenRouter."""
 
 import json
 import os
@@ -8,7 +8,7 @@ import openai
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
 
-# Бесплатные модели OpenRouter регулярно отвечают 503/429: основной модели мало,
+# Бесплатные модели Google AI Studio регулярно отвечают 503/429: основной модели мало,
 # поэтому по умолчанию пробуем цепочку запасных. Переопределяется через
 # переменную окружения AI_FALLBACK_MODELS (список через запятую).
 DEFAULT_FALLBACK_MODELS = (
@@ -18,23 +18,30 @@ DEFAULT_FALLBACK_MODELS = (
     "gemini-3.1-flash-lite,"
     "gemini-3.8-flash"
 )
+
 # Ошибки, означающие «эта модель сейчас недоступна»: перегрузка (503),
-# превышен лимит бесплатной модели (429) и отсутствие модели (404).
+# превышен лимит бесплатной модели (429), отсутствие модели (404) или таймаут.
 # Ждать бессмысленно — сразу берём следующую модель из цепочки.
 UNAVAILABLE_ERRORS: tuple[type[Exception], ...] = (
     openai.InternalServerError,
     openai.RateLimitError,
     openai.NotFoundError,
+    openai.APITimeoutError,
+    openai.APIConnectionError,
 )
 
 # Таймаут одного запроса: бот не должен зависать на плашке «⏳ Готовлю...».
 AI_TIMEOUT_SECONDS = 10.0
 
+# Настройки резервного провайдера (OpenRouter) на случай сбоя всех основных моделей.
+DEFAULT_BACKUP_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_BACKUP_MODEL = "openrouter/free"
+
 
 def _model_chain() -> list[str]:
     """Собирает цепочку моделей: основная ``AI_MODEL``, затем запасные без дублей."""
     chain = [os.getenv("AI_MODEL", "").strip()]
-    fallbacks = os.getenv("AI_FALLBACK_MODELS", DEFAULT_FALLBACK_MODELS)
+    fallbacks = os.getenv("AI_FALLBACK_MODELS") or DEFAULT_FALLBACK_MODELS
     chain.extend(model.strip() for model in fallbacks.split(","))
     unique: list[str] = []
     for model in chain:
@@ -43,34 +50,25 @@ def _model_chain() -> list[str]:
     return unique
 
 
-async def ask_ai_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
-    """Отправляет запрос в OpenRouter и безопасно парсит JSON-ответ.
-
-    Особенности:
-    - при перегрузке (503), исчерпанном лимите (429) или пропавшей модели (404)
-      сразу переключается на следующую модель из ``AI_FALLBACK_MODELS``;
-    - дважды ретраит запрос, если модель вернула невалидный JSON;
-    - вырезает JSON из ответа (лишний текст вокруг ``{...}`` допустим);
-    - ``strict=False`` позволяет модели присылать управляющие символы в строках.
-    """
-    # Клиент создаётся на каждый вызов: проект учебный, это проще и надёжнее.
-    # max_retries=0 и короткий timeout нужны, чтобы на перегруженном сервере SDK
-    # не тратил время на внутренние повторы: лучше сразу взять следующую модель.
+async def _try_provider(
+    *,
+    api_key: str,
+    base_url: str,
+    models: list[str],
+    system_prompt: str,
+    user_prompt: str,
+) -> tuple[dict[str, Any] | None, Exception | None]:
+    """Пробует получить валидный JSON от списка моделей одного провайдера."""
     client = AsyncOpenAI(
-        api_key=os.getenv("AI_API_KEY", ""),
-        base_url=os.getenv("AI_BASE_URL", ""),
+        api_key=api_key,
+        base_url=base_url,
         max_retries=0,
         timeout=AI_TIMEOUT_SECONDS,
     )
-    models = _model_chain()
-    if not models:
-        raise RuntimeError("Не задана переменная окружения AI_MODEL")
-
-    # Последняя ошибка нужна, чтобы отдать её наверх, если не помогла ни одна модель.
     last_error: Exception | None = None
 
     for model in models:
-        for _attempt in range(2):
+        for attempt in range(2):
             messages: list[ChatCompletionMessageParam] = [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -82,23 +80,64 @@ async def ask_ai_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
                     response_format={"type": "json_object"},
                 )
             except UNAVAILABLE_ERRORS as error:
-                # Модель недоступна — не ждём и переходим к следующей.
+                # Модель недоступна или зависла — не ждём и переходим к следующей.
                 last_error = error
                 break
+
             raw = response.choices[0].message.content or "{}"
-            # Вырезаем кусок от первого "{" до последнего "}": модели любят
-            # оборачивать JSON в пояснительный текст или markdown-блоки.
             start = raw.find("{")
             end = raw.rfind("}")
             cleaned = raw[start : end + 1] if start != -1 and end != -1 else raw
 
             try:
-                return json.loads(cleaned, strict=False)
+                return json.loads(cleaned, strict=False), None
             except json.JSONDecodeError as error:
-                # Вторая неудача подряд — пробуем следующую модель из цепочки.
                 last_error = error
-                if _attempt == 1:
+                if attempt == 1:
                     break
+
+    return None, last_error
+
+
+async def ask_ai_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
+    """Отправляет запрос к ИИ (Google AI Studio -> резерв OpenRouter) и парсит JSON."""
+    models = _model_chain()
+    if not models:
+        raise RuntimeError("Не задана переменная окружения AI_MODEL")
+
+    # 1. Сначала идём по всем моделям основного провайдера (Google AI Studio).
+    result, last_error = await _try_provider(
+        api_key=os.getenv("AI_API_KEY", ""),
+        base_url=os.getenv("AI_BASE_URL", ""),
+        models=models,
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+    )
+    if result is not None:
+        return result
+
+    # 2. Если ни одна основная модель не ответила — пробуем резервный OpenRouter.
+    backup_key = os.getenv("BACKUP_AI_API_KEY", "").strip()
+    if backup_key:
+        backup_url = (
+            os.getenv("BACKUP_AI_BASE_URL") or DEFAULT_BACKUP_BASE_URL
+        ).strip()
+        backup_models = [
+            m.strip()
+            for m in (os.getenv("BACKUP_AI_MODEL") or DEFAULT_BACKUP_MODEL).split(",")
+            if m.strip()
+        ]
+        backup_result, backup_error = await _try_provider(
+            api_key=backup_key,
+            base_url=backup_url,
+            models=backup_models,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+        )
+        if backup_result is not None:
+            return backup_result
+        if backup_error is not None:
+            last_error = backup_error
 
     if last_error is not None:
         raise last_error
