@@ -52,6 +52,13 @@ AI_OVERLOAD_TEXT = (
     "⏳ Нейросеть сейчас перегружена — нажми кнопку ещё раз через пару секунд!"
 )
 
+# Разделитель под заголовком меню: одинаковая длина даёт пузырям аккуратную ширину.
+MENU_DIVIDER = "━━━━━━━━━━━━━━━━━━━━"
+
+MAIN_MENU_TEXT = f"<b>🎮 ИГРОВАЯ ЛАБОРАТОРИЯ</b>\n{MENU_DIVIDER}\nВыбери режим игры:"
+PROV_MENU_TEXT = f"<b>🧠 ПРОВОКАТИВНЫЕ ИГРЫ</b>\n{MENU_DIVIDER}\nВыбери тренажёр:"
+LOGIC_MENU_TEXT = f"<b>🧩 ЛОГИЧЕСКИЕ ИГРЫ</b>\n{MENU_DIVIDER}\nВыбери игру:"
+
 
 @dp.errors()
 async def on_ai_overload(event: types.ErrorEvent) -> bool:
@@ -91,11 +98,11 @@ dp.include_router(mozg_router)
 # Конфигурация экранов, открываемых по callback: callback_data → (текст, фабрика клавиатуры).
 MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]] = {
     MainCb.MENU_PROV_LAB: (
-        "🧠 <b>Провокативная лаборатория</b>\n\nВыбери режим тренировки:",
+        PROV_MENU_TEXT,
         lab_menu_prov_keyboard,
     ),
     MainCb.MENU_LOGIC_LAB: (
-        "🧩 <b>Логические игры</b>\n\nВыбери игру:",
+        LOGIC_MENU_TEXT,
         lab_menu_logic_keyboard,
     ),
     MainCb.LAB_ECHO: ("🪞 Игра <b>Эхо</b>:", lab_eho_keyboard),
@@ -139,8 +146,9 @@ async def bot_start(message: types.Message, state: FSMContext) -> None:
     await state.clear()
     user_name = message.from_user.first_name if message.from_user else "друг"
     await message.answer(
-        f"Привет, {user_name}! Выбери режим игры:",
+        f"<b>👋 {user_name}</b>\n{MAIN_MENU_TEXT}",
         reply_markup=main_menu_keyboard(),
+        parse_mode="HTML",
     )
 
 
@@ -165,7 +173,7 @@ async def cmd_prov(message: types.Message, state: FSMContext) -> None:
     await _send_section(
         message,
         state,
-        "🧠 <b>Провокативные игры</b>\n\nВыбери режим тренировки:",
+        PROV_MENU_TEXT,
         lab_menu_prov_keyboard,
     )
 
@@ -176,7 +184,7 @@ async def cmd_logic(message: types.Message, state: FSMContext) -> None:
     await _send_section(
         message,
         state,
-        "🧩 <b>Логические игры</b>\n\nВыбери игру:",
+        LOGIC_MENU_TEXT,
         lab_menu_logic_keyboard,
     )
 
@@ -213,14 +221,16 @@ async def back_to_main_menu(callback: types.CallbackQuery, state: FSMContext) ->
     if isinstance(callback.message, types.Message):
         try:
             await callback.message.edit_text(
-                "Выбери режим игры:",
+                MAIN_MENU_TEXT,
                 reply_markup=main_menu_keyboard(),
+                parse_mode="HTML",
             )
         except TelegramBadRequest:
             # Сообщение устарело или не редактируется — отправляем новое.
             await callback.message.answer(
-                "Выбери режим игры:",
+                MAIN_MENU_TEXT,
                 reply_markup=main_menu_keyboard(),
+                parse_mode="HTML",
             )
 
 

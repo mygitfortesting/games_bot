@@ -87,7 +87,7 @@ async def test_cmd_prov() -> None:
 
     state.clear.assert_awaited_once()
     assert len(message.answers) == 1
-    assert "Провокативные игры" in message.answers[0]
+    assert "ПРОВОКАТИВНЫЕ ИГРЫ" in message.answers[0]
 
     markup = message.markups[0]
     assert markup is not None
@@ -106,7 +106,7 @@ async def test_cmd_logic() -> None:
 
     state.clear.assert_awaited_once()
     assert len(message.answers) == 1
-    assert "Логические игры" in message.answers[0]
+    assert "ЛОГИЧЕСКИЕ ИГРЫ" in message.answers[0]
 
     markup = message.markups[0]
     assert markup is not None
@@ -142,9 +142,9 @@ def test_lab_menu_logic_keyboard() -> None:
     markup = lab_menu_logic_keyboard()
     callbacks = get_callback_data(markup)
     assert callbacks == [
-        MainCb.MENU_TRUTH,
         MainCb.MENU_RIDDLE,
         MainCb.LAB_FORT,
         MainCb.LAB_MOZG,
+        MainCb.MENU_TRUTH,
         MainCb.MENU_MAIN,
     ]

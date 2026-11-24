@@ -139,13 +139,14 @@ def lab_menu_prov_keyboard() -> InlineKeyboardMarkup:
 
 
 # Клавиатура раздела 🧩 Логические игры
+# Кнопки идут по русскому алфавиту: Детективная -> Загадки -> Мозгобойня -> Правда.
 def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
     """Меню логических игр со списком доступных викторин и загадок."""
     return build_menu(
-        MainButton.TRUTH_OR_FALSE,
         MainButton.RIDDLE,
         MainButton.LAB_FORT,
         MainButton.LAB_MOZG,
+        MainButton.TRUTH_OR_FALSE,
         MainButton.BACK_TO_MAIN,
         sizes=(1, 1, 1, 1, 1),
     )

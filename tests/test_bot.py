@@ -11,7 +11,10 @@ from aiogram.exceptions import TelegramBadRequest
 
 from bot import (
     AI_OVERLOAD_TEXT,
+    LOGIC_MENU_TEXT,
+    MAIN_MENU_TEXT,
     MENU_SCREENS,
+    PROV_MENU_TEXT,
     back_to_main_menu,
     bot_start,
     cmd_help,
@@ -20,7 +23,7 @@ from bot import (
     on_ai_overload,
     open_menu_screen,
 )
-from common_keyboards import MainCb, main_menu_keyboard
+from common_keyboards import MainButton, MainCb, main_menu_keyboard
 
 
 class FakeMessage:
@@ -100,6 +103,7 @@ async def test_bot_start_sends_main_menu() -> None:
     state.clear.assert_awaited_once()
     assert len(message.answers) == 1
     assert "Выбери режим игры" in message.answers[0]
+    assert "ИГРОВАЯ ЛАБОРАТОРИЯ" in message.answers[0]
     markup = message.markups[0]
     assert markup is not None
     assert set(get_callback_data(markup)) == {
@@ -122,8 +126,8 @@ async def test_bot_start_greets_by_first_name() -> None:
 @pytest.mark.parametrize(
     "handler,expected_text",
     [
-        (cmd_prov, "Провокативные игры"),
-        (cmd_logic, "Логические игры"),
+        (cmd_prov, "ПРОВОКАТИВНЫЕ ИГРЫ"),
+        (cmd_logic, "ЛОГИЧЕСКИЕ ИГРЫ"),
     ],
 )
 async def test_section_commands_clear_state_and_answer(
@@ -170,7 +174,7 @@ async def test_back_to_main_edits_message() -> None:
 
     state.clear.assert_awaited_once()
     callback.answer.assert_awaited_once()
-    assert message.edits == ["Выбери режим игры:"]
+    assert message.edits == [MAIN_MENU_TEXT]
     assert message.answers == []
 
 
@@ -185,6 +189,7 @@ async def test_back_to_main_falls_back_to_answer() -> None:
     assert message.edits == []
     assert len(message.answers) == 1
     assert "Выбери режим игры" in message.answers[0]
+    assert message.answers[0] == MAIN_MENU_TEXT
     markup = message.markups[0]
     assert markup is not None
     assert MainCb.MENU_PROV_LAB in get_callback_data(markup)
@@ -211,6 +216,46 @@ def test_menu_screens_keyboards_have_back_button() -> None:
         markup = keyboard_factory()
         assert isinstance(markup, types.InlineKeyboardMarkup)
         assert markup.inline_keyboard
+
+
+def test_section_headers_use_uniform_divider() -> None:
+    """Заголовки разделов выделены HTML и обрамлены линией одинаковой длины."""
+    divider = "\u2501" * 20
+    for text in (MAIN_MENU_TEXT, PROV_MENU_TEXT, LOGIC_MENU_TEXT):
+        header, rest = text.split("\n", 1)
+        assert header.startswith("<b>") and header.endswith("</b>")
+        assert rest.startswith(f"{divider}\n")
+
+    # Одинаковая длина разделителя = пузыри меню одинаковой ширины.
+    widths = {
+        len(text.split("\n")[1])
+        for text in (
+            MAIN_MENU_TEXT,
+            PROV_MENU_TEXT,
+            LOGIC_MENU_TEXT,
+        )
+    }
+    assert widths == {len(divider)}
+
+
+def test_logic_menu_is_alphabetical() -> None:
+    """Логические игры в меню идут по русскому алфавиту их названий."""
+    names = [
+        button.text.split(" ", 1)[1]
+        for button in (
+            MainButton.RIDDLE,
+            MainButton.LAB_FORT,
+            MainButton.LAB_MOZG,
+            MainButton.TRUTH_OR_FALSE,
+        )
+    ]
+    assert names == [
+        "Детективная логика",
+        "Загадки Старца Фура",
+        "Мозгобойня",
+        "Правда или ложь",
+    ]
+    assert names == sorted(names)
 
 
 def test_main_menu_keyboard_shape() -> None:
