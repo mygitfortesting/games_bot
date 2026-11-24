@@ -1,14 +1,12 @@
 """Хендлеры игры «🕵️ Детективная логика»."""
 
-import contextlib
-from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 
 from aiogram import F, Router, types
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
+from games.common import append_history, load_history, run_with_status
 from games.riddle.ai import RiddleRound, check_riddle_attempt, generate_riddle
 from games.riddle.keyboards import (
     RiddleCb,
@@ -17,33 +15,9 @@ from games.riddle.keyboards import (
     riddle_rule_kb,
     riddle_solving_kb,
 )
+from services.ai_client import format_attempts_label, format_model_footer
 
 riddle_router = Router(name="riddle")
-
-# Сколько последних загадок держим в истории: их детектив не повторяет.
-RIDDLE_HISTORY_LIMIT = 15
-
-
-def _model_footer(model_name: str) -> str:
-    """Аккуратная подпись с названием сработавшей модели (пусто, если неизвестно)."""
-    return f"\n\n🤖 <code>{model_name}</code>" if model_name else ""
-
-
-async def _answer_round[RoundT](
-    status_message: types.Message,
-    generate: Callable[[], Awaitable[RoundT]],
-) -> RoundT:
-    """Генерирует раунд и гарантированно убирает статусную плашку «⏳».
-
-    Плашка удаляется в ``finally``, поэтому не остаётся висеть даже тогда,
-    когда нейросеть вернула ошибку и хендлер упал.
-    """
-    try:
-        return await generate()
-    finally:
-        # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
-        with contextlib.suppress(TelegramBadRequest):
-            await status_message.delete()
 
 
 class RiddleStates(StatesGroup):
@@ -85,12 +59,12 @@ async def start_riddle(callback: types.CallbackQuery, state: FSMContext) -> None
     )
 
     # История живёт в FSM между раундами игры: новый старт её не затирает.
-    history: list[str] = list((await state.get_data()).get("riddle_history") or [])
-    round_data: RiddleRound = await _answer_round(
+    history = load_history(await state.get_data(), "riddle_history")
+    round_data: RiddleRound = await run_with_status(
         status_message,
         lambda: generate_riddle(exclude_items=history),
     )
-    history = [*history, round_data.question][-RIDDLE_HISTORY_LIMIT:]
+    history = append_history(history, round_data.question)
 
     await state.update_data(
         riddle_round=asdict(round_data),
@@ -103,7 +77,7 @@ async def start_riddle(callback: types.CallbackQuery, state: FSMContext) -> None
         f"🕵️ <b>Дело: «{round_data.title}»</b>\n\n"
         f"{round_data.question}\n\n"
         f"<i>Напиши свою версию разгадки в чат сообщением:</i>"
-        f"{_model_footer(round_data.model_name)}",
+        f"{format_model_footer(round_data.model_name)}",
         reply_markup=riddle_solving_kb(),
         parse_mode="HTML",
     )
@@ -166,7 +140,7 @@ async def process_riddle_guess(message: types.Message, state: FSMContext) -> Non
     if verdict.is_correct:
         await state.set_state(None)
         await message.answer(
-            f"🎉 <b>Дело раскрыто!</b> (Попыток: {next_attempts})\n\n"
+            f"🎉 <b>Дело раскрыто!</b> ({format_attempts_label(next_attempts)})\n\n"
             f"{verdict.reply}\n\n"
             f"💡 <b>Каноническая разгадка:</b>\n{riddle_data.get('answer', '')}",
             reply_markup=riddle_finished_kb(),

@@ -7,6 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
 from common_keyboards import MainButton, build_menu
+from games.common import run_with_status
 from games.courage.ai import (
     CourageFeedback,
     CourageRound,
@@ -18,6 +19,7 @@ from games.courage.keyboards import (
     courage_after_reply_kb,
     courage_rule_kb,
 )
+from services.ai_client import format_model_footer
 
 courage_router = Router(name="courage")
 
@@ -56,19 +58,21 @@ async def start_courage(callback: types.CallbackQuery, state: FSMContext) -> Non
         return
 
     status_message = await callback.message.answer("⏳ Генерирую случай клиента...")
-    round_data: CourageRound = await generate_courage_round()
+    round_data: CourageRound = await run_with_status(
+        status_message, generate_courage_round
+    )
 
     # Сохраняем кейс в память и переводим игрока в режим ожидания текстового ответа
     await state.update_data(courage_round=asdict(round_data))
     await state.set_state(CourageStates.waiting_reply)
-    await status_message.delete()
 
     await callback.message.answer(
         f"🥷 <b>Тренажёр смелости</b>\n\n"
         f"🗣 <b>Клиент говорит:</b>\n«{round_data.client_phrase}»\n\n"
         f"⛔ <b>Ограничение:</b> {round_data.constraint}\n"
         f"🎯 <b>Задание:</b> {round_data.task}\n\n"
-        f"<i>Напиши свой провокативный ответ сообщением в чат:</i>",
+        f"<i>Напиши свой провокативный ответ сообщением в чат:</i>"
+        f"{format_model_footer(round_data.model_name)}",
         reply_markup=build_menu(MainButton.BACK_TO_MAIN),
         parse_mode="HTML",
     )
@@ -91,14 +95,14 @@ async def check_courage_answer(message: types.Message, state: FSMContext) -> Non
         )
         return
 
+    user_reply: str = message.text
     status_message = await message.answer("⏳ Супервизор анализирует твой ход...")
-    feedback: CourageFeedback = await evaluate_courage_reply(
-        round_data=round_data,
-        user_reply=message.text,
+    feedback: CourageFeedback = await run_with_status(
+        status_message,
+        lambda: evaluate_courage_reply(round_data=round_data, user_reply=user_reply),
     )
     # Разбор получен — выводим игрока из FSM-ожидания.
     await state.set_state(None)
-    await status_message.delete()
 
     await message.answer(
         f"📊 <b>Оценка супервизора:</b>\n"
@@ -107,7 +111,8 @@ async def check_courage_answer(message: types.Message, state: FSMContext) -> Non
         f"• Контакт и дозировка: <b>{feedback.contact_dosage}/10</b>\n\n"
         f"🔍 <b>Скрытое противоречие клиента:</b>\n{round_data['hidden_contradiction']}\n\n"
         f"💡 <b>Разбор твоей реплики:</b>\n{feedback.review}\n\n"
-        f"🎭 <b>Пример хода в духе Фарелли:</b>\n<i>«{feedback.example_reply}»</i>",
+        f"🎭 <b>Пример хода в духе Фарелли:</b>\n<i>«{feedback.example_reply}»</i>"
+        f"{format_model_footer(feedback.model_name)}",
         reply_markup=courage_after_reply_kb(),
         parse_mode="HTML",
     )

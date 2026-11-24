@@ -11,6 +11,7 @@ class EchoRound:
     options: list[str]
     correct_index: int
     explanation: str
+    model_name: str = ""
 
 
 SYSTEM_ECHO_PROMPT = """
@@ -51,7 +52,7 @@ SYSTEM_ECHO_PROMPT = """
 
 
 async def generate_echo_round() -> EchoRound:
-    """Запрашивает у OpenRouter новый раунд игры «Эхо».
+    """Запрашивает у единого AI-клиента новый раунд игры «Эхо».
 
     Ретраим дважды: модель может вернуть битый JSON или пропустить поле.
     """
@@ -67,6 +68,7 @@ async def generate_echo_round() -> EchoRound:
                 options=data["options"],
                 correct_index=int(data["correct_index"]),
                 explanation=data["explanation"],
+                model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
             if attempt == 1:

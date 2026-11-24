@@ -1,13 +1,12 @@
 """Хендлеры игры «✅❌ Правда или ложь»."""
 
-import contextlib
 import random
 from dataclasses import asdict
 
 from aiogram import F, Router, types
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 
+from games.common import append_history, load_history, run_with_status
 from games.truth.ai import TruthRound, generate_truth_round
 from games.truth.keyboards import (
     TRUTH_TOPICS,
@@ -18,19 +17,12 @@ from games.truth.keyboards import (
     truth_game_keyboard,
     truth_topics_keyboard,
 )
+from services.ai_client import format_model_footer
 
 truth_router = Router(name="truth")
 
 # Список конкретных тем для выбора при нажатии «🎲 Случайная тема»
 SPECIFIC_TOPICS = [t for k, t in TRUTH_TOPICS.items() if k != "random"]
-
-# Сколько последних утверждений держим в истории: их викторина не повторяет.
-TRUTH_HISTORY_LIMIT = 15
-
-
-def _model_footer(model_name: str) -> str:
-    """Аккуратная подпись с названием сработавшей модели (пусто, если неизвестно)."""
-    return f"\n\n🤖 <code>{model_name}</code>" if model_name else ""
 
 
 def _round_text(topic_title: str, round_data: TruthRound) -> str:
@@ -39,7 +31,7 @@ def _round_text(topic_title: str, round_data: TruthRound) -> str:
         f"<b>Тема:</b> {topic_title}\n\n"
         f"❓ <b>Правда или ложь?</b>\n\n"
         f"«{round_data.statement}»"
-        f"{_model_footer(round_data.model_name)}"
+        f"{format_model_footer(round_data.model_name)}"
     )
 
 
@@ -48,17 +40,11 @@ async def _start_round(
     topic_title: str,
     exclude_items: list[str] | None = None,
 ) -> TruthRound:
-    """Генерирует факт и гарантированно убирает плашку «⏳ Генерирую факт...».
-
-    Плашка удаляется в ``finally``, поэтому не остаётся висеть даже тогда,
-    когда нейросеть вернула ошибку и хендлер упал.
-    """
-    try:
-        return await generate_truth_round(topic_title, exclude_items=exclude_items)
-    finally:
-        # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
-        with contextlib.suppress(TelegramBadRequest):
-            await status_message.delete()
+    """Генерирует факт и гарантированно убирает плашку «⏳ Генерирую факт...»."""
+    return await run_with_status(
+        status_message,
+        lambda: generate_truth_round(topic_title, exclude_items=exclude_items),
+    )
 
 
 @truth_router.callback_query(TruthTopicCallback.filter())
@@ -80,11 +66,11 @@ async def select_topic_and_start_round(
     status_message = await callback.message.answer("⏳ Генерирую факт...")
 
     # История живёт в FSM между раундами игры: выбор темы её не затирает.
-    history: list[str] = list((await state.get_data()).get("truth_history") or [])
+    history = load_history(await state.get_data(), "truth_history")
     round_data: TruthRound = await _start_round(
         status_message, topic_title, exclude_items=history
     )
-    history = [*history, round_data.statement][-TRUTH_HISTORY_LIMIT:]
+    history = append_history(history, round_data.statement)
 
     await state.update_data(
         truth_round=asdict(round_data),
@@ -170,11 +156,11 @@ async def next_truth_round(
         return
 
     status_message = await callback.message.answer("⏳ Генерирую факт...")
-    history: list[str] = list(data.get("truth_history") or [])
+    history = load_history(data, "truth_history")
     round_data: TruthRound = await _start_round(
         status_message, topic, exclude_items=history
     )
-    history = [*history, round_data.statement][-TRUTH_HISTORY_LIMIT:]
+    history = append_history(history, round_data.statement)
 
     await state.update_data(truth_round=asdict(round_data), truth_history=history)
 

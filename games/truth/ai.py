@@ -2,7 +2,13 @@
 
 from dataclasses import dataclass
 
-from services.ai_client import ask_ai_json, pick_seed_word
+from services.ai_client import (
+    ask_ai_json,
+    build_exclusion_hint,
+    parse_bool,
+    pick_seed_word,
+    user_pick_prompt,
+)
 
 
 @dataclass(frozen=True)
@@ -43,10 +49,8 @@ SYSTEM_TRUTH_PROMPT = """
 
 
 def _parse_bool(value: object) -> bool:
-    """Безопасно преобразует значение из JSON в булевый тип."""
-    if isinstance(value, str):
-        return value.strip().lower() in ("true", "1", "yes", "да", "истина", "правда")
-    return bool(value)
+    """Совместимый алиас общей :func:`services.ai_client.parse_bool`."""
+    return parse_bool(value)
 
 
 # Уточнения для отдельных тем: что именно брать за основу фактов и выдумок.
@@ -83,19 +87,12 @@ async def generate_truth_round(
     ``exclude_items`` — уже сыгранные утверждения: их и близкие синонимы
     повторять запрещено.
     """
-    seed_word = pick_seed_word()
-    user_prompt = (
-        f"Тема: {topic}.{_topic_hint(topic)} "
-        "Сгенерируй новый раунд (случайно выбери, правда или правдоподобная выдумка). "
-        f"Творческий импульс для идеи (не обязательно использовать буквально): "
-        f"«{seed_word}»."
+    user_prompt = user_pick_prompt(
+        f"Тема: {topic}.{_topic_hint(topic)} Сгенерируй новый раунд "
+        "(случайно выбери, правда или правдоподобная выдумка).",
+        pick_seed_word(),
     )
-    if exclude_items:
-        user_prompt += (
-            "\nСТРОГИЙ ЗАПРЕТ: не повторяй эти уже сыгранные утверждения, факты, "
-            "сюжеты и близкие к ним синонимы: "
-            f"{'; '.join(exclude_items)}."
-        )
+    user_prompt += build_exclusion_hint(exclude_items or [])
 
     for attempt in range(2):
         data = await ask_ai_json(

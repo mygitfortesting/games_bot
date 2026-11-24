@@ -4,18 +4,23 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from common_keyboards import MainButton, add_button, add_number_buttons, build_menu
+from common_keyboards import (
+    MainButton,
+    add_button,
+    add_number_buttons,
+    build_menu,
+)
 
 
 class EchoCb(StrEnum):
-    """Все callback_data проекта в одном месте."""
+    """Callback-сигналы игры «Эхо-механизм»."""
 
     RULES = "lab:echo-rules"
     START = "lab:echo-start"
 
 
 class EchoButton(Enum):
-    """Все кнопки бота: (текст, сигнал из Cb, стиль)."""
+    """Кнопки игры: значение — кортеж (текст, callback_data, стиль)."""
 
     RULES = ("Правила игры", EchoCb.RULES, None)
     START = ("Сгенерировать высказывания", EchoCb.START, None)

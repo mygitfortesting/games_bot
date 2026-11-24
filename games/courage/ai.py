@@ -11,6 +11,7 @@ class CourageRound:
     hidden_contradiction: str
     constraint: str
     task: str
+    model_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class CourageFeedback:
     contact_dosage: int  # 1..10
     review: str  # разбор хода игрока
     example_reply: str  # пример сильной провокативной реплики
+    model_name: str = ""  # кто именно оценивал ход
 
 
 SYSTEM_COURAGE_GEN_PROMPT = """
@@ -51,7 +53,7 @@ SYSTEM_COURAGE_EVAL_PROMPT = """
 Ты — супервизор провокативной терапии (школа Фрэнка Фарелли).
 Оцени ответ игрока на реплику клиента с учётом скрытого противоречия и игрового ограничения.
 
-Оцени от 1 до 10:
+Оцени со всей строгостью от 1 до 10:
 - unexpectedness: неожиданность и ломка привычного сценария клиента.
 - contradiction_hit: точность попадания в скрытое противоречие и вторичную выгоду.
 - contact_dosage: тепло, юмор и безопасная дозировка (без токсичности и прямого осуждения).
@@ -79,6 +81,7 @@ async def generate_courage_round() -> CourageRound:
                 hidden_contradiction=data["hidden_contradiction"],
                 constraint=data["constraint"],
                 task=data["task"],
+                model_name=str(data.get("_model", "")),
             )
         except KeyError:
             if attempt == 1:
@@ -106,6 +109,7 @@ async def evaluate_courage_reply(round_data: dict, user_reply: str) -> CourageFe
                 contact_dosage=int(data["contact_dosage"]),
                 review=data["review"],
                 example_reply=data["example_reply"],
+                model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
             if attempt == 1:

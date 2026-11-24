@@ -1,4 +1,4 @@
-# 🧠 Провокативная лаборатория — учебный Telegram-бот
+# 🧠 Игровая лаборатория — учебный Telegram-бот
 
 Учебный проект на **Python 3.12+** и **aiogram 3**: Telegram-бот с психологическими
 играми в стиле провокативной терапии (школа Фрэнка Фарелли). Сценарии генерирует
@@ -17,7 +17,7 @@
 
 ### 🧩 Логические игры
 - **✅❌ Правда или ложь** — интеллектуальная блиц-викторина с неочевидными фактами
-  и правдоподобными мифами по 16 разнообразным темам (кино, IT, история, космос и др.).
+  и правдоподобными мифами по 18 темам (кино, IT, история, космос и др.).
 - **🕵️ Детективная логика** — детективные и логические загадки (данетки, микродетективы)
   с железной логикой разгадки. Бот принимает текстовые версии и работает строго
   без подсказок до точной разгадки или сдачи.
@@ -38,12 +38,13 @@
 
 ```
 study_bot/
-├── bot.py                  # точка входа: Dispatcher, команды, главное меню, роутеры
-├── common_keyboards.py     # общие кнопки (MainCb, MainButton) и хелперы сборки клавиатур
+├── bot.py                  # точка входа: Dispatcher, команды, главное меню, MENU_SCREENS, роутеры
+├── common_keyboards.py     # общие кнопки (MainCb, MainButton, BOT_COMMANDS) и хелперы сборки клавиатур
 ├── services/
-│   ├── ai_client.py        # единый AI-клиент: ask_ai_json() поверх OpenAI-совместимых API
+│   ├── ai_client.py        # единый AI-клиент: ask_ai_json() + общие хелперы промптов/разбора
 │   └── analytics.py        # TelegramLogMiddleware: тихая лента событий в приватный канал
 ├── games/
+│   ├── common.py           # run_with_status, load_history/append_history, HISTORY_LIMIT
 │   ├── echo/               # игра «🪞 Эхо-механизм»
 │   │   ├── ai.py           # модель EchoRound, промпт, генерация раунда
 │   │   ├── keyboards.py    # сигналы, кнопки и клавиатуры игры
@@ -54,7 +55,7 @@ study_bot/
 │   │   └── handler.py      # Router с хендлерами игры (FSM)
 │   ├── truth/              # игра «✅❌ Правда или ложь»
 │   │   ├── ai.py           # модель TruthRound, промпт, генерация раундов
-│   │   ├── keyboards.py    # выбор из 16 тем, сигналы и клавиатуры
+│   │   ├── keyboards.py    # выбор из 18 тем, сигналы и клавиатуры
 │   │   └── handler.py      # Router с хендлерами блица (FSM)
 │   ├── riddle/             # игра «🕵️ Детективная логика»
 │   │   ├── ai.py           # модели RiddleRound / RiddleVerdict, генерация/проверка
@@ -69,7 +70,7 @@ study_bot/
 │       ├── keyboards.py    # сигналы и клавиатуры паб-квиза
 │       └── handler.py      # Router с хендлерами квиза без подсказок (FSM)
 ├── tests/                  # pytest-тесты (клавиатуры, парсинг JSON, хендлеры команд)
-└── pyproject.toml          # настройки Ruff и Pytest
+└── pyproject.toml          # настройки Ruff, Mypy и Pytest
 ```
 
 ## Запуск
@@ -91,12 +92,15 @@ pip install -r requirements.txt
 
 ```env
 BOT_TOKEN=токен_вашего_бота_от_BotFather
-AI_API_KEY=ключ_OpenRouter
-AI_BASE_URL=https://openrouter.ai/api/v1
-AI_MODEL=название_модели_например_openai/gpt-4o-mini
+# обязателен только ключ основного провайдера (Google AI Studio)
+AI_API_KEY=ключ_Google_AI_Studio
+# необязательно: основная модель и запасная цепочка Google AI Studio
+# (адреса и модели по умолчанию уже заданы в services/ai_client.py)
+# AI_MODEL=gemini-2.5-flash
+# AI_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
 # необязательно: резервный провайдер #1 (OpenRouter)
 # BACKUP_AI_API_KEY=ключ_OpenRouter
-# BACKUP_AI_BASE_URL=https://openrouter.ai
+# BACKUP_AI_BASE_URL=https://openrouter.ai/api/v1
 # BACKUP_AI_MODEL=openrouter/free
 # необязательно: резервный провайдер #2 (Cohere)
 # BACKUP2_AI_API_KEY=ключ_Cohere
@@ -107,6 +111,9 @@ AI_MODEL=название_модели_например_openai/gpt-4o-mini
 LOG_CHAT_ID=-1001234567890
 # необязательно: ваш Telegram ID — свои клики в ленту не пишутся
 ADMIN_ID=123456789
+# необязательно: ID закреплённого сообщения-дашборда
+# (без неё дашборд создастся и закрепится сам при запуске)
+# STATS_MSG_ID=123
 ```
 
 4. Запустите бота:
@@ -118,16 +125,17 @@ python bot.py
 ## Тесты и линтер
 
 ```powershell
-# тесты (без реальных запросов в Telegram и OpenRouter)
+# тесты (без реальных запросов в Telegram и к провайдерам ИИ)
 pytest
 
-# линтер и форматтер
-ruff check .
+# линтер, форматтер и статические типы
+ruff check --fix .
 ruff format .
+mypy --exclude tests .
 ```
 
-Если `pytest` / `pytest-asyncio` не установлены:
+Если `pytest` / `pytest-asyncio` / `ruff` / `mypy` не установлены:
 
 ```powershell
-pip install pytest pytest-asyncio
+pip install pytest pytest-asyncio ruff mypy
 ```

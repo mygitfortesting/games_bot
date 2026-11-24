@@ -116,13 +116,66 @@ def pick_seed_word() -> str:
     return random.choice(SEED_WORDS)
 
 
+def format_model_footer(model_name: str) -> str:
+    """Подпись с названием сработавшей модели (пусто, если оно неизвестно)."""
+    return f"\n\n🤖 <code>{model_name}</code>" if model_name else ""
+
+
+def parse_bool(value: object) -> bool:
+    """Безопасно превращает значение из JSON модели в ``bool``.
+
+    Модели иногда отдают ``true`` строкой или по-русски («да»), поэтому
+    строковые значения разбираем вручную, а остальное приводим через ``bool``.
+    """
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "yes", "да")
+    return bool(value)
+
+
+def build_exclusion_hint(items: list[str], *, separator: str = "; ") -> str:
+    """Строка-запрет для промпта: не повторять уже сыгранные раунды.
+
+    ``items`` — прошлые раунды (условия, ответы или их сюжеты); пустой список
+    даёт пустую строку, то есть в промпт ничего не добавляется.
+    """
+    if not items:
+        return ""
+    return (
+        "\nСТРОГИЙ ЗАПРЕТ: не повторяй эти уже сыгранные раунды и близкие "
+        f"к ним синонимы: {separator.join(items)}."
+    )
+
+
+def user_pick_prompt(instruction: str, seed_word: str) -> str:
+    """Текст пользовательского промпта с творческим словом-импульсом."""
+    return (
+        f"{instruction} Творческий импульс (не обязательно использовать "
+        f"буквально): «{seed_word}»."
+    )
+
+
+def format_attempts_label(attempts: int) -> str:
+    """Короткая подпись «Попыток: N» для итоговых сообщений игр."""
+    return f"Попыток: {attempts}"
+
+
 def _model_chain() -> list[str]:
     """Собирает цепочку моделей: основная ``AI_MODEL``, затем запасные без дублей."""
     chain = [os.getenv("AI_MODEL", "").strip()]
     fallbacks = os.getenv("AI_FALLBACK_MODELS") or DEFAULT_FALLBACK_MODELS
-    chain.extend(model.strip() for model in fallbacks.split(","))
+    chain.extend(_split_models(fallbacks))
+    return _unique_models(chain)
+
+
+def _split_models(raw: str) -> list[str]:
+    """Разбивает строку из окружения вида ``model1,model2`` на список имён."""
+    return [model.strip() for model in raw.split(",") if model.strip()]
+
+
+def _unique_models(models: list[str]) -> list[str]:
+    """Убирает пустые имена и дубли, сохраняя порядок приоритета."""
     unique: list[str] = []
-    for model in chain:
+    for model in models:
         if model and model not in unique:
             unique.append(model)
     return unique
@@ -216,7 +269,11 @@ async def ask_ai_json(
     *,
     temperature: float = 0.8,
 ) -> dict[str, Any]:
-    """Запрос к ИИ (Google AI Studio -> резерв OpenRouter -> резерв Cohere) в JSON."""
+    """Запрос к ИИ (Google AI Studio -> резерв OpenRouter -> резерв Cohere) в JSON.
+
+    В успешном ответе есть служебное поле ``_model`` (``"провайдер/модель"``);
+    для вывода игроку его оборачивают в :func:`format_model_footer`.
+    """
     models = _model_chain()
     if not models:
         raise RuntimeError("Не задана переменная окружения AI_MODEL")
@@ -240,11 +297,9 @@ async def ask_ai_json(
         backup_url = (
             os.getenv("BACKUP_AI_BASE_URL") or DEFAULT_BACKUP_BASE_URL
         ).strip()
-        backup_models = [
-            m.strip()
-            for m in (os.getenv("BACKUP_AI_MODEL") or DEFAULT_BACKUP_MODEL).split(",")
-            if m.strip()
-        ]
+        backup_models = _split_models(
+            os.getenv("BACKUP_AI_MODEL") or DEFAULT_BACKUP_MODEL
+        )
         backup_result, backup_error = await _try_provider(
             provider_name="backup",
             api_key=backup_key,
@@ -267,11 +322,9 @@ async def ask_ai_json(
         backup2_url = (
             os.getenv("BACKUP2_AI_BASE_URL") or DEFAULT_BACKUP2_BASE_URL
         ).strip()
-        backup2_models = [
-            m.strip()
-            for m in (os.getenv("BACKUP2_AI_MODEL") or DEFAULT_BACKUP2_MODEL).split(",")
-            if m.strip()
-        ]
+        backup2_models = _split_models(
+            os.getenv("BACKUP2_AI_MODEL") or DEFAULT_BACKUP2_MODEL
+        )
         backup2_result, backup2_error = await _try_provider(
             provider_name="backup2",
             api_key=backup2_key,

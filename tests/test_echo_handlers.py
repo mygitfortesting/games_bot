@@ -73,3 +73,21 @@ async def test_wrong_answer() -> None:
     text = callback.message.answers[0]
     assert "Не совсем" in text
     assert "Правильный ответ" in text
+
+
+async def test_answer_shows_model_name() -> None:
+    """В разборе есть подпись сработавшей модели, если она известна."""
+    callback = make_callback()
+    callback_data = EchoCallback(choice=0)
+    round_with_model = {**ROUND, "model_name": "primary/gemini-3.5-flash-lite"}
+    await check_echo_answer(callback, callback_data, make_state(round_with_model))
+    text = callback.message.answers[0]
+    assert text.endswith("🤖 <code>primary/gemini-3.5-flash-lite</code>")
+
+
+async def test_answer_omits_model_name_when_unknown() -> None:
+    """Без известной модели никакой подписи в конце разбора нет."""
+    callback = make_callback()
+    callback_data = EchoCallback(choice=0)
+    await check_echo_answer(callback, callback_data, make_state(ROUND))
+    assert "🤖" not in callback.message.answers[0]

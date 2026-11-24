@@ -1,14 +1,12 @@
 """Хендлеры игры «🗝 Загадки Старца Фура»."""
 
-import contextlib
-from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 
 from aiogram import F, Router, types
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
+from games.common import append_history, load_history, run_with_status
 from games.fort.ai import FortRound, check_fort_attempt, generate_fort_riddle
 from games.fort.keyboards import (
     FortCb,
@@ -17,33 +15,9 @@ from games.fort.keyboards import (
     fort_rule_kb,
     fort_solving_kb,
 )
+from services.ai_client import format_attempts_label, format_model_footer
 
 fort_router = Router(name="fort")
-
-# Сколько последних ответов держим в истории: их Старец не загадывает повторно.
-FORT_HISTORY_LIMIT = 15
-
-
-async def _answer_round[RoundT](
-    status_message: types.Message,
-    generate: Callable[[], Awaitable[RoundT]],
-) -> RoundT:
-    """Генерирует раунд и гарантированно убирает статусную плашку «⏳».
-
-    Плашка удаляется в ``finally``, поэтому не остаётся висеть даже тогда,
-    когда нейросеть вернула ошибку и хендлер упал.
-    """
-    try:
-        return await generate()
-    finally:
-        # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
-        with contextlib.suppress(TelegramBadRequest):
-            await status_message.delete()
-
-
-def _model_footer(model_name: str) -> str:
-    """Аккуратная подпись с названием сработавшей модели (пусто, если неизвестно)."""
-    return f"\n\n🤖 <code>{model_name}</code>" if model_name else ""
 
 
 class FortStates(StatesGroup):
@@ -81,18 +55,18 @@ async def start_fort(callback: types.CallbackQuery, state: FSMContext) -> None:
         return
 
     # История живёт в FSM между раундами игры: новый старт её не затирает.
-    history: list[str] = list((await state.get_data()).get("fort_history") or [])
+    history = load_history(await state.get_data(), "fort_history")
 
     status_message = await callback.message.answer(
         "🔮 Старец Фура открывает старинный фолиант..."
     )
-    round_data: FortRound = await _answer_round(
+    round_data: FortRound = await run_with_status(
         status_message,
         lambda: generate_fort_riddle(exclude_items=history),
     )
 
     # Пополняем историю только реально заданным ответом, не сдвигая старые.
-    history = [*history, round_data.answer][-FORT_HISTORY_LIMIT:]
+    history = append_history(history, round_data.answer)
 
     await state.update_data(
         fort_round=asdict(round_data),
@@ -105,7 +79,7 @@ async def start_fort(callback: types.CallbackQuery, state: FSMContext) -> None:
         f"🗝 <b>Загадка Старца Фура:</b>\n\n"
         f"<i>«{round_data.riddle}»</i>\n\n"
         f"Напиши свою отгадку в чат сообщением:"
-        f"{_model_footer(round_data.model_name)}",
+        f"{format_model_footer(round_data.model_name)}",
         reply_markup=fort_solving_kb(),
         parse_mode="HTML",
     )
@@ -167,7 +141,7 @@ async def process_fort_guess(message: types.Message, state: FSMContext) -> None:
     if verdict.is_correct:
         await state.set_state(None)
         await message.answer(
-            f"🎉 <b>Ключ от башни твой!</b> (Попыток: {next_attempts})\n\n"
+            f"🎉 <b>Ключ от башни твой!</b> ({format_attempts_label(next_attempts)})\n\n"
             f"{verdict.reply}\n\n"
             f"💡 <b>Разгадка:</b>\n{fort_data.get('answer', '')}",
             reply_markup=fort_finished_kb(),

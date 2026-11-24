@@ -1,16 +1,13 @@
 """Хендлеры игры «🧠 Мозгобойня» — паб-квиз без подсказок."""
 
-import contextlib
-import logging
-from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 
 from aiogram import F, Router, types
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
 from common_keyboards import MainCb
+from games.common import append_history, load_history, run_with_status
 from games.mozgoboynya.ai import MozgRound, check_mozg_attempt, generate_mozg_round
 from games.mozgoboynya.keyboards import (
     MozgCb,
@@ -19,8 +16,7 @@ from games.mozgoboynya.keyboards import (
     mozg_rule_kb,
     mozg_solving_kb,
 )
-
-logger = logging.getLogger(__name__)
+from services.ai_client import format_attempts_label, format_model_footer
 
 mozg_router = Router(name="mozgoboynya")
 
@@ -33,9 +29,6 @@ FALLBACK_WRONG_REPLIES: tuple[str, ...] = (
     "Пока мимо — попробуй другую версию",
     "❌ Мимо. Ещё одна мысль?",
 )
-
-# Сколько последних вопросов держим в истории: их ведущий не повторяет.
-MOZG_HISTORY_LIMIT = 15
 
 
 class MozgStates(StatesGroup):
@@ -52,36 +45,14 @@ def _wrong_reply(reply: str, attempt_num: int) -> str:
     return FALLBACK_WRONG_REPLIES[(attempt_num - 1) % len(FALLBACK_WRONG_REPLIES)]
 
 
-def _model_footer(model_name: str) -> str:
-    """Аккуратная подпись с названием сработавшей модели (пусто, если неизвестно)."""
-    return f"\n\n🤖 <code>{model_name}</code>" if model_name else ""
-
-
 def _round_text(round_data: MozgRound) -> str:
     """Собирает текст сообщения с вопросом текущего раунда."""
     return (
         f"{round_data.category}\n\n"
         f"<b>Вопрос:</b>\n{round_data.question}\n\n"
         "Напиши свою версию ответа в чат. Подсказок не будет — только чистая логика!"
-        f"{_model_footer(round_data.model_name)}"
+        f"{format_model_footer(round_data.model_name)}"
     )
-
-
-async def _answer_round[RoundT](
-    status_message: types.Message,
-    generate: Callable[[], Awaitable[RoundT]],
-) -> RoundT:
-    """Генерирует раунд и гарантированно убирает плашку «⏳ Готовлю вопрос...».
-
-    Плашка удаляется в ``finally``, поэтому не остаётся висеть даже тогда,
-    когда нейросеть вернула ошибку и хендлер упал.
-    """
-    try:
-        return await generate()
-    finally:
-        # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
-        with contextlib.suppress(TelegramBadRequest):
-            await status_message.delete()
 
 
 async def _send_question(callback: types.CallbackQuery, state: FSMContext) -> None:
@@ -95,13 +66,12 @@ async def _send_question(callback: types.CallbackQuery, state: FSMContext) -> No
 
     status_message = await callback.message.answer(PREPARING_TEXT)
 
-    # История живёт в FSM между раундами игры: новый раунд её не затирает.
-    history: list[str] = list((await state.get_data()).get("mozg_history") or [])
-    round_data: MozgRound = await _answer_round(
+    history = load_history(await state.get_data(), "mozg_history")
+    round_data: MozgRound = await run_with_status(
         status_message,
         lambda: generate_mozg_round(exclude_items=history),
     )
-    history = [*history, round_data.question][-MOZG_HISTORY_LIMIT:]
+    history = append_history(history, round_data.question)
 
     await state.update_data(
         mozg_round=asdict(round_data),
@@ -227,7 +197,7 @@ async def process_mozg_guess(message: types.Message, state: FSMContext) -> None:
         # Победа: сбрасываем FSM и открываем сохранённый ответ с разбором.
         await state.set_state(None)
         await message.answer(
-            f"🎉 <b>Точное попадание!</b> (Попыток: {next_attempts})\n\n"
+            f"🎉 <b>Точное попадание!</b> ({format_attempts_label(next_attempts)})\n\n"
             f"<i>{verdict.reply}</i>\n\n"
             f"✅ <b>Ответ:</b>\n{round_data.get('answer', '')}",
             reply_markup=mozg_finished_kb(),

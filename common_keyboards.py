@@ -21,9 +21,25 @@ class ButtonSpec(Protocol):
     def style(self) -> str | None: ...
 
 
+@dataclass(frozen=True)
+class TextButtonSpec:
+    """Кнопка, callback_data которой собирается фабрикой ``CallbackData``.
+
+    Нужна там, где одной строки-сигнала мало (например номер варианта или тема
+    викторины): ``Enum``-кнопки ``*Button`` описывают только простые сигналы.
+    """
+
+    text: str
+    cb: str
+    style: str | None = None
+
+
+def text_button(text: str, cb: str, style: str | None = None) -> TextButtonSpec:
+    """Короткая фабрика :class:`TextButtonSpec` для сборки клавиатур."""
+    return TextButtonSpec(text=text, cb=cb, style=style)
+
+
 # Все callback_data главного меню в одном месте.
-# Кнопки меню: значение — кортеж (текст, callback_data, стиль).
-# Поля text/cb/style назначаются в __init__, чтобы до них было удобно дотянуться.
 class MainCb(StrEnum):
     MENU_MAIN = "menu:main"
     MENU_PROV_LAB = "menu:lab"
@@ -33,7 +49,6 @@ class MainCb(StrEnum):
     LAB_FORT = "lab:fort"
     LAB_ECHO = "lab:echo"
     LAB_COURAGE = "lab:courage"
-    LAB_PUZZLE = "lab:puzzle"
     LAB_MOZG = "lab:mozg"
 
 
@@ -47,7 +62,6 @@ class MainButton(Enum):
 
     LAB_ECHO = ("🪞 Эхо-механизм", MainCb.LAB_ECHO, None)
     LAB_COURAGE = ("🥷 Тренажёр смелости", MainCb.LAB_COURAGE, None)
-    LAB_PUZZLE = ("🧩 Психологический пазл", MainCb.LAB_PUZZLE, None)
 
     TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
     RIDDLE = ("🕵️ Детективная логика", MainCb.MENU_RIDDLE, None)
@@ -118,6 +132,7 @@ def add_number_buttons(
 
 
 # ⬅️ Главное меню
+# (заголовки разделов и сами экраны живут в bot.py: MENU_SCREENS).
 def main_menu_keyboard() -> InlineKeyboardMarkup:
     """Клавиатура главного меню бота."""
     return build_menu(
@@ -126,27 +141,22 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
     )
 
 
-# Клавиатура после кнопки 🧠 Провокативная лаборатория
 def lab_menu_prov_keyboard() -> InlineKeyboardMarkup:
     """Меню «Провокативной лаборатории» со списком игр."""
     return build_menu(
         MainButton.LAB_ECHO,
         MainButton.LAB_COURAGE,
-        MainButton.LAB_PUZZLE,
         MainButton.BACK_TO_MAIN,
-        sizes=(2, 1, 1),
+        sizes=(2, 1),
     )
 
 
-# Клавиатура раздела 🧩 Логические игры
-# Кнопки идут по русскому алфавиту: Детективная -> Загадки -> Мозгобойня -> Правда.
 def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
-    """Меню логических игр со списком доступных викторин и загадок."""
+    """Меню логических игр: кнопки идут по русскому алфавиту названий."""
     return build_menu(
         MainButton.RIDDLE,
         MainButton.LAB_FORT,
         MainButton.LAB_MOZG,
         MainButton.TRUTH_OR_FALSE,
         MainButton.BACK_TO_MAIN,
-        sizes=(1, 1, 1, 1, 1),
     )

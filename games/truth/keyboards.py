@@ -5,7 +5,7 @@ from enum import Enum, StrEnum
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import MainButton, build_menu
+from common_keyboards import MainButton, build_menu, text_button
 
 TRUTH_TOPICS: dict[str, str] = {
     # 9 смысловых пар: каждая пара занимает один ряд из двух кнопок.
@@ -83,28 +83,11 @@ class TruthButton(Enum):
         return None
 
 
-class TopicButton:
-    """Спецификация кнопки выбора темы, совместимая с ButtonSpec."""
-
-    def __init__(self, text: str, topic_id: str, style: str | None = None) -> None:
-        self.text = text
-        self.cb = TruthTopicCallback(topic=topic_id).pack()
-        self.style = style
-
-
-class TruthAnswerButton:
-    """Спецификация кнопки ответа «Правда» или «Ложь», совместимая с ButtonSpec."""
-
-    def __init__(self, text: str, choice: bool, style: str | None = None) -> None:
-        self.text = text
-        self.cb = TruthAnswerCallback(choice=choice).pack()
-        self.style = style
-
-
 def truth_topics_keyboard() -> InlineKeyboardMarkup:
     """Клавиатура выбора одной из 18 тем викторины (9 рядов по 2 кнопки)."""
     topic_buttons = [
-        TopicButton(text, topic_id) for topic_id, text in TRUTH_TOPICS.items()
+        text_button(text, TruthTopicCallback(topic=topic_id).pack())
+        for topic_id, text in TRUTH_TOPICS.items()
     ]
     return build_menu(
         *topic_buttons,

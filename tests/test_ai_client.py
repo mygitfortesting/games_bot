@@ -22,9 +22,15 @@ from services.ai_client import (
     DEFAULT_FALLBACK_MODELS,
     _model_chain,
     ask_ai_json,
+    build_exclusion_hint,
+    format_attempts_label,
+    format_model_footer,
+    parse_bool,
+    user_pick_prompt,
 )
 
-pytestmark = pytest.mark.asyncio
+# asyncio_mode = "auto" в pyproject.toml сам запускает async-тесты:
+# модульный mark не нужен и только предупреждает на синхронных тестах.
 
 
 class FakeCompletion:
@@ -265,6 +271,30 @@ def test_default_fallback_models_order() -> None:
     ]
 
 
+def test_parse_bool_accepts_model_variants() -> None:
+    """Общий parse_bool понимает bool, строки и русские «да/нет»."""
+    assert parse_bool(True) is True
+    assert parse_bool("True") is True
+    assert parse_bool("1") is True
+    assert parse_bool("да") is True
+    assert parse_bool("false") is False
+    assert parse_bool("0") is False
+
+
+def test_exclusion_hint_is_empty_without_history() -> None:
+    """Без истории в промпт не добавляется пустой запрет."""
+    assert build_exclusion_hint([]) == ""
+    assert "СТРОГИЙ ЗАПРЕТ" in build_exclusion_hint(["a", "b"])
+    assert "a, b" in build_exclusion_hint(["a", "b"], separator=", ")
+
+
+def test_prompt_helpers_format_text() -> None:
+    """Разделители истории и подписи раундов совпадают с форматом игр."""
+    assert "«мост»" in user_pick_prompt("Сгенерируй вопрос.", "мост")
+    assert format_attempts_label(3) == "Попыток: 3"
+    assert format_model_footer("") == ""
+
+
 @patch("games.echo.ai.ask_ai_json", new_callable=AsyncMock)
 async def test_generate_echo_round(mock_ask) -> None:
     """generate_echo_round собирает EchoRound из JSON-ответа."""
@@ -273,6 +303,14 @@ async def test_generate_echo_round(mock_ask) -> None:
     assert isinstance(round_data, EchoRound)
     assert round_data.correct_index == 2
     assert len(round_data.options) == 4
+
+
+@patch("games.echo.ai.ask_ai_json", new_callable=AsyncMock)
+async def test_generate_echo_round_keeps_model_name(mock_ask) -> None:
+    """Служебное поле ``_model`` сохраняется в ``EchoRound.model_name``."""
+    mock_ask.return_value = {**echo_payload(), "_model": "primary/gemini-3.5-flash"}
+    round_data = await generate_echo_round()
+    assert round_data.model_name == "primary/gemini-3.5-flash"
 
 
 @patch("games.courage.ai.ask_ai_json", new_callable=AsyncMock)
@@ -287,6 +325,36 @@ async def test_generate_courage_round(mock_ask) -> None:
     round_data = await generate_courage_round()
     assert isinstance(round_data, CourageRound)
     assert round_data.constraint == "без вопросов"
+    assert round_data.model_name == ""
+
+
+@patch("games.courage.ai.ask_ai_json", new_callable=AsyncMock)
+async def test_courage_keeps_model_name(mock_ask) -> None:
+    """``_model`` попадает и в кейс, и в оценку супервизора."""
+    mock_ask.return_value = {
+        "client_phrase": "к",
+        "hidden_contradiction": "п",
+        "constraint": "о",
+        "task": "з",
+        "unexpectedness": 7,
+        "contradiction_hit": 8,
+        "contact_dosage": 6,
+        "review": "разбор",
+        "example_reply": "пример",
+        "_model": "backup2/command-a-03-2025",
+    }
+    round_data = await generate_courage_round()
+    feedback = await evaluate_courage_reply(
+        {
+            "client_phrase": "к",
+            "hidden_contradiction": "п",
+            "constraint": "о",
+            "task": "з",
+        },
+        "ответ",
+    )
+    assert round_data.model_name == "backup2/command-a-03-2025"
+    assert feedback.model_name == "backup2/command-a-03-2025"
 
 
 @patch("games.courage.ai.ask_ai_json", new_callable=AsyncMock)

@@ -3,7 +3,13 @@
 from dataclasses import dataclass
 from typing import Any
 
-from services.ai_client import ask_ai_json, pick_seed_word
+from services.ai_client import (
+    ask_ai_json,
+    build_exclusion_hint,
+    parse_bool,
+    pick_seed_word,
+    user_pick_prompt,
+)
 
 
 @dataclass(frozen=True)
@@ -72,10 +78,8 @@ SYSTEM_FORT_CHECK_PROMPT = """
 
 
 def _parse_bool(value: object) -> bool:
-    """Безопасно преобразует значение в булевый тип."""
-    if isinstance(value, str):
-        return value.strip().lower() in ("true", "1", "yes", "да")
-    return bool(value)
+    """Совместимый алиас общей :func:`services.ai_client.parse_bool`."""
+    return parse_bool(value)
 
 
 async def generate_fort_riddle(
@@ -86,17 +90,13 @@ async def generate_fort_riddle(
     ``exclude_items`` — уже сыгранные загадки/ответы: их, их сюжеты и близкие
     синонимы модель загадывать не должна, иначе раунды повторяются.
     """
-    user_prompt = (
-        "Загадай новую образную загадку Старца Фура для форта Боярд. "
-        f"Творческий импульс для образа (не обязательно использовать буквально): "
-        f"«{pick_seed_word()}»."
+    user_prompt = user_pick_prompt(
+        "Загадай новую образную загадку Старца Фура для форта Боярд.",
+        pick_seed_word(),
     )
+    user_prompt += build_exclusion_hint(exclude_items or [], separator=", ")
     if exclude_items:
-        user_prompt += (
-            f"\nСТРОГИЙ ЗАПРЕТ: не загадывай эти уже сыгранные ответы, их сюжеты, "
-            f"образы и близкие к ним синонимы: {', '.join(exclude_items)}. "
-            f"Придумай нестандартную, редкую метафорическую загадку."
-        )
+        user_prompt += " Придумай нестандартную, редкую метафорическую загадку."
 
     for attempt in range(2):
         data = await ask_ai_json(
@@ -133,9 +133,10 @@ async def check_fort_attempt(
     for attempt in range(2):
         data = await ask_ai_json(SYSTEM_FORT_CHECK_PROMPT, user_prompt, temperature=0.2)
         try:
-            is_true_val = data.get("is_true", data.get("is_correct"))
             return FortVerdict(
-                is_correct=_parse_bool(is_true_val),
+                is_correct=_parse_bool(
+                    data["is_true"] if "is_true" in data else data["is_correct"]
+                ),
                 reply=str(data["reply"]),
             )
         except (KeyError, ValueError, TypeError):

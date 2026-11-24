@@ -5,6 +5,7 @@ from dataclasses import asdict
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 
+from games.common import run_with_status
 from games.echo.ai import EchoRound, generate_echo_round
 from games.echo.keyboards import (
     EchoCallback,
@@ -13,6 +14,7 @@ from games.echo.keyboards import (
     lab_echo_answer_keyboard,
     lab_echo_rule,
 )
+from services.ai_client import format_model_footer
 
 echo_router = Router(name="echo")
 
@@ -46,7 +48,7 @@ async def start_echo(callback: types.CallbackQuery, state: FSMContext) -> None:
         return
 
     status_message = await callback.message.answer("⏳ Генерирую кейс...")
-    round_data: EchoRound = await generate_echo_round()
+    round_data: EchoRound = await run_with_status(status_message, generate_echo_round)
 
     # Сохраняем раунд в память пользователя, чтобы потом проверить ответ
     await state.update_data(echo_round=asdict(round_data))
@@ -58,12 +60,12 @@ async def start_echo(callback: types.CallbackQuery, state: FSMContext) -> None:
         f"<b>{num}.</b> {option}"
         for num, option in enumerate(round_data.options, start=1)
     )
-    await status_message.delete()
     await callback.message.answer(
         f"🪞 <b>Эхо — найди повторяющийся механизм</b>\n\n"
         f"<b>Высказывания персонажа:</b>\n{phrases_text}\n\n"
         f"<b>Варианты ответа:</b>\n{options_text}\n\n"
-        f"<i>Выбери номер правильного механизма:</i>",
+        f"<i>Выбери номер правильного механизма:</i>"
+        f"{format_model_footer(round_data.model_name)}",
         reply_markup=lab_echo_answer_keyboard(round_data.options),
         parse_mode="HTML",
     )
@@ -104,7 +106,8 @@ async def check_echo_answer(
         f"{header}\n\n"
         f"Твой выбор: <i>{chosen_text}</i>\n"
         f"Правильный ответ: <b>{correct_text}</b>\n\n"
-        f"💡 <b>Разбор:</b>\n{round_data['explanation']}",
+        f"💡 <b>Разбор:</b>\n{round_data['explanation']}"
+        f"{format_model_footer(str(round_data.get('model_name', '')))}",
         reply_markup=echo_after_answer_keyboard(),
         parse_mode="HTML",
     )

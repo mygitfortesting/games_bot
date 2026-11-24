@@ -3,7 +3,13 @@
 from dataclasses import dataclass
 from typing import Any
 
-from services.ai_client import ask_ai_json, pick_seed_word
+from services.ai_client import (
+    ask_ai_json,
+    build_exclusion_hint,
+    parse_bool,
+    pick_seed_word,
+    user_pick_prompt,
+)
 
 
 @dataclass(frozen=True)
@@ -78,10 +84,8 @@ SYSTEM_MOZG_CHECK_PROMPT = """
 
 
 def _parse_bool(value: object) -> bool:
-    """Безопасно преобразует значение в булевый тип."""
-    if isinstance(value, str):
-        return value.strip().lower() in ("true", "1", "yes", "да")
-    return bool(value)
+    """Совместимый алиас общей :func:`services.ai_client.parse_bool`."""
+    return parse_bool(value)
 
 
 async def generate_mozg_round(exclude_items: list[str] | None = None) -> MozgRound:
@@ -90,18 +94,11 @@ async def generate_mozg_round(exclude_items: list[str] | None = None) -> MozgRou
     ``exclude_items`` — уже сыгранные вопросы: их темы и близкие синонимы
     повторять запрещено.
     """
-    seed_word = pick_seed_word()
-    user_prompt = (
-        "Придумай новый каверзный вопрос для паб-квиза «Мозгобойня». "
-        f"Творческий импульс для темы (не обязательно использовать буквально): "
-        f"«{seed_word}»."
+    user_prompt = user_pick_prompt(
+        "Придумай новый каверзный вопрос для паб-квиза «Мозгобойня».",
+        pick_seed_word(),
     )
-    if exclude_items:
-        user_prompt += (
-            "\nСТРОГИЙ ЗАПРЕТ: не повторяй эти уже сыгранные вопросы, их темы, "
-            "факты и близкие к ним синонимы: "
-            f"{'; '.join(exclude_items)}."
-        )
+    user_prompt += build_exclusion_hint(exclude_items or [])
 
     for attempt in range(2):
         data = await ask_ai_json(

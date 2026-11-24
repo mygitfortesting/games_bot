@@ -140,7 +140,8 @@ async def _start_web_server() -> web.AppRunner:
 
 
 # CommandStart — готовый встроенный фильтр, который ловит только /start.
-# При старте очищаем FSM: предыдущие игры не должны «висеть» в состоянии ожидания.
+# Меню — точка входа в бота, поэтому именно здесь допустимо очищать FSM целиком;
+# внутри игры история раундов обновляется точечно через ``state.update_data``.
 @dp.message(CommandStart())
 async def bot_start(message: types.Message, state: FSMContext) -> None:
     await state.clear()
