@@ -1,12 +1,14 @@
 """Тесты игры «🐞 QA по базе знаний»: парсер конспекта, модели JSON и клавиатуры."""
 
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiogram import types
 
 from common_keyboards import MainButton, MainCb, build_menu, it_menu_keyboard
 from games.qa import ai as qa_ai
+from games.qa import handler as qa_handler
 from games.qa.ai import (
     QaQuestion,
     QaVerdict,
@@ -211,6 +213,28 @@ def _callback_rows(markup: types.InlineKeyboardMarkup) -> list[list[str]]:
     ]
 
 
+# Данные раунда в FSM для проверки карточки копилки.
+ROUND_DATA: dict[str, str] = {
+    "topic": "HTTP-статусы",
+    "question": "Почему 401 и 403 — разные коды?",
+    "answer": "401 — нет аутентификации, 403 — нет прав.",
+    "model_name": "primary/test-model",
+}
+
+
+def _make_save_callback(user_id: int) -> MagicMock:
+    """Мок нажатия «💾 В копилку»: свой бот, сообщение и ответ колбэка."""
+    callback = MagicMock(spec=types.CallbackQuery)
+    callback.answer = AsyncMock()
+    callback.from_user = MagicMock(spec=types.User)
+    callback.from_user.id = user_id
+    callback.bot = MagicMock()
+    callback.bot.send_message = AsyncMock()
+    callback.message = MagicMock(spec=types.Message)
+    callback.message.edit_reply_markup = AsyncMock()
+    return callback
+
+
 def test_it_menu_keyboard_opens_qa() -> None:
     """Меню раздела IT-игр ведёт в QA и обратно в главное меню."""
     assert _callback_rows(it_menu_keyboard()) == [
@@ -247,6 +271,86 @@ def test_qa_buttons_declare_required_texts() -> None:
     assert QaCb.START != MainCb.IT_QA_KB
     assert MainButton.QA_KB.cb == MainCb.IT_QA_KB
     assert MainButton.IT_GAMES.cb == MainCb.MENU_IT_GAMES
+
+
+def test_qa_finished_kb_hides_save_button_for_players() -> None:
+    """У обычного игрока кнопки копилки нет."""
+    assert QaCb.SAVE not in _callback_rows(qa_finished_kb())[0]
+
+
+def test_qa_finished_kb_shows_save_button_for_admin() -> None:
+    """Владельцу доступна кнопка «💾 В копилку», после отправки — «✅ Сохранено»."""
+    assert _callback_rows(qa_finished_kb(can_save=True)) == [
+        [QaCb.SAVE],
+        [QaCb.NEXT],
+        [MainCb.MENU_IT_GAMES],
+    ]
+    saved_markup = qa_finished_kb(can_save=True, saved=True)
+    assert _callback_rows(saved_markup)[0] == [QaCb.SAVE]
+    assert saved_markup.inline_keyboard[0][0].text == QaButton.SAVED.text
+
+
+async def test_save_qa_card_forbidden_for_player(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Не владелец молча игнорируется, карточка в канал не уходит."""
+    monkeypatch.setenv("ADMIN_ID", "777")
+    monkeypatch.setenv("LOG_CHAT_ID", "-100500")
+    callback = _make_save_callback(user_id=42)
+    state = AsyncMock()
+
+    await qa_handler.save_qa_card(callback, state)
+
+    callback.bot.send_message.assert_not_awaited()
+    callback.answer.assert_awaited_once_with()
+
+
+async def test_save_qa_card_without_chat_alerts_admin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Без QA_SAVE_CHAT_ID и LOG_CHAT_ID владельцу сообщают, что канала нет."""
+    monkeypatch.setenv("ADMIN_ID", "777")
+    monkeypatch.delenv("QA_SAVE_CHAT_ID", raising=False)
+    monkeypatch.delenv("LOG_CHAT_ID", raising=False)
+    callback = _make_save_callback(user_id=777)
+
+    await qa_handler.save_qa_card(callback, AsyncMock())
+
+    callback.bot.send_message.assert_not_awaited()
+    callback.answer.assert_awaited_once_with(
+        qa_handler.NO_SAVE_CHAT_TEXT, show_alert=True
+    )
+
+
+async def test_save_qa_card_sends_html_card_to_channel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Владелец отправляет карточку с темой, вопросом, эталоном и разбором ИИ."""
+    monkeypatch.setenv("ADMIN_ID", "777")
+    monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
+    callback = _make_save_callback(user_id=777)
+    state = AsyncMock()
+    state.get_data.return_value = {
+        qa_handler.ROUND_KEY: ROUND_DATA,
+        qa_handler.REVIEW_KEY: "Не хватило термина «идемпотентность».",
+    }
+
+    await qa_handler.save_qa_card(callback, state)
+
+    kwargs = callback.bot.send_message.await_args.kwargs
+    assert kwargs["chat_id"] == "-100777"
+    assert kwargs["parse_mode"] == "HTML"
+    assert kwargs["disable_notification"] is True
+    card: str = kwargs["text"]
+    assert card.startswith("#qa_база")
+    assert ROUND_DATA["topic"] in card
+    assert ROUND_DATA["question"] in card
+    assert ROUND_DATA["answer"] in card
+    assert "Разбор ответа ИИ" in card
+    # Кнопка меняется на «✅ Сохранено», игроку приходит подтверждение.
+    saved_markup = callback.message.edit_reply_markup.await_args.kwargs["reply_markup"]
+    assert saved_markup.inline_keyboard[0][0].text == QaButton.SAVED.text
+    callback.answer.assert_awaited_once_with("Сохранено в канал ✅")
 
 
 def test_main_menu_has_it_section() -> None:

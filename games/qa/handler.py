@@ -1,9 +1,12 @@
 """Хендлеры игры «🐞 QA по базе знаний» — вопросы по конспекту для QA."""
 
+import contextlib
+import os
 import random
 from dataclasses import asdict
 
 from aiogram import F, Router, types
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
@@ -31,10 +34,42 @@ qa_router = Router(name="qa")
 # Текст сообщения-заглушки, пока модель готовит вопрос по конспекту.
 PREPARING_TEXT = "⏳ Изучаю базу знаний и готовлю вопрос..."
 
-# Ключи FSM: текущий раунд, история тем и признак раскрытого эталона.
+# Ключи FSM: текущий раунд, история тем, признак раскрытого эталона и последний разбор.
 ROUND_KEY = "qa_round"
 HISTORY_KEY = "qa_history"
 ANSWER_SHOWN_KEY = "qa_answer_shown"
+REVIEW_KEY = "qa_last_review"
+
+# Отказ, если не задан канал для сохранения карточек.
+NO_SAVE_CHAT_TEXT = (
+    "Не задан QA_SAVE_CHAT_ID или LOG_CHAT_ID — сохранять карточки некуда"
+)
+# Тег первой строки карточки: по нему удобно искать вопросы копилки в канале.
+SAVE_CARD_TAG = "#qa_база"
+
+
+def _is_admin(user_id: int | None) -> bool:
+    """Правда ли, что нажал владелец бота (сравнение с ``ADMIN_ID``)."""
+    admin_id = os.getenv("ADMIN_ID", "").strip()
+    return bool(admin_id) and user_id is not None and str(user_id) == admin_id
+
+
+def _save_chat_id() -> str:
+    """ID канала для копилки: отдельный ``QA_SAVE_CHAT_ID`` или ``LOG_CHAT_ID``."""
+    return (os.getenv("QA_SAVE_CHAT_ID") or os.getenv("LOG_CHAT_ID") or "").strip()
+
+
+def _save_card(round_data: dict, last_review: str) -> str:
+    """Собирает HTML-карточку вопроса для отправки в канал-копилку."""
+    card = (
+        f"{SAVE_CARD_TAG}\n"
+        f"🐞 <b>Тема:</b> {round_data.get('topic', '')}\n\n"
+        f"❓ <b>Вопрос:</b>\n{round_data.get('question', '')}\n\n"
+        f"📖 <b>Эталонный разбор:</b>\n{round_data.get('answer', '')}"
+    )
+    if last_review:
+        card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{last_review}"
+    return card
 
 
 class QaStates(StatesGroup):
@@ -85,6 +120,7 @@ async def _ask_question(callback: types.CallbackQuery, state: FSMContext) -> Non
         {
             ROUND_KEY: asdict(question),
             ANSWER_SHOWN_KEY: False,
+            REVIEW_KEY: "",
             HISTORY_KEY: append_history(history, section.title),
         }
     )
@@ -104,13 +140,14 @@ async def _send_reference(
     message: types.Message,
     state: FSMContext,
     round_data: dict,
+    user_id: int | None,
 ) -> None:
     """Показывает эталонный разбор и снимает режим ожидания ответа."""
     await state.set_state(None)
     await state.update_data({ANSWER_SHOWN_KEY: True})
     await message.answer(
         f"📖 <b>Эталонный разбор</b>\n\n{round_data.get('answer', '')}",
-        reply_markup=qa_finished_kb(),
+        reply_markup=qa_finished_kb(can_save=_is_admin(user_id)),
         parse_mode="HTML",
     )
 
@@ -180,7 +217,13 @@ async def show_reference(callback: types.CallbackQuery, state: FSMContext) -> No
         )
         return
 
-    await _send_reference(callback.message, state, round_data)
+    user = callback.from_user
+    await _send_reference(
+        callback.message,
+        state,
+        round_data,
+        user.id if user else None,
+    )
 
 
 @qa_router.message(QaStates.answering, F.text)
@@ -209,11 +252,61 @@ async def process_qa_answer(message: types.Message, state: FSMContext) -> None:
     )
 
     # Ответ разобран: раунд закрыт, но разбор можно открыть кнопкой.
+    # Последний разбор ИИ держим в FSM — владелец может отправить его в копилку.
     await state.set_state(None)
+    await state.update_data({REVIEW_KEY: verdict.reply})
+    user = message.from_user
     await message.answer(
         f"{verdict_label(verdict)}\n\n"
         f"{verdict.reply}"
         f"{format_model_footer(verdict.model_name)}",
-        reply_markup=qa_finished_kb(),
+        reply_markup=qa_finished_kb(can_save=_is_admin(user.id if user else None)),
         parse_mode="HTML",
     )
+
+
+@qa_router.callback_query(F.data == QaCb.SAVE)
+async def save_qa_card(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Отправляет вопрос и разбор в приватный канал-копилку (только владелец)."""
+    if not callback.from_user or not _is_admin(callback.from_user.id):
+        await callback.answer()
+        return
+
+    chat_id = _save_chat_id()
+    if not chat_id:
+        await callback.answer(NO_SAVE_CHAT_TEXT, show_alert=True)
+        return
+
+    data = await state.get_data()
+    round_data: dict | None = data.get(ROUND_KEY)
+    if not round_data:
+        await callback.answer(
+            "Вопрос уже устарел — запусти новый раунд", show_alert=True
+        )
+        return
+
+    card = _save_card(round_data, str(data.get(REVIEW_KEY, "")))
+    bot = callback.bot
+    if bot is None:
+        await callback.answer("Бот недоступен, попробуй ещё раз", show_alert=True)
+        return
+
+    try:
+        await bot.send_message(
+            chat_id=chat_id,
+            text=card,
+            parse_mode="HTML",
+            disable_notification=True,
+        )
+    except TelegramBadRequest:
+        await callback.answer("Не удалось отправить карточку в канал", show_alert=True)
+        return
+
+    # Клавиатура остаётся у игрока после отправки: помечаем кнопку как нажатую.
+    message = callback.message
+    if isinstance(message, types.Message):
+        with contextlib.suppress(TelegramBadRequest):
+            await message.edit_reply_markup(
+                reply_markup=qa_finished_kb(can_save=True, saved=True)
+            )
+    await callback.answer("Сохранено в канал ✅")

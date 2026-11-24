@@ -14,6 +14,7 @@ class QaCb(StrEnum):
     RULES = "it:qa-rules"
     NEXT = "it:qa-next"
     SHOW_ANSWER = "it:qa-show-answer"
+    SAVE = "it:qa-save"
 
 
 class QaButton(Enum):
@@ -22,6 +23,8 @@ class QaButton(Enum):
     START = ("🐞 Запустить раунд", QaCb.START, None)
     RULES = ("📜 Правила игры", QaCb.RULES, None)
     SHOW_ANSWER = ("📖 Показать эталон", QaCb.SHOW_ANSWER, "primary")
+    SAVE = ("💾 В копилку", QaCb.SAVE, "success")
+    SAVED = ("✅ Сохранено", QaCb.SAVE, None)
     NEXT = ("➡️ Следующий вопрос", QaCb.NEXT, None)
     # Возврат ведёт на общий экран раздела «💻 IT-игры» из MENU_SCREENS.
     BACK_TO_IT = ("⬅️ К IT-играм", MainCb.MENU_IT_GAMES, None)
@@ -61,8 +64,20 @@ def qa_solving_kb() -> InlineKeyboardMarkup:
     )
 
 
-def qa_finished_kb() -> InlineKeyboardMarkup:
-    """Клавиатура после раскрытия эталона: следующий вопрос или возврат."""
+def qa_finished_kb(can_save: bool = False, saved: bool = False) -> InlineKeyboardMarkup:
+    """Клавиатура после раскрытия эталона: следующий вопрос или возврат.
+
+    Для владельца бота (``can_save=True``) добавляется кнопка отправки вопроса
+    в приватный канал: «💾 В копилку» или «✅ Сохранено», если уже отправили.
+    """
+    if can_save:
+        save_button = QaButton.SAVED if saved else QaButton.SAVE
+        return build_menu(
+            save_button,
+            QaButton.NEXT,
+            QaButton.BACK_TO_IT,
+            sizes=(1, 1, 1),
+        )
     return build_menu(
         QaButton.NEXT,
         QaButton.BACK_TO_IT,
