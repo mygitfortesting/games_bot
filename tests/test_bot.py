@@ -9,12 +9,14 @@ from aiogram import types
 from aiogram.exceptions import TelegramBadRequest
 
 from bot import (
+    AI_OVERLOAD_TEXT,
     MENU_SCREENS,
     back_to_main_menu,
     bot_start,
     cmd_help,
     cmd_logic,
     cmd_prov,
+    on_ai_overload,
     open_menu_screen,
 )
 from common_keyboards import MainCb, main_menu_keyboard
@@ -224,3 +226,38 @@ def test_missing_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(RuntimeError):
         if not bot.TOKEN:
             raise RuntimeError("Не задана переменная окружения BOT_TOKEN")
+
+
+def make_error_event(update: MagicMock) -> Any:
+    """Собирает минимальный ErrorEvent с заданным апдейтом и ошибкой."""
+    return type(
+        "E",
+        (),
+        {"update": update, "exception": RuntimeError("all models busy")},
+    )()
+
+
+async def test_error_handler_replies_to_message_update() -> None:
+    """При ошибке бот отвечает игроку понятным текстом про перегрузку ИИ."""
+    message = FakeMessage()
+    update = MagicMock(spec=types.Update)
+    update.message = message
+
+    handled = await on_ai_overload(make_error_event(update))  # type: ignore[arg-type]
+
+    assert handled is True
+    assert message.answers == [AI_OVERLOAD_TEXT]
+
+
+async def test_error_handler_replies_to_callback_update() -> None:
+    """Ошибка в callback-хендлере тоже доносит текст до игрока."""
+    message = FakeMessage()
+    update = MagicMock(spec=types.Update)
+    update.message = None
+    update.callback_query = make_callback(message, MainCb.LAB_ECHO)
+
+    with unittest.mock.patch.object(types, "Message", create=True, new=FakeMessage):
+        handled = await on_ai_overload(make_error_event(update))  # type: ignore[arg-type]
+
+    assert handled is True
+    assert message.answers == [AI_OVERLOAD_TEXT]

@@ -1,6 +1,7 @@
 """Точка входа: запуск бота и хендлеры главного меню."""
 
 import asyncio
+import contextlib
 import logging
 import os
 from collections.abc import Callable
@@ -45,6 +46,37 @@ dp = Dispatcher()
 # Telegram-канал. Без переменной окружения LOG_CHAT_ID работает в тихом режиме.
 log_middleware = TelegramLogMiddleware()
 dp.update.outer_middleware(log_middleware)
+
+# Понятный игроку текст, если сервер ИИ перегружен и все модели из цепочки упали.
+AI_OVERLOAD_TEXT = (
+    "⏳ Сервер ИИ сейчас перегружен — нажми кнопку ещё раз через пару секунд!"
+)
+
+
+@dp.errors()
+async def on_ai_overload(event: types.ErrorEvent) -> bool:
+    """Глобальный обработчик ошибок: не даём боту молча виснуть.
+
+    Если все модели из цепочки оказались перегружены и ошибка дошла наверх,
+    честно сообщаем игроку, что можно просто повторить действие.
+    """
+    error = event.exception
+    logging.getLogger(__name__).warning("Ошибка обработки апдейта: %r", error)
+    update = event.update
+    message = update.message or (
+        update.callback_query.message
+        if update.callback_query is not None
+        and isinstance(update.callback_query.message, types.Message)
+        else None
+    )
+    if message is not None:
+        # Сообщение могло устареть — главное, что хендлер не упал.
+        with contextlib.suppress(TelegramBadRequest):
+            await message.answer(AI_OVERLOAD_TEXT)
+    # True — ошибка обработана, aiogram не поднимает её в polling.
+    return True
+
+
 # Роутеры игр подключаем ДО хендлеров ниже: порядок регистрации = порядок фильтрации.
 dp.include_router(echo_router)
 dp.include_router(courage_router)

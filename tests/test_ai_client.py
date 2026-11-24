@@ -1,8 +1,10 @@
 """Тесты единого AI-клиента и парсинга LLM-ответов (без реальных запросов)."""
 
 import json
+import sys
 from unittest.mock import AsyncMock, patch
 
+import openai
 import pytest
 
 from games.courage.ai import (
@@ -71,6 +73,73 @@ async def test_ask_ai_json_retries_on_bad_json(mock_openai_cls) -> None:
     )
     assert await ask_ai_json("system", "user") == {"ok": True}
     assert client.chat.completions.create.await_count == 2
+
+
+def make_status_error(status: int) -> openai.APIStatusError:
+    """Создаёт ошибку SDK с нужным HTTP-статусом (503 / 429 / 404)."""
+    error_cls = {
+        404: openai.NotFoundError,
+        429: openai.RateLimitError,
+        503: openai.InternalServerError,
+    }[status]
+    http = sys.modules[openai.APIStatusError.__init__.__globals__["httpx2"].__name__]
+    request = http.Request("POST", "https://openrouter.ai/api/v1/chat")
+    response = http.Response(status, request=request)
+    return error_cls("model unavailable", response=response, body=None)
+
+
+@pytest.fixture(autouse=True)
+def _default_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Задаёт основную модель и стандартную цепочку запасных для тестов."""
+    monkeypatch.setenv("AI_MODEL", "primary-model")
+    monkeypatch.delenv("AI_FALLBACK_MODELS", raising=False)
+
+
+@patch("services.ai_client.AsyncOpenAI")
+async def test_ask_ai_json_falls_back_on_overload(mock_openai_cls) -> None:
+    """При 503 на основной модели запрос уходит на первую запасную."""
+    client = mock_openai_cls.return_value
+    client.chat.completions.create = AsyncMock(
+        side_effect=[
+            make_status_error(503),
+            FakeCompletion(json.dumps({"ok": True})),
+        ]
+    )
+    result = await ask_ai_json("system", "user")
+    assert result == {"ok": True}
+    calls = client.chat.completions.create.await_args_list
+    assert [call.kwargs["model"] for call in calls] == [
+        "primary-model",
+        "gemini-3.5-flash-lite",
+    ]
+
+
+@pytest.mark.parametrize("status", [429, 404])
+@patch("services.ai_client.AsyncOpenAI")
+async def test_ask_ai_json_falls_back_on_other_statuses(
+    mock_openai_cls, status: int
+) -> None:
+    """429 и 404 тоже сразу переключают на следующую модель."""
+    client = mock_openai_cls.return_value
+    client.chat.completions.create = AsyncMock(
+        side_effect=[
+            make_status_error(status),
+            FakeCompletion(json.dumps({"ok": True})),
+        ]
+    )
+    assert await ask_ai_json("system", "user") == {"ok": True}
+    assert client.chat.completions.create.await_count == 2
+
+
+@patch("services.ai_client.AsyncOpenAI")
+async def test_ask_ai_json_reraises_when_all_models_busy(mock_openai_cls) -> None:
+    """Если упали все модели цепочки, ошибка уходит наверх (её ловит bot.py)."""
+    client = mock_openai_cls.return_value
+    client.chat.completions.create = AsyncMock(side_effect=make_status_error(503))
+    with pytest.raises(openai.InternalServerError):
+        await ask_ai_json("system", "user")
+    # Основная модель + 3 запасные из AI_FALLBACK_MODELS по умолчанию.
+    assert client.chat.completions.create.await_count == 4
 
 
 @patch("games.echo.ai.ask_ai_json", new_callable=AsyncMock)
