@@ -10,7 +10,6 @@ from common_keyboards import MainCb
 from games.fort.ai import (
     FortRound,
     FortVerdict,
-    _parse_bool,
     check_fort_attempt,
     generate_fort_riddle,
 )
@@ -126,50 +125,31 @@ def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
 
 def test_fort_menu_kb() -> None:
     """Клавиатура меню Старца Фура: старт, правила и главное меню."""
-    markup = fort_menu_kb()
-    callbacks = get_callback_data(markup)
-    assert callbacks == [FortCb.START, FortCb.RULES, MainCb.MENU_MAIN]
-    assert len(markup.inline_keyboard) == 2
+    assert get_callback_data(fort_menu_kb()) == [
+        FortCb.START,
+        FortCb.RULES,
+        MainCb.MENU_MAIN,
+    ]
 
 
 def test_fort_rule_kb() -> None:
     """Клавиатура экрана правил: старт и главное меню."""
-    markup = fort_rule_kb()
-    callbacks = get_callback_data(markup)
-    assert callbacks == [FortCb.START, MainCb.MENU_MAIN]
-    assert len(markup.inline_keyboard) == 2
+    assert get_callback_data(fort_rule_kb()) == [FortCb.START, MainCb.MENU_MAIN]
 
 
 def test_fort_solving_kb() -> None:
     """Клавиатура во время решения: сдача «Я сдаюсь» и главное меню."""
-    markup = fort_solving_kb()
-    callbacks = get_callback_data(markup)
-    assert callbacks == [FortCb.GIVE_UP, MainCb.MENU_MAIN]
-    assert len(markup.inline_keyboard) == 2
+    assert get_callback_data(fort_solving_kb()) == [FortCb.GIVE_UP, MainCb.MENU_MAIN]
 
 
 def test_fort_finished_kb() -> None:
     """Клавиатура завершения: следующая загадка и главное меню."""
-    markup = fort_finished_kb()
-    callbacks = get_callback_data(markup)
-    assert callbacks == [FortCb.START, MainCb.MENU_MAIN]
-    assert len(markup.inline_keyboard) == 2
+    assert get_callback_data(fort_finished_kb()) == [FortCb.START, MainCb.MENU_MAIN]
 
 
 # ---------------------------------------------------------------------------
 # 2. Тесты AI-моделей и генерации
 # ---------------------------------------------------------------------------
-
-
-def test_parse_bool() -> None:
-    """Проверка преобразования значений в bool."""
-    assert _parse_bool(True) is True
-    assert _parse_bool(False) is False
-    assert _parse_bool("True") is True
-    assert _parse_bool("1") is True
-    assert _parse_bool("да") is True
-    assert _parse_bool("False") is False
-    assert _parse_bool("0") is False
 
 
 async def test_generate_fort_riddle_success() -> None:

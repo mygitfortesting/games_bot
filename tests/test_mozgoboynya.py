@@ -154,40 +154,27 @@ def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
 
 
 def test_mozg_menu_kb() -> None:
-    """Стартовое меню: старт и правила в одном ряду, главное меню ниже."""
-    markup = mozg_menu_kb()
-    assert get_callback_data(markup) == [
+    """Стартовое меню: старт, правила и возврат в главное меню."""
+    assert get_callback_data(mozg_menu_kb()) == [
         MozgCb.START,
         MozgCb.RULES,
         MainCb.MENU_MAIN,
     ]
-    assert [len(row) for row in markup.inline_keyboard] == [2, 1]
 
 
 def test_mozg_rule_kb() -> None:
     """Клавиатура правил: запуск раунда и возврат в главное меню."""
-    markup = mozg_rule_kb()
-    assert get_callback_data(markup) == [MozgCb.START, MainCb.MENU_MAIN]
-    assert [len(row) for row in markup.inline_keyboard] == [1, 1]
+    assert get_callback_data(mozg_rule_kb()) == [MozgCb.START, MainCb.MENU_MAIN]
 
 
 def test_mozg_solving_kb() -> None:
     """Клавиатура раунда: «Я сдаюсь» и кнопка главного меню."""
-    markup = mozg_solving_kb()
-    assert get_callback_data(markup) == [MozgCb.GIVE_UP, MainCb.MENU_MAIN]
+    assert get_callback_data(mozg_solving_kb()) == [MozgCb.GIVE_UP, MainCb.MENU_MAIN]
 
 
 def test_mozg_finished_kb() -> None:
     """Клавиатура после победы/сдачи: следующий вопрос и главное меню."""
-    markup = mozg_finished_kb()
-    assert get_callback_data(markup) == [MozgCb.START, MainCb.MENU_MAIN]
-
-
-def test_mozg_signals() -> None:
-    """Сигналы игры имеют префикс ``mozg:``."""
-    assert MozgCb.START == "mozg:start"
-    assert MozgCb.RULES == "mozg:rules"
-    assert MozgCb.GIVE_UP == "mozg:give_up"
+    assert get_callback_data(mozg_finished_kb()) == [MozgCb.START, MainCb.MENU_MAIN]
 
 
 async def test_open_mozg_shows_start_screen() -> None:

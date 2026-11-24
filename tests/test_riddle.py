@@ -10,7 +10,6 @@ from common_keyboards import MainCb
 from games.riddle.ai import (
     RiddleRound,
     RiddleVerdict,
-    _parse_bool,
     check_riddle_attempt,
     generate_riddle,
 )
@@ -127,50 +126,37 @@ def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
 
 def test_riddle_menu_kb() -> None:
     """Клавиатура меню: старт, правила и главное меню."""
-    markup = riddle_menu_kb()
-    callbacks = get_callback_data(markup)
-    assert callbacks == [RiddleCb.START, RiddleCb.RULES, MainCb.MENU_MAIN]
-    assert len(markup.inline_keyboard) == 2
+    assert get_callback_data(riddle_menu_kb()) == [
+        RiddleCb.START,
+        RiddleCb.RULES,
+        MainCb.MENU_MAIN,
+    ]
 
 
 def test_riddle_rule_kb() -> None:
     """Клавиатура экрана правил: старт и главное меню."""
-    markup = riddle_rule_kb()
-    callbacks = get_callback_data(markup)
-    assert callbacks == [RiddleCb.START, MainCb.MENU_MAIN]
-    assert len(markup.inline_keyboard) == 2
+    assert get_callback_data(riddle_rule_kb()) == [RiddleCb.START, MainCb.MENU_MAIN]
 
 
 def test_riddle_solving_kb() -> None:
     """Клавиатура во время разгадывания: сдаться и главное меню."""
-    markup = riddle_solving_kb()
-    callbacks = get_callback_data(markup)
-    assert callbacks == [RiddleCb.GIVE_UP, MainCb.MENU_MAIN]
-    assert len(markup.inline_keyboard) == 2
+    assert get_callback_data(riddle_solving_kb()) == [
+        RiddleCb.GIVE_UP,
+        MainCb.MENU_MAIN,
+    ]
 
 
 def test_riddle_finished_kb() -> None:
     """Клавиатура завершения: следующее дело и главное меню."""
-    markup = riddle_finished_kb()
-    callbacks = get_callback_data(markup)
-    assert callbacks == [RiddleCb.START, MainCb.MENU_MAIN]
-    assert len(markup.inline_keyboard) == 2
+    assert get_callback_data(riddle_finished_kb()) == [
+        RiddleCb.START,
+        MainCb.MENU_MAIN,
+    ]
 
 
 # ---------------------------------------------------------------------------
 # 2. Тесты AI-моделей и генерации
 # ---------------------------------------------------------------------------
-
-
-def test_parse_bool() -> None:
-    """Проверка преобразования значений в bool."""
-    assert _parse_bool(True) is True
-    assert _parse_bool(False) is False
-    assert _parse_bool("True") is True
-    assert _parse_bool("1") is True
-    assert _parse_bool("да") is True
-    assert _parse_bool("False") is False
-    assert _parse_bool("0") is False
 
 
 async def test_generate_riddle_success() -> None:

@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiogram import Bot, types
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.fsm.storage.base import StorageKey
 
+import bot as bot_module
 from bot import (
     AI_OVERLOAD_TEXT,
     LOGIC_MENU_TEXT,
@@ -24,6 +26,13 @@ from bot import (
     open_menu_screen,
 )
 from common_keyboards import MainButton, MainCb, main_menu_keyboard
+from games.courage.keyboards import CourageCb
+from games.echo.keyboards import EchoCb
+from games.fort.keyboards import FortCb
+from games.mozgoboynya.keyboards import MozgCb
+from games.qa.ai import QaQuestion
+from games.qa.keyboards import QaCb
+from games.riddle.keyboards import RiddleCb
 
 
 class FakeMessage:
@@ -286,6 +295,162 @@ def make_error_event(update: MagicMock) -> Any:
         (),
         {"update": update, "exception": RuntimeError("all models busy")},
     )()
+
+
+# ---------------------------------------------------------------------------
+# Защита от конфликтов callback_data и реальная маршрутизация Dispatcher
+# ---------------------------------------------------------------------------
+
+# Игровые сигналы раунда: ни один не должен совпасть с сигналом меню.
+GAME_CALLBACKS: tuple[object, ...] = (
+    QaCb,
+    FortCb,
+    RiddleCb,
+    MozgCb,
+    EchoCb,
+    CourageCb,
+)
+
+
+def test_game_signals_do_not_clash_with_main_menu() -> None:
+    """Сигналы игр не пересекаются с открытием игр и разделов из MainCb.
+
+    Иначе, например, QaCb.START не запустит раунд, а перерисует экран игры:
+    фильтр ``F.data == MainCb.IT_QA_KB`` в MENU_SCREENS сработает раньше.
+    """
+    menu_signals = {str(signal) for signal in MainCb}
+    for game_cb in GAME_CALLBACKS:
+        clashes = {str(signal) for signal in game_cb} & menu_signals
+        assert clashes == set(), f"{game_cb.__name__} пересекается с MainCb"
+
+
+def test_menu_screens_do_not_overlap_game_signals() -> None:
+    """Экраны меню и игровые сигналы — непересекающиеся множества."""
+    screens = {str(signal) for signal in MENU_SCREENS}
+    assert screens <= {str(signal) for signal in MainCb}
+    for game_cb in GAME_CALLBACKS:
+        assert screens & {str(signal) for signal in game_cb} == set()
+
+
+def _storage_key(bot_id: int, user_id: int) -> StorageKey:
+    """Ключ FSM в MemoryStorage для приватного чата с пользователем."""
+    return StorageKey(bot_id=bot_id, chat_id=user_id, user_id=user_id)
+
+
+def make_callback_update(data: str, user_id: int = 42) -> types.Update:
+    """Собирает Update с нажатием инлайн-кнопки (как от Telegram)."""
+    return types.Update.model_validate(
+        {
+            "update_id": 100500,
+            "callback_query": {
+                "id": "cb-1",
+                "chat_instance": "1",
+                "data": data,
+                "from": {
+                    "id": user_id,
+                    "is_bot": False,
+                    "first_name": "Аня",
+                },
+                "message": {
+                    "message_id": 7,
+                    "date": 1700000000,
+                    "chat": {"id": user_id, "type": "private"},
+                    "text": "🐞 QA по базе знаний",
+                },
+            },
+        }
+    )
+
+
+def make_routing_bot() -> tuple[AsyncMock, list[str]]:
+    """Мок Bot для ``feed_update``: записывает отправленные тексты, не ходя в сеть.
+
+    aiogram вызывает любой метод бота одинаково — ``await bot(method, ...)``,
+    передавая готовый объект ``TelegramMethod``. Поэтому перехватываем сам
+    ``__call__``: копим тексты и отдаём правдоподобный ``Message`` с асинхронным
+    ``delete()`` (его ждёт ``run_with_status``, удаляя плашку «⏳»).
+    """
+    bot = AsyncMock()
+    bot.id = 1
+    sent_texts: list[str] = []
+
+    def make_sent_message() -> MagicMock:
+        """Сообщение-ответ Telegram: только ``delete()`` нужно хендлерам."""
+        message = MagicMock()
+        message.delete = AsyncMock()
+        return message
+
+    async def execute(method: Any, **_kwargs: Any) -> Any:
+        text = getattr(method, "text", None)
+        if isinstance(text, str):
+            sent_texts.append(text)
+        return make_sent_message()
+
+    bot.side_effect = execute
+    return bot, sent_texts
+
+
+async def _feed_callback(data: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Прогоняет клик через настоящий ``Dispatcher`` из ``bot.py``.
+
+    Используется именно глобальный ``dp``: в нём уже подключены роутеры игр и
+    хендлер меню ``open_menu_screen`` — то есть проверяется реальный порядок
+    фильтрации, а не его копия в тесте.
+
+    Тихая лента событий отключается: у неё свой фоновый ``send_message`` в
+    ``LOG_CHAT_ID`` из ``.env``, который только мешает проверить маршрут.
+    Возвращает тексты, которые таки ушли игроку в чат.
+    """
+    monkeypatch.setattr("bot.log_middleware.log_chat_id", "")
+    user_id = 42
+    bot, sent_texts = make_routing_bot()
+    key = _storage_key(bot.id, user_id)
+    await bot_module.dp.feed_update(bot, make_callback_update(data, user_id))
+    # Состояние живёт в глобальном MemoryStorage — убираем за собой.
+    await bot_module.dp.storage.set_state(key, None)
+    await bot_module.dp.storage.set_data(key, {})
+    return sent_texts
+
+
+def _user_texts(sent_texts: list[str]) -> list[str]:
+    """Отбрасывает сообщения тихой ленты событий (они не для игрока)."""
+    return [text for text in sent_texts if "👤 " not in text]
+
+
+async def test_dispatcher_routes_qa_start_to_round(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """QaCb.START на реальном Dispatcher запускает раунд, а не экран игры."""
+    question = QaQuestion(
+        topic="HTTP-статусы",
+        question="Почему 401 и 403 — разные коды?",
+        answer="401 — нет аутентификации, 403 — нет прав.",
+    )
+    generate_mock = AsyncMock(return_value=question)
+    monkeypatch.setattr("games.qa.handler.generate_qa_question", generate_mock)
+
+    raw_texts = await _feed_callback(QaCb.START, monkeypatch)
+
+    # Сработал именно старт раунда, а не экран приветствия open_qa.
+    generate_mock.assert_awaited_once()
+    sent_texts = _user_texts(raw_texts)
+    assert sent_texts, f"бот ничего не отправил: {raw_texts}"
+    assert any(question.question in text for text in sent_texts)
+    assert all("Тренажёр собеседования" not in text for text in sent_texts)
+
+
+async def test_dispatcher_routes_it_game_signal_to_start_screen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """MainCb.IT_QA_KB (открытие игры) — экран приветствия без генерации."""
+    generate_mock = AsyncMock()
+    monkeypatch.setattr("games.qa.handler.generate_qa_question", generate_mock)
+
+    raw_texts = await _feed_callback(MainCb.IT_QA_KB, monkeypatch)
+
+    generate_mock.assert_not_awaited()
+    sent_texts = _user_texts(raw_texts)
+    assert any("Тренажёр собеседования" in text for text in sent_texts)
 
 
 def make_bot_mock() -> MagicMock:
