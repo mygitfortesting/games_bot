@@ -38,16 +38,18 @@ class MainCb(StrEnum):
 # Кнопки меню: значение — кортеж (текст, callback_data, стиль).
 # Поля text/cb/style назначаются в __init__, чтобы до них было удобно дотянуться.
 class MainButton(Enum):
+    BACK_TO_MAIN = ("⬅️ Главное меню", MainCb.MENU_MAIN, "primary")
+
     PROV_LAB = ("🧠 Провокативные игры", MainCb.MENU_PROV_LAB, None)
     LOGIC_LAB = ("🧩 Логические игры", MainCb.MENU_LOGIC_LAB, None)
-    TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
-    RIDDLE = ("🕵️ Детективная логика", MainCb.MENU_RIDDLE, None)
-    BACK_TO_MAIN = ("⬅️ Главное меню", MainCb.MENU_MAIN, "primary")
 
     LAB_ECHO = ("🪞 Эхо-механизм", MainCb.LAB_ECHO, None)
     LAB_COURAGE = ("🥷 Тренажёр смелости", MainCb.LAB_COURAGE, None)
     LAB_PUZZLE = ("🧩 Психологический пазл", MainCb.LAB_PUZZLE, None)
-    LAB_FORT = ("🗝 Загадки Старца Фура", MainCb.LAB_FORT, "success")
+
+    TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
+    RIDDLE = ("🕵️ Детективная логика", MainCb.MENU_RIDDLE, None)
+    LAB_FORT = ("🗝 Загадки Старца Фура", MainCb.LAB_FORT, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text

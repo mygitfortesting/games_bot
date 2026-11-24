@@ -33,10 +33,10 @@ async def rule_fort(callback: types.CallbackQuery) -> None:
 
     await callback.message.edit_text(
         "🗝 <b>Правила игры «Загадки Старца Фура»</b>\n\n"
-        "1. <b>Башня форта:</b> старец загадывает поэтичную образную загадку "
+        "1. <b>Башня форта:</b> старец загадывает загадку "
         "на ассоциации, природные явления или простые вещи.\n"
         "2. <b>Твой ответ:</b> пиши свои догадки прямо в чат текстом.\n"
-        "3. <b>Критическое правило:</b> старец суров и <b>НЕ даёт подсказок</b>! "
+        "3. <b>Критическое правило:</b> старец <b>НЕ даёт подсказок</b>! "
         "При ошибке он лишь скажет, что ответ мимо.\n"
         "4. <b>Победа или сдача:</b> разгадка откроется, если ты точно угадаешь "
         "загаданное слово или нажмёшь «🏳️ Я сдаюсь».",
@@ -53,7 +53,7 @@ async def start_fort(callback: types.CallbackQuery, state: FSMContext) -> None:
         return
 
     status_message = await callback.message.answer(
-        "⏳ Старец Фура открывает старинный фолиант..."
+        "🔮 Старец Фура открывает старинный фолиант..."
     )
     round_data: FortRound = await generate_fort_riddle()
 
@@ -93,7 +93,7 @@ async def give_up_fort(callback: types.CallbackQuery, state: FSMContext) -> None
 
     answer = fort_data.get("answer", "")
 
-    await callback.message.edit_text(
+    await callback.message.answer(
         f"🏳️ <b>Старец Фура закрывает сундук с ключом</b>\n\n"
         f"💡 <b>Разгадка:</b>\n{answer}",
         reply_markup=fort_finished_kb(),

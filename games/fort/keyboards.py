@@ -18,9 +18,9 @@ class FortCb(StrEnum):
 class FortButton(Enum):
     """Кнопки игры: кортеж (текст, callback_data, стиль)."""
 
-    START = ("🗝 Войти в башню", FortCb.START, "success")
+    START = ("🗝 Войти в башню", FortCb.START, None)
     RULES = ("Правила игры", FortCb.RULES, None)
-    NEXT = ("➡️ Следующая загадка", FortCb.START, "success")
+    NEXT = ("➡️ Следующая загадка", FortCb.START, None)
     GIVE_UP = ("🏳️ Я сдаюсь", FortCb.GIVE_UP, "danger")
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:

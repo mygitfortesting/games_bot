@@ -292,8 +292,8 @@ async def test_give_up_fort_handler() -> None:
     await give_up_fort(callback, state)
 
     assert await state.get_state() is None
-    assert len(callback.message.edits) == 1
-    assert "Тень. Она следует за тобой на свету." in callback.message.edits[0]
+    assert len(callback.message.answers) == 1
+    assert "Тень. Она следует за тобой на свету." in callback.message.answers[0]
 
 
 async def test_process_fort_guess_correct() -> None:

@@ -7,6 +7,7 @@ import os
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
+from aiohttp import web
 from dotenv import load_dotenv
 
 from common_keyboards import (
@@ -40,6 +41,21 @@ dp.include_router(courage_router)
 dp.include_router(truth_router)
 dp.include_router(riddle_router)
 dp.include_router(fort_router)
+
+
+async def _healthcheck(_request: web.Request) -> web.Response:
+    return web.Response(text="OK")
+
+
+async def _start_web_server() -> web.AppRunner:
+    app = web.Application()
+    app.router.add_get("/", _healthcheck)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.getenv("PORT", "8080"))
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+    return runner
 
 
 # CommandStart — готовый встроенный фильтр, который ловит только /start.
@@ -172,9 +188,7 @@ async def open_fort_menu(callback: types.CallbackQuery) -> None:
     await callback.answer()
     if isinstance(callback.message, types.Message):
         await callback.message.answer(
-            "🗝 <b>Загадки Старца Фура</b>\n\n"
-            "Хранитель башни форта Боярд приготовил для тебя поэтичные "
-            "образные загадки. Сумеешь ли ты добыть ключ без единой подсказки?",
+            "🗝 <b>Загадки Старца Фура!</b>\n\n",
             reply_markup=fort_menu_kb(),
             parse_mode="HTML",
         )
@@ -203,12 +217,14 @@ async def open_logic_lab_menu(callback: types.CallbackQuery) -> None:
 
 
 async def main() -> None:
-    """Собирает бота и запускает long polling."""
     logging.basicConfig(level=logging.INFO)
     bot = Bot(token=TOKEN)
     await set_main_menu(bot)
-    # drop_pending_updates: не обрабатываем накопившиеся апдейты прошлых запусков.
-    await dp.start_polling(bot, drop_pending_updates=True)
+    runner = await _start_web_server()
+    try:
+        await dp.start_polling(bot, drop_pending_updates=True)
+    finally:
+        await runner.cleanup()
 
 
 if __name__ == "__main__":

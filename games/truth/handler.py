@@ -71,7 +71,7 @@ async def check_truth_answer(
     data = await state.get_data()
     round_data: dict | None = data.get("truth_round")
     if not round_data:
-        await callback.message.edit_text(
+        await callback.message.answer(
             "Раунд устарел. Выбери тему, чтобы начать заново:",
             reply_markup=truth_topics_keyboard(),
         )
@@ -101,7 +101,7 @@ async def check_truth_answer(
         f"💡 <b>Пояснение:</b>\n{explanation}"
     )
 
-    await callback.message.edit_text(
+    await callback.message.answer(
         result_text,
         reply_markup=truth_after_answer_keyboard(),
         parse_mode="HTML",
@@ -151,7 +151,7 @@ async def change_topic_menu(
     if not isinstance(callback.message, types.Message):
         return
 
-    await callback.message.edit_text(
+    await callback.message.answer(
         "Выбери тему викторины:",
         reply_markup=truth_topics_keyboard(),
     )

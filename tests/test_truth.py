@@ -237,7 +237,7 @@ async def test_generate_truth_round_failure_after_retries() -> None:
 
 
 async def test_check_truth_answer_correct() -> None:
-    """При правильном ответе сообщение редактируется с похвалой и пояснением."""
+    """При правильном ответе сообщение отправляется с похвалой и пояснением."""
     round_data = {
         "topic": "🎬 Кино",
         "statement": "Фильм снимался задом наперёд.",
@@ -253,15 +253,15 @@ async def test_check_truth_answer_correct() -> None:
     data = await state.get_data()
     # Счётчик серии побед не должен сохраняться
     assert "truth_streak" not in data
-    assert len(callback.message.edits) == 1
-    edit_text = callback.message.edits[0]
-    assert "Верно!" in edit_text
-    assert "Пояснение:" in edit_text
-    assert "Серия побед" not in edit_text
+    assert len(callback.message.answers) == 1
+    answer_text = callback.message.answers[0]
+    assert "Верно!" in answer_text
+    assert "Пояснение:" in answer_text
+    assert "Серия побед" not in answer_text
 
 
 async def test_check_truth_answer_wrong() -> None:
-    """При неверном ответе сообщение редактируется с уведомлением об ошибке."""
+    """При неверном ответе сообщение отправляется с уведомлением об ошибке."""
     round_data = {
         "topic": "💻 IT и технологии",
         "statement": "Первый компьютерный баг был настоящим мотыльком.",
@@ -276,11 +276,11 @@ async def test_check_truth_answer_wrong() -> None:
 
     data = await state.get_data()
     assert "truth_streak" not in data
-    assert len(callback.message.edits) == 1
-    edit_text = callback.message.edits[0]
-    assert "Не угадал" in edit_text
-    assert "Пояснение:" in edit_text
-    assert "Серия побед" not in edit_text
+    assert len(callback.message.answers) == 1
+    answer_text = callback.message.answers[0]
+    assert "Не угадал" in answer_text
+    assert "Пояснение:" in answer_text
+    assert "Серия побед" not in answer_text
 
 
 async def test_check_truth_answer_expired_round() -> None:
@@ -291,8 +291,8 @@ async def test_check_truth_answer_expired_round() -> None:
 
     await check_truth_answer(callback, callback_data, state)
 
-    assert len(callback.message.edits) == 1
-    assert "Раунд устарел" in callback.message.edits[0]
+    assert len(callback.message.answers) == 1
+    assert "Раунд устарел" in callback.message.answers[0]
 
 
 async def test_select_topic_and_start_round() -> None:
@@ -392,5 +392,5 @@ async def test_change_topic_menu() -> None:
     """Кнопка «Сменить тему» возвращает меню выбора тем."""
     callback = make_callback()
     await change_topic_menu(callback)
-    assert len(callback.message.edits) == 1
-    assert "Выбери тему викторины:" in callback.message.edits[0]
+    assert len(callback.message.answers) == 1
+    assert "Выбери тему викторины:" in callback.message.answers[0]
