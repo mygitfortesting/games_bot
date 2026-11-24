@@ -1,8 +1,11 @@
 """Хендлеры игры «🗝 Загадки Старца Фура»."""
 
+import contextlib
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 
 from aiogram import F, Router, types
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
@@ -16,6 +19,23 @@ from games.fort.keyboards import (
 )
 
 fort_router = Router(name="fort")
+
+
+async def _answer_round[RoundT](
+    status_message: types.Message,
+    generate: Callable[[], Awaitable[RoundT]],
+) -> RoundT:
+    """Генерирует раунд и гарантированно убирает статусную плашку «⏳».
+
+    Плашка удаляется в ``finally``, поэтому не остаётся висеть даже тогда,
+    когда нейросеть вернула ошибку и хендлер упал.
+    """
+    try:
+        return await generate()
+    finally:
+        # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
+        with contextlib.suppress(TelegramBadRequest):
+            await status_message.delete()
 
 
 class FortStates(StatesGroup):
@@ -55,7 +75,7 @@ async def start_fort(callback: types.CallbackQuery, state: FSMContext) -> None:
     status_message = await callback.message.answer(
         "🔮 Старец Фура открывает старинный фолиант..."
     )
-    round_data: FortRound = await generate_fort_riddle()
+    round_data: FortRound = await _answer_round(status_message, generate_fort_riddle)
 
     await state.update_data(
         fort_round=asdict(round_data),
@@ -63,7 +83,6 @@ async def start_fort(callback: types.CallbackQuery, state: FSMContext) -> None:
     )
     await state.set_state(FortStates.solving)
 
-    await status_message.delete()
     await callback.message.answer(
         f"🗝 <b>Загадка Старца Фура:</b>\n\n"
         f"<i>«{round_data.riddle}»</i>\n\n"

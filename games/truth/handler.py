@@ -1,9 +1,11 @@
 """Хендлеры игры «✅❌ Правда или ложь»."""
 
+import contextlib
 import random
 from dataclasses import asdict
 
 from aiogram import F, Router, types
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 
 from games.truth.ai import TruthRound, generate_truth_round
@@ -23,6 +25,32 @@ truth_router = Router(name="truth")
 SPECIFIC_TOPICS = [t for k, t in TRUTH_TOPICS.items() if k != "random"]
 
 
+def _round_text(topic_title: str, round_data: TruthRound) -> str:
+    """Собирает текст сообщения с утверждением текущего раунда."""
+    return (
+        f"<b>Тема:</b> {topic_title}\n\n"
+        f"❓ <b>Правда или ложь?</b>\n\n"
+        f"«{round_data.statement}»"
+    )
+
+
+async def _start_round(
+    status_message: types.Message,
+    topic_title: str,
+) -> TruthRound:
+    """Генерирует факт и гарантированно убирает плашку «⏳ Генерирую факт...».
+
+    Плашка удаляется в ``finally``, поэтому не остаётся висеть даже тогда,
+    когда нейросеть вернула ошибку и хендлер упал.
+    """
+    try:
+        return await generate_truth_round(topic_title)
+    finally:
+        # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
+        with contextlib.suppress(TelegramBadRequest):
+            await status_message.delete()
+
+
 @truth_router.callback_query(TruthTopicCallback.filter())
 async def select_topic_and_start_round(
     callback: types.CallbackQuery,
@@ -40,18 +68,15 @@ async def select_topic_and_start_round(
         topic_title = TRUTH_TOPICS.get(callback_data.topic, callback_data.topic)
 
     status_message = await callback.message.answer("⏳ Генерирую факт...")
-    round_data: TruthRound = await generate_truth_round(topic_title)
+    round_data: TruthRound = await _start_round(status_message, topic_title)
 
     await state.update_data(
         truth_round=asdict(round_data),
         truth_topic=topic_title,
     )
 
-    await status_message.delete()
     await callback.message.answer(
-        f"<b>Тема:</b> {topic_title}\n\n"
-        f"❓ <b>Правда или ложь?</b>\n\n"
-        f"«{round_data.statement}»",
+        _round_text(topic_title, round_data),
         reply_markup=truth_game_keyboard(),
         parse_mode="HTML",
     )
@@ -128,15 +153,12 @@ async def next_truth_round(
         return
 
     status_message = await callback.message.answer("⏳ Генерирую факт...")
-    round_data: TruthRound = await generate_truth_round(topic)
+    round_data: TruthRound = await _start_round(status_message, topic)
 
     await state.update_data(truth_round=asdict(round_data))
 
-    await status_message.delete()
     await callback.message.answer(
-        f"<b>Тема:</b> {topic}\n\n"
-        f"❓ <b>Правда или ложь?</b>\n\n"
-        f"«{round_data.statement}»",
+        _round_text(topic, round_data),
         reply_markup=truth_game_keyboard(),
         parse_mode="HTML",
     )

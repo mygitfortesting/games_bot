@@ -364,3 +364,48 @@ async def test_rule_fort_handler() -> None:
     await rule_fort(callback)
     assert len(callback.message.edits) == 1
     assert "Правила игры «Загадки Старца Фура»" in callback.message.edits[0]
+
+
+class TrackingStatusMessage(FakeMessage):
+    """Статусная плашка: запоминает, удалили ли её."""
+
+    def __init__(self, deleted: list[str]) -> None:
+        super().__init__()
+        self._deleted = deleted
+
+    async def delete(self) -> None:
+        self._deleted.append("deleted")
+
+
+class StatusParentMessage(FakeMessage):
+    """Сообщение с кнопкой: ``answer`` отдаёт отслеживаемую плашку."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.deleted: list[str] = []
+
+    async def answer(self, text: str, **kwargs: Any) -> FakeMessage:
+        self.answers.append(text)
+        return TrackingStatusMessage(self.deleted)
+
+
+async def test_start_fort_removes_status_when_ai_fails() -> None:
+    """Если нейросеть упала, плашка «🔮...» всё равно удаляется (finally)."""
+    callback = AsyncMock()
+    parent = StatusParentMessage()
+    callback.message = parent
+    state = make_state()
+
+    with (
+        patch(
+            "games.fort.handler.generate_fort_riddle",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("all models busy"),
+        ),
+        pytest.raises(RuntimeError),
+    ):
+        await start_fort(callback, state)
+
+    assert parent.answers == ["🔮 Старец Фура открывает старинный фолиант..."]
+    assert parent.deleted == ["deleted"]
+    assert await state.get_state() is None

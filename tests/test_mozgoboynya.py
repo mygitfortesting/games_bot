@@ -428,3 +428,58 @@ async def test_process_mozg_guess_wrong_empty_reply() -> None:
 
     assert "❌ Неверно, думай дальше" in message.answers[0]
     assert "разгадка" not in message.answers[0]
+
+
+class FailingStatusMessage(FakeMessage):
+    """Статусная плашка, которая запоминает удаление."""
+
+    def __init__(self, deleted: list[str]) -> None:
+        super().__init__()
+        self._deleted = deleted
+
+    async def delete(self) -> None:
+        self._deleted.append("deleted")
+
+
+class FailingParentMessage(ParentMessage):
+    """Сообщение с кнопкой: ``answer`` отдаёт отслеживаемую плашку."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.status_messages = []
+        self.deleted: list[str] = []
+
+    async def answer(self, text: str, **kwargs: Any) -> FakeMessage:
+        self.answers.append(text)
+        self.status_messages.append(text)
+        return FailingStatusMessage(self.deleted)
+
+
+@pytest.fixture
+def failing_parent(monkeypatch: pytest.MonkeyPatch) -> FailingParentMessage:
+    """Подменяет types.Message так, чтобы статусная плашка была отслеживаемой."""
+    monkeypatch.setattr(types, "Message", FailingParentMessage)
+    return FailingParentMessage()
+
+
+async def test_start_mozg_removes_status_when_ai_fails(
+    failing_parent: FailingParentMessage,
+) -> None:
+    """Если нейросеть упала, плашка «⏳ Готовлю вопрос...» всё равно удаляется."""
+    callback = AsyncMock()
+    callback.message = failing_parent
+    state = make_state()
+
+    with (
+        patch(
+            "games.mozgoboynya.handler.generate_mozg_round",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("all models busy"),
+        ),
+        pytest.raises(RuntimeError),
+    ):
+        await start_mozg(callback, state)
+
+    assert failing_parent.status_messages == ["⏳ Готовлю вопрос..."]
+    assert failing_parent.deleted == ["deleted"]
+    assert await state.get_state() is None

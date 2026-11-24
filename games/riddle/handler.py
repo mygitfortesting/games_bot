@@ -1,8 +1,11 @@
 """Хендлеры игры «🕵️ Детективная логика»."""
 
+import contextlib
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 
 from aiogram import F, Router, types
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
@@ -16,6 +19,23 @@ from games.riddle.keyboards import (
 )
 
 riddle_router = Router(name="riddle")
+
+
+async def _answer_round[RoundT](
+    status_message: types.Message,
+    generate: Callable[[], Awaitable[RoundT]],
+) -> RoundT:
+    """Генерирует раунд и гарантированно убирает статусную плашку «⏳».
+
+    Плашка удаляется в ``finally``, поэтому не остаётся висеть даже тогда,
+    когда нейросеть вернула ошибку и хендлер упал.
+    """
+    try:
+        return await generate()
+    finally:
+        # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
+        with contextlib.suppress(TelegramBadRequest):
+            await status_message.delete()
 
 
 class RiddleStates(StatesGroup):
@@ -55,7 +75,7 @@ async def start_riddle(callback: types.CallbackQuery, state: FSMContext) -> None
     status_message = await callback.message.answer(
         "⏳ Детектив изучает материалы дела..."
     )
-    round_data: RiddleRound = await generate_riddle()
+    round_data: RiddleRound = await _answer_round(status_message, generate_riddle)
 
     await state.update_data(
         riddle_round=asdict(round_data),
@@ -63,7 +83,6 @@ async def start_riddle(callback: types.CallbackQuery, state: FSMContext) -> None
     )
     await state.set_state(RiddleStates.solving)
 
-    await status_message.delete()
     await callback.message.answer(
         f"🕵️ <b>Дело: «{round_data.title}»</b>\n\n"
         f"{round_data.question}\n\n"

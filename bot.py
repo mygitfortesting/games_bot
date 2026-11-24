@@ -49,7 +49,7 @@ dp.update.outer_middleware(log_middleware)
 
 # Понятный игроку текст, если сервер ИИ перегружен и все модели из цепочки упали.
 AI_OVERLOAD_TEXT = (
-    "⏳ Сервер ИИ сейчас перегружен — нажми кнопку ещё раз через пару секунд!"
+    "⏳ Нейросеть сейчас перегружена — нажми кнопку ещё раз через пару секунд!"
 )
 
 
@@ -63,6 +63,7 @@ async def on_ai_overload(event: types.ErrorEvent) -> bool:
     error = event.exception
     logging.getLogger(__name__).warning("Ошибка обработки апдейта: %r", error)
     update = event.update
+    # Сообщение, в ответ на которое можно написать (нажатие кнопки или текст).
     message = update.message or (
         update.callback_query.message
         if update.callback_query is not None
@@ -70,9 +71,18 @@ async def on_ai_overload(event: types.ErrorEvent) -> bool:
         else None
     )
     if message is not None:
-        # Сообщение могло устареть — главное, что хендлер не упал.
         with contextlib.suppress(TelegramBadRequest):
             await message.answer(AI_OVERLOAD_TEXT)
+    # Страховка: ошибка могла случиться в хендлере текстового ответа. Тогда
+    # отправляем сообщение прямо в чат — игрок точно увидит ответ.
+    with contextlib.suppress(Exception):
+        message_chat = update.message.chat if update.message is not None else None
+        chat_id: int | None = message_chat.id if message_chat is not None else None
+        if chat_id is None and update.callback_query is not None:
+            chat_id = update.callback_query.from_user.id
+        bot = update.bot
+        if chat_id is not None and isinstance(bot, Bot):
+            await bot.send_message(chat_id, AI_OVERLOAD_TEXT)
     # True — ошибка обработана, aiogram не поднимает её в polling.
     return True
 

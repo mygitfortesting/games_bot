@@ -22,6 +22,9 @@ UNAVAILABLE_ERRORS: tuple[type[Exception], ...] = (
     openai.NotFoundError,
 )
 
+# Таймаут одного запроса: бот не должен зависать на плашке «⏳ Готовлю...».
+AI_TIMEOUT_SECONDS = 10.0
+
 
 def _model_chain() -> list[str]:
     """Собирает цепочку моделей: основная ``AI_MODEL``, затем запасные без дублей."""
@@ -46,9 +49,13 @@ async def ask_ai_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
     - ``strict=False`` позволяет модели присылать управляющие символы в строках.
     """
     # Клиент создаётся на каждый вызов: проект учебный, это проще и надёжнее.
+    # max_retries=0 и короткий timeout нужны, чтобы на перегруженном сервере SDK
+    # не тратил время на внутренние повторы: лучше сразу взять следующую модель.
     client = AsyncOpenAI(
         api_key=os.getenv("AI_API_KEY", ""),
         base_url=os.getenv("AI_BASE_URL", ""),
+        max_retries=0,
+        timeout=AI_TIMEOUT_SECONDS,
     )
     models = _model_chain()
     if not models:

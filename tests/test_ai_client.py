@@ -14,7 +14,7 @@ from games.courage.ai import (
     generate_courage_round,
 )
 from games.echo.ai import EchoRound, generate_echo_round
-from services.ai_client import ask_ai_json
+from services.ai_client import AI_TIMEOUT_SECONDS, ask_ai_json
 
 pytestmark = pytest.mark.asyncio
 
@@ -73,6 +73,21 @@ async def test_ask_ai_json_retries_on_bad_json(mock_openai_cls) -> None:
     )
     assert await ask_ai_json("system", "user") == {"ok": True}
     assert client.chat.completions.create.await_count == 2
+
+
+@patch("services.ai_client.AsyncOpenAI")
+async def test_ask_ai_json_uses_no_sdk_retries_and_short_timeout(
+    mock_openai_cls,
+) -> None:
+    """SDK не должен сам ретраить и ждать долго: переключаемся на другую модель."""
+    client = mock_openai_cls.return_value
+    client.chat.completions.create = AsyncMock(
+        return_value=FakeCompletion(json.dumps({"ok": True}))
+    )
+    await ask_ai_json("system", "user")
+    kwargs = mock_openai_cls.call_args.kwargs
+    assert kwargs["max_retries"] == 0
+    assert kwargs["timeout"] == AI_TIMEOUT_SECONDS == 10.0
 
 
 def make_status_error(status: int) -> openai.APIStatusError:

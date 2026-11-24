@@ -1,9 +1,12 @@
 """Хендлеры игры «🧠 Мозгобойня» — паб-квиз без подсказок."""
 
+import contextlib
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 
 from aiogram import F, Router, types
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
@@ -55,6 +58,23 @@ def _round_text(round_data: MozgRound) -> str:
     )
 
 
+async def _answer_round[RoundT](
+    status_message: types.Message,
+    generate: Callable[[], Awaitable[RoundT]],
+) -> RoundT:
+    """Генерирует раунд и гарантированно убирает плашку «⏳ Готовлю вопрос...».
+
+    Плашка удаляется в ``finally``, поэтому не остаётся висеть даже тогда,
+    когда нейросеть вернула ошибку и хендлер упал.
+    """
+    try:
+        return await generate()
+    finally:
+        # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
+        with contextlib.suppress(TelegramBadRequest):
+            await status_message.delete()
+
+
 async def _send_question(callback: types.CallbackQuery, state: FSMContext) -> None:
     """Генерирует новый вопрос и отправляет его отдельным сообщением.
 
@@ -65,12 +85,11 @@ async def _send_question(callback: types.CallbackQuery, state: FSMContext) -> No
         return
 
     status_message = await callback.message.answer(PREPARING_TEXT)
-    round_data: MozgRound = await generate_mozg_round()
+    round_data: MozgRound = await _answer_round(status_message, generate_mozg_round)
 
     await state.update_data(mozg_round=asdict(round_data), attempts=0)
     await state.set_state(MozgStates.solving)
 
-    await status_message.delete()
     await callback.message.answer(
         _round_text(round_data),
         reply_markup=mozg_solving_kb(),
