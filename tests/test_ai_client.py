@@ -64,7 +64,23 @@ async def test_ask_ai_json_parses_dict(mock_openai_cls) -> None:
         return_value=FakeCompletion(json.dumps({"a": 1}))
     )
     result = await ask_ai_json("system", "user")
+    model_name = result.pop("_model")
     assert result == {"a": 1}
+    assert model_name == "primary/primary-model"
+
+
+@patch("services.ai_client.AsyncOpenAI")
+async def test_ask_ai_json_reports_successful_model(mock_openai_cls) -> None:
+    """Служебное поле ``_model`` = «провайдер/модель», ответившая первой."""
+    client = mock_openai_cls.return_value
+    client.chat.completions.create = AsyncMock(
+        side_effect=[
+            make_status_error(503),
+            FakeCompletion(json.dumps({"ok": True})),
+        ]
+    )
+    result = await ask_ai_json("system", "user")
+    assert result["_model"] == "primary/gemini-3.5-flash-lite"
 
 
 @patch("services.ai_client.AsyncOpenAI")
@@ -89,7 +105,8 @@ async def test_ask_ai_json_retries_on_bad_json(mock_openai_cls) -> None:
             FakeCompletion(json.dumps({"ok": True})),
         ]
     )
-    assert await ask_ai_json("system", "user") == {"ok": True}
+    result = await ask_ai_json("system", "user")
+    assert result["ok"] is True
     assert client.chat.completions.create.await_count == 2
 
 
@@ -105,7 +122,7 @@ async def test_ask_ai_json_uses_no_sdk_retries_and_short_timeout(
     await ask_ai_json("system", "user")
     kwargs = mock_openai_cls.call_args.kwargs
     assert kwargs["max_retries"] == 0
-    assert kwargs["timeout"] == AI_TIMEOUT_SECONDS == 20.0
+    assert kwargs["timeout"] == AI_TIMEOUT_SECONDS == 15.0
 
 
 def make_status_error(status: int) -> openai.APIStatusError:
@@ -154,7 +171,7 @@ async def test_ask_ai_json_falls_back_on_overload(mock_openai_cls) -> None:
         ]
     )
     result = await ask_ai_json("system", "user")
-    assert result == {"ok": True}
+    assert result["ok"] is True
     calls = client.chat.completions.create.await_args_list
     assert [call.kwargs["model"] for call in calls] == [
         "primary-model",
@@ -175,7 +192,8 @@ async def test_ask_ai_json_falls_back_on_other_statuses(
             FakeCompletion(json.dumps({"ok": True})),
         ]
     )
-    assert await ask_ai_json("system", "user") == {"ok": True}
+    result = await ask_ai_json("system", "user")
+    assert result["ok"] is True
     assert client.chat.completions.create.await_count == 2
 
 
@@ -209,7 +227,8 @@ async def test_ask_ai_json_falls_back_to_second_backup(
             FakeCompletion(json.dumps({"ok": True})),  # второй резерв (Cohere)
         ]
     )
-    assert await ask_ai_json("system", "user") == {"ok": True}
+    result = await ask_ai_json("system", "user")
+    assert result["ok"] is True
     assert client.chat.completions.create.await_count == len(_model_chain()) + 2
     last_kwargs = mock_openai_cls.call_args.kwargs
     assert last_kwargs["api_key"] == "backup-2"
@@ -219,9 +238,9 @@ async def test_ask_ai_json_falls_back_to_second_backup(
         client.chat.completions.create.await_args.kwargs["model"]
         == DEFAULT_BACKUP2_MODEL.split(",")[0]
     )
-    assert client.chat.completions.create.await_args.kwargs["model"] == (
-        "command-a-03-2025"
-    )
+    assert client.chat.completions.create.await_args.kwargs[
+        "model"
+    ] in DEFAULT_BACKUP2_MODEL.split(",")
 
 
 @patch("services.ai_client.AsyncOpenAI")

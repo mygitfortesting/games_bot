@@ -24,6 +24,14 @@ truth_router = Router(name="truth")
 # Список конкретных тем для выбора при нажатии «🎲 Случайная тема»
 SPECIFIC_TOPICS = [t for k, t in TRUTH_TOPICS.items() if k != "random"]
 
+# Сколько последних утверждений держим в истории: их викторина не повторяет.
+TRUTH_HISTORY_LIMIT = 15
+
+
+def _model_footer(model_name: str) -> str:
+    """Аккуратная подпись с названием сработавшей модели (пусто, если неизвестно)."""
+    return f"\n\n🤖 <code>{model_name}</code>" if model_name else ""
+
 
 def _round_text(topic_title: str, round_data: TruthRound) -> str:
     """Собирает текст сообщения с утверждением текущего раунда."""
@@ -31,12 +39,14 @@ def _round_text(topic_title: str, round_data: TruthRound) -> str:
         f"<b>Тема:</b> {topic_title}\n\n"
         f"❓ <b>Правда или ложь?</b>\n\n"
         f"«{round_data.statement}»"
+        f"{_model_footer(round_data.model_name)}"
     )
 
 
 async def _start_round(
     status_message: types.Message,
     topic_title: str,
+    exclude_items: list[str] | None = None,
 ) -> TruthRound:
     """Генерирует факт и гарантированно убирает плашку «⏳ Генерирую факт...».
 
@@ -44,7 +54,7 @@ async def _start_round(
     когда нейросеть вернула ошибку и хендлер упал.
     """
     try:
-        return await generate_truth_round(topic_title)
+        return await generate_truth_round(topic_title, exclude_items=exclude_items)
     finally:
         # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
         with contextlib.suppress(TelegramBadRequest):
@@ -68,11 +78,18 @@ async def select_topic_and_start_round(
         topic_title = TRUTH_TOPICS.get(callback_data.topic, callback_data.topic)
 
     status_message = await callback.message.answer("⏳ Генерирую факт...")
-    round_data: TruthRound = await _start_round(status_message, topic_title)
+
+    # История живёт в FSM между раундами игры: выбор темы её не затирает.
+    history: list[str] = list((await state.get_data()).get("truth_history") or [])
+    round_data: TruthRound = await _start_round(
+        status_message, topic_title, exclude_items=history
+    )
+    history = [*history, round_data.statement][-TRUTH_HISTORY_LIMIT:]
 
     await state.update_data(
         truth_round=asdict(round_data),
         truth_topic=topic_title,
+        truth_history=history,
     )
 
     await callback.message.answer(
@@ -153,9 +170,13 @@ async def next_truth_round(
         return
 
     status_message = await callback.message.answer("⏳ Генерирую факт...")
-    round_data: TruthRound = await _start_round(status_message, topic)
+    history: list[str] = list(data.get("truth_history") or [])
+    round_data: TruthRound = await _start_round(
+        status_message, topic, exclude_items=history
+    )
+    history = [*history, round_data.statement][-TRUTH_HISTORY_LIMIT:]
 
-    await state.update_data(truth_round=asdict(round_data))
+    await state.update_data(truth_round=asdict(round_data), truth_history=history)
 
     await callback.message.answer(
         _round_text(topic, round_data),

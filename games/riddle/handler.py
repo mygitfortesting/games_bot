@@ -20,6 +20,14 @@ from games.riddle.keyboards import (
 
 riddle_router = Router(name="riddle")
 
+# Сколько последних загадок держим в истории: их детектив не повторяет.
+RIDDLE_HISTORY_LIMIT = 15
+
+
+def _model_footer(model_name: str) -> str:
+    """Аккуратная подпись с названием сработавшей модели (пусто, если неизвестно)."""
+    return f"\n\n🤖 <code>{model_name}</code>" if model_name else ""
+
 
 async def _answer_round[RoundT](
     status_message: types.Message,
@@ -75,18 +83,27 @@ async def start_riddle(callback: types.CallbackQuery, state: FSMContext) -> None
     status_message = await callback.message.answer(
         "⏳ Детектив изучает материалы дела..."
     )
-    round_data: RiddleRound = await _answer_round(status_message, generate_riddle)
+
+    # История живёт в FSM между раундами игры: новый старт её не затирает.
+    history: list[str] = list((await state.get_data()).get("riddle_history") or [])
+    round_data: RiddleRound = await _answer_round(
+        status_message,
+        lambda: generate_riddle(exclude_items=history),
+    )
+    history = [*history, round_data.question][-RIDDLE_HISTORY_LIMIT:]
 
     await state.update_data(
         riddle_round=asdict(round_data),
         attempts=0,
+        riddle_history=history,
     )
     await state.set_state(RiddleStates.solving)
 
     await callback.message.answer(
         f"🕵️ <b>Дело: «{round_data.title}»</b>\n\n"
         f"{round_data.question}\n\n"
-        f"<i>Напиши свою версию разгадки в чат сообщением:</i>",
+        f"<i>Напиши свою версию разгадки в чат сообщением:</i>"
+        f"{_model_footer(round_data.model_name)}",
         reply_markup=riddle_solving_kb(),
         parse_mode="HTML",
     )

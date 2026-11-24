@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from services.ai_client import ask_ai_json
+from services.ai_client import ask_ai_json, pick_seed_word
 
 
 @dataclass(frozen=True)
@@ -13,6 +13,7 @@ class RiddleRound:
     title: str
     question: str
     answer: str
+    model_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -77,18 +78,37 @@ def _parse_bool(value: object) -> bool:
     return bool(value)
 
 
-async def generate_riddle() -> RiddleRound:
-    """Запрашивает у языковой модели новую логическую загадку с ретраем."""
+async def generate_riddle(exclude_items: list[str] | None = None) -> RiddleRound:
+    """Запрашивает у языковой модели новую логическую загадку с ретраем.
+
+    ``exclude_items`` — уже сыгранные загадки: их сюжеты и близкие синонимы
+    повторять запрещено.
+    """
+    seed_word = pick_seed_word()
+    user_prompt = (
+        "Придумай новую уникальную детективную загадку с железной логикой. "
+        f"Творческий импульс для сюжета (не обязательно использовать буквально): "
+        f"«{seed_word}»."
+    )
+    if exclude_items:
+        user_prompt += (
+            "\nСТРОГИЙ ЗАПРЕТ: не повторяй эти уже сыгранные загадки, их сюжеты, "
+            "персонажей и близкие к ним синонимы: "
+            f"{'; '.join(exclude_items)}."
+        )
+
     for attempt in range(2):
         data = await ask_ai_json(
             SYSTEM_RIDDLE_GEN_PROMPT,
-            "Придумай новую уникальную детективную загадку с железной логикой.",
+            user_prompt,
+            temperature=1.0,
         )
         try:
             return RiddleRound(
                 title=str(data["title"]),
                 question=str(data["question"]),
                 answer=str(data["answer"]),
+                model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
             if attempt == 1:
@@ -112,7 +132,9 @@ async def check_riddle_attempt(
     )
 
     for attempt in range(2):
-        data = await ask_ai_json(SYSTEM_RIDDLE_CHECK_PROMPT, user_prompt)
+        data = await ask_ai_json(
+            SYSTEM_RIDDLE_CHECK_PROMPT, user_prompt, temperature=0.2
+        )
         try:
             return RiddleVerdict(
                 is_correct=_parse_bool(

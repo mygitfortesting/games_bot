@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from services.ai_client import ask_ai_json
+from services.ai_client import ask_ai_json, pick_seed_word
 
 
 @dataclass(frozen=True)
@@ -13,6 +13,7 @@ class TruthRound:
     statement: str
     is_true: bool
     explanation: str
+    model_name: str = ""
 
 
 SYSTEM_TRUTH_PROMPT = """
@@ -72,16 +73,35 @@ def _topic_hint(topic: str) -> str:
     return f" Фокус темы: {focus}." if focus else ""
 
 
-async def generate_truth_round(topic: str) -> TruthRound:
+async def generate_truth_round(
+    topic: str,
+    exclude_items: list[str] | None = None,
+) -> TruthRound:
     """Запрашивает у языковой модели новый раунд игры «Правда или ложь».
 
     Выполняет две попытки запроса на случай сбоя структуры ответа модели.
+    ``exclude_items`` — уже сыгранные утверждения: их и близкие синонимы
+    повторять запрещено.
     """
+    seed_word = pick_seed_word()
+    user_prompt = (
+        f"Тема: {topic}.{_topic_hint(topic)} "
+        "Сгенерируй новый раунд (случайно выбери, правда или правдоподобная выдумка). "
+        f"Творческий импульс для идеи (не обязательно использовать буквально): "
+        f"«{seed_word}»."
+    )
+    if exclude_items:
+        user_prompt += (
+            "\nСТРОГИЙ ЗАПРЕТ: не повторяй эти уже сыгранные утверждения, факты, "
+            "сюжеты и близкие к ним синонимы: "
+            f"{'; '.join(exclude_items)}."
+        )
+
     for attempt in range(2):
         data = await ask_ai_json(
             SYSTEM_TRUTH_PROMPT,
-            f"Тема: {topic}.{_topic_hint(topic)} "
-            "Сгенерируй новый раунд (случайно выбери, правда или правдоподобная выдумка).",
+            user_prompt,
+            temperature=1.0,
         )
         try:
             return TruthRound(
@@ -89,6 +109,7 @@ async def generate_truth_round(topic: str) -> TruthRound:
                 statement=str(data["statement"]),
                 is_true=_parse_bool(data["is_true"]),
                 explanation=str(data["explanation"]),
+                model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
             if attempt == 1:

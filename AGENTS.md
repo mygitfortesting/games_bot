@@ -35,6 +35,10 @@ games/<game_name>/
   `BACKUP2_AI_BASE_URL`, `BACKUP2_AI_MODEL`; по умолчанию
   `https://api.cohere.com/compatibility/v1` и `command-a-03-2025`). Все переменные
   `BACKUP*` опциональны.
+  В ответе добавляет служебное поле `_model` (`"провайдер/модель"`).
+  Также хранит **общий кортеж `SEED_WORDS`** (слова-ассоциации для творческих
+  промптов) и функцию `pick_seed_word() -> str` (возвращает `random.choice(SEED_WORDS)`):
+  **все будущие игры берут слова-ассоциации оттуда**, а не держат свои копии.
   Игры **не создают свои клиенты** — только вызывают `ask_ai_json`.
 - `services/analytics.py` — **тихая лента событий**: `TelegramLogMiddleware(BaseMiddleware)`
   подключён в `bot.py` через `dp.update.outer_middleware(...)`, распознаёт команду

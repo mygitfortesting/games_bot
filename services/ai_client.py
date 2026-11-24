@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import random
 from typing import Any
 
 import openai
@@ -43,6 +44,66 @@ DEFAULT_BACKUP2_MODEL = (
     "command-r7b-12-2024,"
     "command-r-plus-08-2024"
 )
+
+# Общие слова-ассоциации для игр: случайное слово даёт модели свежий
+# творческий импульс и помогает не повторять сюжеты прошлых раундов.
+SEED_WORDS: tuple[str, ...] = (
+    "мост",
+    "компас",
+    "чернила",
+    "маяк",
+    "якорь",
+    "песочные часы",
+    "паутина",
+    "искра",
+    "эхо",
+    "ключ",
+    "парус",
+    "нитка",
+    "карта",
+    "лестница",
+    "свеча",
+    "капля",
+    "ветер",
+    "колокол",
+    "перо",
+    "граница",
+    "тень",
+    "дым",
+    "след",
+    "зеркало",
+    "окно",
+    "маска",
+    "сундук",
+    "фонтан",
+    "корень",
+    "трещина",
+    "рассвет",
+    "туман",
+    "письмо",
+    "талисман",
+    "витраж",
+    "ладонь",
+    "билет",
+    "стекло",
+    "пазл",
+    "кухня",
+    "чердак",
+    "пластинка",
+    "башня",
+    "архив",
+    "блокнот",
+    "янтарь",
+    "орбита",
+    "песня",
+    "камень",
+    "мелодия",
+)
+
+
+def pick_seed_word() -> str:
+    """Возвращает случайное слово-ассоциацию для промпта игры."""
+    return random.choice(SEED_WORDS)
 
 
 def _model_chain() -> list[str]:
@@ -119,6 +180,9 @@ async def _try_provider(
 
             try:
                 parsed = json.loads(cleaned, strict=False)
+                if isinstance(parsed, dict):
+                    # Служебное поле: какая именно модель ответила.
+                    parsed["_model"] = f"{provider_name}/{model}"
                 logger.info("AI success -> provider=%s, model=%s", provider_name, model)
                 return parsed, None
             except json.JSONDecodeError as error:

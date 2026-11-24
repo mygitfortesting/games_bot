@@ -431,14 +431,14 @@ async def test_start_fort_passes_history_and_updates_it() -> None:
     ) as mock_gen:
         await start_fort(callback, state)
 
-    assert mock_gen.await_args.kwargs["exclude_answers"] == ["Тень", "Время"]
+    assert mock_gen.await_args.kwargs["exclude_items"] == ["Тень", "Время"]
     data = await state.get_data()
     assert data["fort_history"] == ["Тень", "Время", "Эхо"]
 
 
-async def test_fort_history_keeps_last_ten_answers() -> None:
-    """История обрезается до 10 последних ответов."""
-    previous = [f"ответ{i}" for i in range(10)]
+async def test_fort_history_keeps_last_fifteen_answers() -> None:
+    """История обрезается до 15 последних ответов."""
+    previous = [f"ответ{i}" for i in range(15)]
     state = make_state(initial_data={"fort_history": previous})
     callback = make_callback()
     fake_round = FortRound(riddle="Загадка", answer="новый")
@@ -451,6 +451,7 @@ async def test_fort_history_keeps_last_ten_answers() -> None:
         await start_fort(callback, state)
 
     data = await state.get_data()
+    assert len(data["fort_history"]) == 15
     assert data["fort_history"] == previous[1:] + ["новый"]
 
 
@@ -462,7 +463,7 @@ async def test_generate_fort_riddle_forbids_repeats_and_is_creative() -> None:
         new_callable=AsyncMock,
         return_value=fake_json,
     ) as mock_ai:
-        await generate_fort_riddle(exclude_answers=["Тень", "Время"])
+        await generate_fort_riddle(exclude_items=["Тень", "Время"])
 
     user_prompt = mock_ai.await_args.args[1]
     assert "Тень, Время" in user_prompt

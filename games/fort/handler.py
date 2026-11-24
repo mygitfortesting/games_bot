@@ -21,7 +21,7 @@ from games.fort.keyboards import (
 fort_router = Router(name="fort")
 
 # Сколько последних ответов держим в истории: их Старец не загадывает повторно.
-FORT_HISTORY_LIMIT = 10
+FORT_HISTORY_LIMIT = 15
 
 
 async def _answer_round[RoundT](
@@ -39,6 +39,11 @@ async def _answer_round[RoundT](
         # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
         with contextlib.suppress(TelegramBadRequest):
             await status_message.delete()
+
+
+def _model_footer(model_name: str) -> str:
+    """Аккуратная подпись с названием сработавшей модели (пусто, если неизвестно)."""
+    return f"\n\n🤖 <code>{model_name}</code>" if model_name else ""
 
 
 class FortStates(StatesGroup):
@@ -83,7 +88,7 @@ async def start_fort(callback: types.CallbackQuery, state: FSMContext) -> None:
     )
     round_data: FortRound = await _answer_round(
         status_message,
-        lambda: generate_fort_riddle(exclude_answers=history),
+        lambda: generate_fort_riddle(exclude_items=history),
     )
 
     # Пополняем историю только реально заданным ответом, не сдвигая старые.
@@ -99,7 +104,8 @@ async def start_fort(callback: types.CallbackQuery, state: FSMContext) -> None:
     await callback.message.answer(
         f"🗝 <b>Загадка Старца Фура:</b>\n\n"
         f"<i>«{round_data.riddle}»</i>\n\n"
-        f"Напиши свою отгадку в чат сообщением:",
+        f"Напиши свою отгадку в чат сообщением:"
+        f"{_model_footer(round_data.model_name)}",
         reply_markup=fort_solving_kb(),
         parse_mode="HTML",
     )

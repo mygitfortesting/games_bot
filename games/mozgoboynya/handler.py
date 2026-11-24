@@ -34,6 +34,9 @@ FALLBACK_WRONG_REPLIES: tuple[str, ...] = (
     "❌ Мимо. Ещё одна мысль?",
 )
 
+# Сколько последних вопросов держим в истории: их ведущий не повторяет.
+MOZG_HISTORY_LIMIT = 15
+
 
 class MozgStates(StatesGroup):
     """Состояния FSM для игры «Мозгобойня»."""
@@ -49,12 +52,18 @@ def _wrong_reply(reply: str, attempt_num: int) -> str:
     return FALLBACK_WRONG_REPLIES[(attempt_num - 1) % len(FALLBACK_WRONG_REPLIES)]
 
 
+def _model_footer(model_name: str) -> str:
+    """Аккуратная подпись с названием сработавшей модели (пусто, если неизвестно)."""
+    return f"\n\n🤖 <code>{model_name}</code>" if model_name else ""
+
+
 def _round_text(round_data: MozgRound) -> str:
     """Собирает текст сообщения с вопросом текущего раунда."""
     return (
         f"{round_data.category}\n\n"
         f"<b>Вопрос:</b>\n{round_data.question}\n\n"
         "Напиши свою версию ответа в чат. Подсказок не будет — только чистая логика!"
+        f"{_model_footer(round_data.model_name)}"
     )
 
 
@@ -85,9 +94,20 @@ async def _send_question(callback: types.CallbackQuery, state: FSMContext) -> No
         return
 
     status_message = await callback.message.answer(PREPARING_TEXT)
-    round_data: MozgRound = await _answer_round(status_message, generate_mozg_round)
 
-    await state.update_data(mozg_round=asdict(round_data), attempts=0)
+    # История живёт в FSM между раундами игры: новый раунд её не затирает.
+    history: list[str] = list((await state.get_data()).get("mozg_history") or [])
+    round_data: MozgRound = await _answer_round(
+        status_message,
+        lambda: generate_mozg_round(exclude_items=history),
+    )
+    history = [*history, round_data.question][-MOZG_HISTORY_LIMIT:]
+
+    await state.update_data(
+        mozg_round=asdict(round_data),
+        attempts=0,
+        mozg_history=history,
+    )
     await state.set_state(MozgStates.solving)
 
     await callback.message.answer(
@@ -104,8 +124,9 @@ async def open_mozg(callback: types.CallbackQuery, state: FSMContext) -> None:
     if not isinstance(callback.message, types.Message):
         return
 
-    # Новая игра начинается с чистого листа: старый раунд в FSM не нужен.
-    await state.clear()
+    # Новая игра начинается с чистого листа: старый раунд в FSM не нужен,
+    # но историю сыгранных вопросов сохраняем ради защиты от повторов.
+    await state.update_data(mozg_round=None, attempts=0)
     await callback.message.answer(
         "🧠 <b>Мозгобойня</b>\n\n"
         "Паб-квиз на эрудицию, скрытые связи, «чёрный ящик» и нестандартную логику.\n\n"

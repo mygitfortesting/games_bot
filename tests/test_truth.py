@@ -29,6 +29,7 @@ from games.truth.keyboards import (
     truth_game_keyboard,
     truth_topics_keyboard,
 )
+from services.ai_client import SEED_WORDS
 
 # ---------------------------------------------------------------------------
 # Тестовые хелперы и моки
@@ -461,3 +462,101 @@ async def test_truth_removes_status_when_ai_fails(handler: Any, assigned: bool) 
 
     assert parent.answers == ["⏳ Генерирую факт..."]
     assert parent.deleted == ["deleted"]
+
+
+# ---------------------------------------------------------------------------
+# 4. Защита от повторов и подпись модели
+# ---------------------------------------------------------------------------
+
+
+async def test_select_topic_passes_history_and_updates_it() -> None:
+    """История уходит в генератор, пополняется и не затирается при новом раунде."""
+    state = make_state(initial_data={"truth_history": ["Старое утверждение"]})
+    callback = make_callback()
+    callback_data = TruthTopicCallback(topic="cinema")
+    fake_round = TruthRound(
+        topic="🎬 Кино",
+        statement="Новое утверждение",
+        is_true=True,
+        explanation="Пояснение",
+        model_name="primary/gemini-3.5-flash-lite",
+    )
+
+    with patch(
+        "games.truth.handler.generate_truth_round",
+        new_callable=AsyncMock,
+        return_value=fake_round,
+    ) as mock_gen:
+        await select_topic_and_start_round(callback, callback_data, state)
+
+    assert mock_gen.await_args.kwargs["exclude_items"] == ["Старое утверждение"]
+    data = await state.get_data()
+    assert data["truth_history"] == ["Старое утверждение", "Новое утверждение"]
+    assert (
+        "🤖 <code>primary/gemini-3.5-flash-lite</code>"
+        in (callback.message.answers[-1])
+    )
+
+
+async def test_truth_history_keeps_last_fifteen_statements() -> None:
+    """История обрезается до 15 последних утверждений."""
+    previous = [f"утверждение{i}" for i in range(15)]
+    state = make_state(initial_data={"truth_history": previous})
+    callback = make_callback()
+    callback_data = TruthTopicCallback(topic="cinema")
+    fake_round = TruthRound(
+        topic="🎬 Кино", statement="новое", is_true=False, explanation=""
+    )
+
+    with patch(
+        "games.truth.handler.generate_truth_round",
+        new_callable=AsyncMock,
+        return_value=fake_round,
+    ):
+        await select_topic_and_start_round(callback, callback_data, state)
+
+    data = await state.get_data()
+    assert len(data["truth_history"]) == 15
+    assert data["truth_history"] == previous[1:] + ["новое"]
+
+
+async def test_next_truth_round_passes_history() -> None:
+    """Кнопка «следующий факт» тоже передаёт историю в генератор."""
+    state = make_state(
+        initial_data={
+            "truth_topic": "🎬 Кино",
+            "truth_history": ["Было"],
+        }
+    )
+    callback = make_callback()
+    fake_round = TruthRound(
+        topic="🎬 Кино", statement="Будет", is_true=True, explanation=""
+    )
+
+    with patch(
+        "games.truth.handler.generate_truth_round",
+        new_callable=AsyncMock,
+        return_value=fake_round,
+    ) as mock_gen:
+        await next_truth_round(callback, state)
+
+    assert mock_gen.await_args.kwargs["exclude_items"] == ["Было"]
+    data = await state.get_data()
+    assert data["truth_history"] == ["Было", "Будет"]
+
+
+async def test_generate_truth_round_forbids_repeats_and_is_creative() -> None:
+    """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
+    fake_json = {"statement": "s", "is_true": True, "explanation": "e"}
+    with patch(
+        "games.truth.ai.ask_ai_json",
+        new_callable=AsyncMock,
+        return_value=fake_json,
+    ) as mock_ai:
+        await generate_truth_round("🎬 Кино", exclude_items=["Бананы радиоактивны"])
+
+    user_prompt = mock_ai.await_args.args[1]
+    assert "Бананы радиоактивны" in user_prompt
+    assert "СТРОГИЙ ЗАПРЕТ" in user_prompt
+    assert any(word in user_prompt for word in SEED_WORDS)
+    assert mock_ai.await_args.kwargs["temperature"] == 1.0

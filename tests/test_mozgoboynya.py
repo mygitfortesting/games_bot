@@ -28,6 +28,7 @@ from games.mozgoboynya.keyboards import (
     mozg_rule_kb,
     mozg_solving_kb,
 )
+from services.ai_client import SEED_WORDS
 
 # ---------------------------------------------------------------------------
 # Фейковые объекты Telegram и FSM
@@ -491,3 +492,103 @@ async def test_start_mozg_removes_status_when_ai_fails(
     assert failing_parent.status_messages == ["⏳ Готовлю вопрос..."]
     assert failing_parent.deleted == ["deleted"]
     assert await state.get_state() is None
+
+
+# ---------------------------------------------------------------------------
+# 4. Защита от повторов и подпись модели
+# ---------------------------------------------------------------------------
+
+
+async def test_start_mozg_passes_history_and_updates_it() -> None:
+    """История уходит в генератор, пополняется и не затирается при новом раунде."""
+    state = make_state(initial_data={"mozg_history": ["Старый вопрос"]})
+    callback = make_callback()
+    fake_round = MozgRound(
+        category="💡 Логика и эрудиция",
+        question="Новый вопрос",
+        answer="Ответ",
+        model_name="primary/gemini-3.5-flash-lite",
+    )
+
+    with patch(
+        "games.mozgoboynya.handler.generate_mozg_round",
+        new_callable=AsyncMock,
+        return_value=fake_round,
+    ) as mock_gen:
+        await start_mozg(callback, state)
+
+    assert mock_gen.await_args.kwargs["exclude_items"] == ["Старый вопрос"]
+    data = await state.get_data()
+    assert data["mozg_history"] == ["Старый вопрос", "Новый вопрос"]
+    assert (
+        "🤖 <code>primary/gemini-3.5-flash-lite</code>"
+        in (callback.message.answers[-1])
+    )
+
+
+async def test_mozg_history_keeps_last_fifteen_questions() -> None:
+    """История обрезается до 15 последних вопросов."""
+    previous = [f"вопрос{i}" for i in range(15)]
+    state = make_state(initial_data={"mozg_history": previous})
+    callback = make_callback()
+    fake_round = MozgRound(category="c", question="новый", answer="О")
+
+    with patch(
+        "games.mozgoboynya.handler.generate_mozg_round",
+        new_callable=AsyncMock,
+        return_value=fake_round,
+    ):
+        await start_mozg(callback, state)
+
+    data = await state.get_data()
+    assert len(data["mozg_history"]) == 15
+    assert data["mozg_history"] == previous[1:] + ["новый"]
+
+
+async def test_open_mozg_keeps_history() -> None:
+    """Открытие игры сбрасывает раунд, но не затирает историю вопросов."""
+    state = make_state(
+        initial_data={"mozg_round": {"question": "q"}, "mozg_history": ["q"]},
+        initial_state=MozgStates.solving.state,
+    )
+    callback = make_callback()
+
+    await open_mozg(callback, state)
+
+    data = await state.get_data()
+    assert data["mozg_history"] == ["q"]
+    assert data["mozg_round"] is None
+
+
+async def test_generate_mozg_round_forbids_repeats_and_is_creative() -> None:
+    """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
+    fake_json = {"category": "c", "question": "q", "answer": "a"}
+    with patch(
+        "games.mozgoboynya.ai.ask_ai_json",
+        new_callable=AsyncMock,
+        return_value=fake_json,
+    ) as mock_ai:
+        await generate_mozg_round(exclude_items=["Вопрос про пробку"])
+
+    user_prompt = mock_ai.await_args.args[1]
+    assert "Вопрос про пробку" in user_prompt
+    assert "СТРОГИЙ ЗАПРЕТ" in user_prompt
+    assert any(word in user_prompt for word in SEED_WORDS)
+    assert mock_ai.await_args.kwargs["temperature"] == 1.0
+
+
+async def test_check_mozg_attempt_uses_low_temperature() -> None:
+    """Проверка версии идёт при temperature=0.2 (стабильнее)."""
+    fake_json = {"is_correct": False, "reply": "мимо"}
+    with patch(
+        "games.mozgoboynya.ai.ask_ai_json",
+        new_callable=AsyncMock,
+        return_value=fake_json,
+    ) as mock_ai:
+        await check_mozg_attempt(
+            round_data={"question": "q", "answer": "a"},
+            user_guess="попытка",
+            attempt_num=1,
+        )
+
+    assert mock_ai.await_args.kwargs["temperature"] == 0.2

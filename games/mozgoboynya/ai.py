@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from services.ai_client import ask_ai_json
+from services.ai_client import ask_ai_json, pick_seed_word
 
 
 @dataclass(frozen=True)
@@ -13,6 +13,7 @@ class MozgRound:
     category: str
     question: str
     answer: str
+    model_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -83,18 +84,37 @@ def _parse_bool(value: object) -> bool:
     return bool(value)
 
 
-async def generate_mozg_round() -> MozgRound:
-    """Запрашивает у языковой модели новый вопрос «Мозгобойни» с ретраем."""
+async def generate_mozg_round(exclude_items: list[str] | None = None) -> MozgRound:
+    """Запрашивает у языковой модели новый вопрос «Мозгобойни» с ретраем.
+
+    ``exclude_items`` — уже сыгранные вопросы: их темы и близкие синонимы
+    повторять запрещено.
+    """
+    seed_word = pick_seed_word()
+    user_prompt = (
+        "Придумай новый каверзный вопрос для паб-квиза «Мозгобойня». "
+        f"Творческий импульс для темы (не обязательно использовать буквально): "
+        f"«{seed_word}»."
+    )
+    if exclude_items:
+        user_prompt += (
+            "\nСТРОГИЙ ЗАПРЕТ: не повторяй эти уже сыгранные вопросы, их темы, "
+            "факты и близкие к ним синонимы: "
+            f"{'; '.join(exclude_items)}."
+        )
+
     for attempt in range(2):
         data = await ask_ai_json(
             SYSTEM_MOZG_GEN_PROMPT,
-            "Придумай новый каверзный вопрос для паб-квиза «Мозгобойня».",
+            user_prompt,
+            temperature=1.0,
         )
         try:
             return MozgRound(
                 category=str(data["category"]),
                 question=str(data["question"]),
                 answer=str(data["answer"]),
+                model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
             if attempt == 1:
@@ -118,7 +138,7 @@ async def check_mozg_attempt(
     )
 
     for attempt in range(2):
-        data = await ask_ai_json(SYSTEM_MOZG_CHECK_PROMPT, user_prompt)
+        data = await ask_ai_json(SYSTEM_MOZG_CHECK_PROMPT, user_prompt, temperature=0.2)
         try:
             is_true_val = data.get("is_correct", data.get("is_true"))
             return MozgVerdict(

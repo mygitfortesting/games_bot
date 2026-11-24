@@ -28,6 +28,7 @@ from games.riddle.keyboards import (
     riddle_rule_kb,
     riddle_solving_kb,
 )
+from services.ai_client import SEED_WORDS
 
 # ---------------------------------------------------------------------------
 # Тестовые моки и фикстуры
@@ -421,3 +422,89 @@ async def test_start_riddle_removes_status_when_ai_fails() -> None:
     assert parent.answers == ["⏳ Детектив изучает материалы дела..."]
     assert parent.deleted == ["deleted"]
     assert await state.get_state() is None
+
+
+# ---------------------------------------------------------------------------
+# 4. Защита от повторов и подпись модели
+# ---------------------------------------------------------------------------
+
+
+async def test_start_riddle_passes_history_and_updates_it() -> None:
+    """История уходит в генератор, пополняется и не затирается при новом раунде."""
+    state = make_state(initial_data={"riddle_history": ["Старая загадка"]})
+    callback = make_callback()
+    fake_round = RiddleRound(
+        title="Новое дело",
+        question="Новая загадка",
+        answer="Ответ",
+        model_name="primary/gemini-3.5-flash-lite",
+    )
+
+    with patch(
+        "games.riddle.handler.generate_riddle",
+        new_callable=AsyncMock,
+        return_value=fake_round,
+    ) as mock_gen:
+        await start_riddle(callback, state)
+
+    assert mock_gen.await_args.kwargs["exclude_items"] == ["Старая загадка"]
+    data = await state.get_data()
+    assert data["riddle_history"] == ["Старая загадка", "Новая загадка"]
+    # Подпись сработавшей модели выводится в конце сообщения с загадкой.
+    assert (
+        "🤖 <code>primary/gemini-3.5-flash-lite</code>"
+        in (callback.message.answers[-1])
+    )
+
+
+async def test_riddle_history_keeps_last_fifteen_riddles() -> None:
+    """История обрезается до 15 последних загадок."""
+    previous = [f"загадка{i}" for i in range(15)]
+    state = make_state(initial_data={"riddle_history": previous})
+    callback = make_callback()
+    fake_round = RiddleRound(title="Т", question="новая", answer="О")
+
+    with patch(
+        "games.riddle.handler.generate_riddle",
+        new_callable=AsyncMock,
+        return_value=fake_round,
+    ):
+        await start_riddle(callback, state)
+
+    data = await state.get_data()
+    assert len(data["riddle_history"]) == 15
+    assert data["riddle_history"] == previous[1:] + ["новая"]
+
+
+async def test_generate_riddle_forbids_repeats_and_is_creative() -> None:
+    """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
+    fake_json = {"title": "Т", "question": "В", "answer": "О"}
+    with patch(
+        "games.riddle.ai.ask_ai_json",
+        new_callable=AsyncMock,
+        return_value=fake_json,
+    ) as mock_ai:
+        await generate_riddle(exclude_items=["Тайна сейфа", "Алиби под дождём"])
+
+    user_prompt = mock_ai.await_args.args[1]
+    assert "Тайна сейфа; Алиби под дождём" in user_prompt
+    assert "СТРОГИЙ ЗАПРЕТ" in user_prompt
+    assert any(word in user_prompt for word in SEED_WORDS)
+    assert mock_ai.await_args.kwargs["temperature"] == 1.0
+
+
+async def test_check_riddle_attempt_uses_low_temperature() -> None:
+    """Проверка версии идёт при temperature=0.2 (стабильнее)."""
+    fake_json = {"is_correct": False, "reply": "мимо"}
+    with patch(
+        "games.riddle.ai.ask_ai_json",
+        new_callable=AsyncMock,
+        return_value=fake_json,
+    ) as mock_ai:
+        await check_riddle_attempt(
+            riddle={"question": "q", "answer": "a"},
+            user_guess="попытка",
+            attempt_num=1,
+        )
+
+    assert mock_ai.await_args.kwargs["temperature"] == 0.2
