@@ -16,12 +16,16 @@ from games.mozgoboynya.ai import (
 from games.mozgoboynya.handler import (
     MozgStates,
     give_up_mozg,
+    open_mozg,
     process_mozg_guess,
+    rule_mozg,
     start_mozg,
 )
 from games.mozgoboynya.keyboards import (
     MozgCb,
     mozg_finished_kb,
+    mozg_menu_kb,
+    mozg_rule_kb,
     mozg_solving_kb,
 )
 
@@ -148,6 +152,24 @@ def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def test_mozg_menu_kb() -> None:
+    """Стартовое меню: старт и правила в одном ряду, главное меню ниже."""
+    markup = mozg_menu_kb()
+    assert get_callback_data(markup) == [
+        MozgCb.START,
+        MozgCb.RULES,
+        MainCb.MENU_MAIN,
+    ]
+    assert [len(row) for row in markup.inline_keyboard] == [2, 1]
+
+
+def test_mozg_rule_kb() -> None:
+    """Клавиатура правил: запуск раунда и возврат в главное меню."""
+    markup = mozg_rule_kb()
+    assert get_callback_data(markup) == [MozgCb.START, MainCb.MENU_MAIN]
+    assert [len(row) for row in markup.inline_keyboard] == [1, 1]
+
+
 def test_mozg_solving_kb() -> None:
     """Клавиатура раунда: «Я сдаюсь» и кнопка главного меню."""
     markup = mozg_solving_kb()
@@ -163,7 +185,41 @@ def test_mozg_finished_kb() -> None:
 def test_mozg_signals() -> None:
     """Сигналы игры имеют префикс ``mozg:``."""
     assert MozgCb.START == "mozg:start"
+    assert MozgCb.RULES == "mozg:rules"
     assert MozgCb.GIVE_UP == "mozg:give_up"
+
+
+async def test_open_mozg_shows_start_screen() -> None:
+    """Открытие из меню: приветствие с меню игры, без генерации вопроса."""
+    callback = make_callback()
+    state = make_state()
+
+    with patch(
+        "games.mozgoboynya.handler.generate_mozg_round",
+        new_callable=AsyncMock,
+    ) as mock_generate:
+        await open_mozg(callback, state)
+
+    mock_generate.assert_not_awaited()
+    assert len(callback.message.answers) == 1
+    assert "Мозгобойня" in callback.message.answers[0]
+    assert callback.message.edits == []
+    assert await state.get_state() is None
+
+
+async def test_rule_mozg_handler() -> None:
+    """Экран правил описывает форматы, отсутствие подсказок и сдачу."""
+    callback = make_callback()
+
+    await rule_mozg(callback)
+
+    assert len(callback.message.answers) == 1
+    rules = callback.message.answers[0]
+    assert "Правила игры «Мозгобойня»" in rules
+    for fragment in ("Чёрный ящик", "Что объединяет?", "Логика и эрудиция"):
+        assert fragment in rules
+    assert "НЕ даёт подсказок" in rules
+    assert "🏳️ Я сдаюсь" in rules
 
 
 # ---------------------------------------------------------------------------

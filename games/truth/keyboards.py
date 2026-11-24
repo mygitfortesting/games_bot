@@ -8,10 +8,11 @@ from aiogram.types import InlineKeyboardMarkup
 from common_keyboards import MainButton, build_menu
 
 TRUTH_TOPICS: dict[str, str] = {
+    # 9 смысловых пар: каждая пара занимает один ряд из двух кнопок.
     "cinema": "🎬 Кино",
     "music": "🎵 Музыка",
-    "ru_lit": "📖 Русская литература",
     "by_lit": "🌾 Белорусская литература",
+    "ru_lit": "📖 Русская литература",
     "by_history": "🏰 История Беларуси",
     "world_history": "🏛 Всемирная история",
     "tech": "💻 IT и технологии",
@@ -19,11 +20,13 @@ TRUTH_TOPICS: dict[str, str] = {
     "space": "🚀 Космос",
     "science": "🌍 Наука и мир",
     "health": "🩺 Здоровье и тело",
+    "food": "🍽 Еда и гастрономия",
     "biohacking": "🧬 Мозг и биохакинг",
     "psychology": "🧠 Психология",
+    "body_language": "🎭 Язык тела и ложь",
+    "sex_relations": "💋 Секс и отношения",
+    "survival": "🏕 Выживание в дикой природе",
     "geek_games": "🎮 Игры и гик-культура",
-    "food": "🍽 Еда и гастрономия",
-    "random": "🎲 Случайная тема",
 }
 
 
@@ -99,14 +102,14 @@ class TruthAnswerButton:
 
 
 def truth_topics_keyboard() -> InlineKeyboardMarkup:
-    """Клавиатура выбора одной из 16 тем викторины."""
+    """Клавиатура выбора одной из 18 тем викторины (9 рядов по 2 кнопки)."""
     topic_buttons = [
         TopicButton(text, topic_id) for topic_id, text in TRUTH_TOPICS.items()
     ]
     return build_menu(
         *topic_buttons,
         MainButton.BACK_TO_MAIN,
-        sizes=(2, 2, 2, 2, 2, 2, 2, 2, 1),
+        sizes=(2, 2, 2, 2, 2, 2, 2, 2, 2, 1),
     )
 
 

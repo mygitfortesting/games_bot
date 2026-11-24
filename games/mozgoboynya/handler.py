@@ -12,6 +12,8 @@ from games.mozgoboynya.ai import MozgRound, check_mozg_attempt, generate_mozg_ro
 from games.mozgoboynya.keyboards import (
     MozgCb,
     mozg_finished_kb,
+    mozg_menu_kb,
+    mozg_rule_kb,
     mozg_solving_kb,
 )
 
@@ -78,9 +80,47 @@ async def _send_question(callback: types.CallbackQuery, state: FSMContext) -> No
 
 @mozg_router.callback_query(F.data == MainCb.LAB_MOZG)
 async def open_mozg(callback: types.CallbackQuery, state: FSMContext) -> None:
-    """Открывает игру из меню: новый вопрос сразу, без промежуточного экрана."""
+    """Открывает стартовый экран «Мозгобойни» с описанием и меню."""
     await callback.answer()
-    await _send_question(callback, state)
+    if not isinstance(callback.message, types.Message):
+        return
+
+    # Новая игра начинается с чистого листа: старый раунд в FSM не нужен.
+    await state.clear()
+    await callback.message.answer(
+        "🧠 <b>Мозгобойня</b>\n\n"
+        "Паб-квиз на эрудицию, скрытые связи, «чёрный ящик» и нестандартную логику.\n\n"
+        "Ведущий даёт яркий вопрос, а ты пишешь свои версии в чат. "
+        "Подсказок не будет — ответ с разбором откроется только при точном "
+        "попадании или по кнопке «🏳️ Я сдаюсь».\n\n"
+        "Готов пошевелить мозгами?",
+        reply_markup=mozg_menu_kb(),
+        parse_mode="HTML",
+    )
+
+
+@mozg_router.callback_query(F.data == MozgCb.RULES)
+async def rule_mozg(callback: types.CallbackQuery) -> None:
+    """Показывает подробные правила «Мозгобойни»."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    await callback.message.answer(
+        "📜 <b>Правила игры «Мозгобойня»</b>\n\n"
+        "1. <b>Форматы вопросов:</b>\n"
+        "📦 «Чёрный ящик» — ведущий описывает предмет или понятие, "
+        "не называя его.\n"
+        "🔗 «Что объединяет?» — несколько фактов с одной скрытой связью.\n"
+        "💡 «Логика и эрудиция» — каверзный вопрос на смекалку и ассоциации.\n\n"
+        "2. <b>Твой ответ:</b> пиши версию прямо в чат текстом, своими словами.\n"
+        "3. <b>Критическое правило:</b> ведущий <b>НЕ даёт подсказок</b>! "
+        "При ошибке он лишь скажет, что версия мимо.\n"
+        "4. <b>Победа или сдача:</b> точный ответ и интересный разбор откроются, "
+        "если ты угадаешь суть ответа или нажмёшь «🏳️ Я сдаюсь».",
+        reply_markup=mozg_rule_kb(),
+        parse_mode="HTML",
+    )
 
 
 @mozg_router.callback_query(F.data == MozgCb.START)

@@ -7,9 +7,14 @@ import pytest
 from aiogram import types
 
 from common_keyboards import MainCb
-from games.truth.ai import TruthRound, _parse_bool, generate_truth_round
+from games.truth.ai import (
+    TOPIC_FOCUS,
+    TruthRound,
+    _parse_bool,
+    _topic_hint,
+    generate_truth_round,
+)
 from games.truth.handler import (
-    SPECIFIC_TOPICS,
     change_topic_menu,
     check_truth_answer,
     next_truth_round,
@@ -94,22 +99,23 @@ def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
 
 
 def test_truth_topics_keyboard_structure() -> None:
-    """Клавиатура тем содержит 16 тем и выход (раскладка 2, 2, 2, 2, 2, 2, 2, 2, 1)."""
+    """Клавиатура тем: 18 тем и выход (раскладка 9 пар + кнопка меню)."""
     markup = truth_topics_keyboard()
     callbacks = get_callback_data(markup)
 
-    # 16 тем + 1 кнопка назад = 17 кнопок
-    assert len(callbacks) == 17
+    # 18 тем + 1 кнопка назад = 19 кнопок
+    assert len(callbacks) == 19
     assert MainCb.MENU_MAIN in callbacks
 
-    # Проверяем, что колбэки всех 16 тем упакованы через TruthTopicCallback
+    # Проверяем, что колбэки всех 18 тем упакованы через TruthTopicCallback
     for topic_id in TRUTH_TOPICS:
         packed = TruthTopicCallback(topic=topic_id).pack()
         assert packed in callbacks
 
-    # Проверяем структуру строк (2, 2, 2, 2, 2, 2, 2, 2, 1)
-    assert len(markup.inline_keyboard) == 9
+    # Проверяем структуру строк (2, 2, 2, 2, 2, 2, 2, 2, 2, 1)
+    assert len(markup.inline_keyboard) == 10
     assert [len(row) for row in markup.inline_keyboard] == [
+        2,
         2,
         2,
         2,
@@ -178,6 +184,36 @@ def test_parse_bool() -> None:
     assert _parse_bool("false") is False
     assert _parse_bool("0") is False
     assert _parse_bool("нет") is False
+
+
+def test_truth_topics_content() -> None:
+    """Новые темы добавлены, а «🎲 Случайная тема» из списка убрана."""
+    titles = list(TRUTH_TOPICS.values())
+
+    assert len(TRUTH_TOPICS) == 18
+    assert "🎲 Случайная тема" not in titles
+    assert "random" not in TRUTH_TOPICS
+
+    new_topics = {
+        "survival": "🏕 Выживание в дикой природе",
+        "sex_relations": "💋 Секс и отношения",
+        "body_language": "🎭 Язык тела и ложь",
+    }
+    assert all(TRUTH_TOPICS[key] == title for key, title in new_topics.items())
+
+
+def test_topic_hint_for_new_topics() -> None:
+    """Новые темы получают уточнение по фокусу в промпте генерации."""
+    for topic in (
+        "🏕 Выживание в дикой природе",
+        "💋 Секс и отношения",
+        "🎭 Язык тела и ложь",
+    ):
+        assert topic in TOPIC_FOCUS
+        assert TOPIC_FOCUS[topic] in _topic_hint(topic)
+
+    # Для остальных тем промпт не меняется.
+    assert _topic_hint("🎬 Кино") == ""
 
 
 async def test_generate_truth_round_success() -> None:
@@ -326,30 +362,6 @@ async def test_select_topic_and_start_round() -> None:
     last_answer = callback.message.answers[-1]
     assert "Правда или ложь?" in last_answer
     assert fake_round.statement in last_answer
-
-
-async def test_select_topic_random() -> None:
-    """Выбор «🎲 Случайная тема» выбирает одну из доступных тем."""
-    fake_round = TruthRound(
-        topic="🏰 История Беларуси",
-        statement="Мирский замок внесен в список ЮНЕСКО.",
-        is_true=True,
-        explanation="Замковый комплекс в Мире включен в список в 2000 году.",
-    )
-    callback = make_callback()
-    state = make_state({})
-    callback_data = TruthTopicCallback(topic="random")
-
-    with patch(
-        "games.truth.handler.generate_truth_round",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ):
-        await select_topic_and_start_round(callback, callback_data, state)
-
-    data = await state.get_data()
-    assert data["truth_topic"] in SPECIFIC_TOPICS
-    assert data["truth_round"]["statement"] == fake_round.statement
 
 
 async def test_next_truth_round_with_topic() -> None:

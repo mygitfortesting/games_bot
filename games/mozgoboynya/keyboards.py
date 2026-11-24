@@ -11,6 +11,7 @@ class MozgCb(StrEnum):
     """Сигналы callback_data игры «Мозгобойня»."""
 
     START = "mozg:start"
+    RULES = "mozg:rules"
     GIVE_UP = "mozg:give_up"
 
 
@@ -18,6 +19,7 @@ class MozgButton(Enum):
     """Кнопки игры: кортеж (текст, callback_data, стиль)."""
 
     START = ("🎲 Запустить раунд", MozgCb.START, None)
+    RULES = ("📜 Правила игры", MozgCb.RULES, None)
     GIVE_UP = ("🏳️ Я сдаюсь", MozgCb.GIVE_UP, "danger")
     NEXT = ("➡️ Следующий вопрос", MozgCb.START, None)
 
@@ -25,6 +27,25 @@ class MozgButton(Enum):
         self.text = text
         self.cb = cb
         self.style = style
+
+
+def mozg_menu_kb() -> InlineKeyboardMarkup:
+    """Стартовое меню игры «Мозгобойня»: старт, правила и главное меню."""
+    return build_menu(
+        MozgButton.START,
+        MozgButton.RULES,
+        MainButton.BACK_TO_MAIN,
+        sizes=(2, 1),
+    )
+
+
+def mozg_rule_kb() -> InlineKeyboardMarkup:
+    """Клавиатура на экране правил: запуск раунда и возврат в меню."""
+    return build_menu(
+        MozgButton.START,
+        MainButton.BACK_TO_MAIN,
+        sizes=(1, 1),
+    )
 
 
 def mozg_solving_kb() -> InlineKeyboardMarkup:
