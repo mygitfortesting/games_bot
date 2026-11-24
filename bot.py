@@ -57,31 +57,24 @@ AI_OVERLOAD_TEXT = (
 async def on_ai_overload(event: types.ErrorEvent) -> bool:
     """Глобальный обработчик ошибок: не даём боту молча виснуть.
 
-    Если все модели из цепочки оказались перегружены и ошибка дошла наверх,
-    честно сообщаем игроку, что можно просто повторить действие.
+    Это ЕДИНСТВЕННОЕ место, откуда пользователь получает сообщение об
+    ошибке нейросети: локальные ``except`` в хендлерах его не дублируют.
     """
     error = event.exception
     logging.getLogger(__name__).warning("Ошибка обработки апдейта: %r", error)
     update = event.update
-    # Сообщение, в ответ на которое можно написать (нажатие кнопки или текст).
-    message = update.message or (
-        update.callback_query.message
-        if update.callback_query is not None
-        and isinstance(update.callback_query.message, types.Message)
-        else None
-    )
-    if message is not None:
-        with contextlib.suppress(TelegramBadRequest):
-            await message.answer(AI_OVERLOAD_TEXT)
-    # Страховка: ошибка могла случиться в хендлере текстового ответа. Тогда
-    # отправляем сообщение прямо в чат — игрок точно увидит ответ.
-    with contextlib.suppress(Exception):
-        message_chat = update.message.chat if update.message is not None else None
-        chat_id: int | None = message_chat.id if message_chat is not None else None
-        if chat_id is None and update.callback_query is not None:
-            chat_id = update.callback_query.from_user.id
-        bot = update.bot
-        if chat_id is not None and isinstance(bot, Bot):
+
+    # Отвечаем ровно один раз: в чат апдейта или напрямую пользователю.
+    if update.message is not None:
+        chat_id: int | None = update.message.chat.id
+    elif update.callback_query is not None:
+        chat_id = update.callback_query.from_user.id
+    else:
+        chat_id = None
+
+    bot = update.bot
+    if chat_id is not None and isinstance(bot, Bot):
+        with contextlib.suppress(Exception):
             await bot.send_message(chat_id, AI_OVERLOAD_TEXT)
     # True — ошибка обработана, aiogram не поднимает её в polling.
     return True

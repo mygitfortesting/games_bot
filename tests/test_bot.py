@@ -1,11 +1,12 @@
 """Unit-тесты хендлеров главного меню из bot.py (без сети)."""
 
 import unittest.mock
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from aiogram import types
+from aiogram import Bot, types
 from aiogram.exceptions import TelegramBadRequest
 
 from bot import (
@@ -237,27 +238,44 @@ def make_error_event(update: MagicMock) -> Any:
     )()
 
 
+def make_bot_mock() -> MagicMock:
+    """Собирает мок Bot: безопасен для isinstance-проверки в bot.py."""
+    bot = MagicMock(spec=Bot)
+    bot.send_message = AsyncMock()
+    return bot
+
+
 async def test_error_handler_replies_to_message_update() -> None:
     """При ошибке бот отвечает игроку понятным текстом про перегрузку ИИ."""
     message = FakeMessage()
+    message.chat = SimpleNamespace(id=101)
     update = MagicMock(spec=types.Update)
     update.message = message
+    update.callback_query = None
+    update.bot = make_bot_mock()
 
     handled = await on_ai_overload(make_error_event(update))  # type: ignore[arg-type]
 
     assert handled is True
-    assert message.answers == [AI_OVERLOAD_TEXT]
+    # Ровно одно сообщение — без дубля из локального except/страховки.
+    update.bot.send_message.assert_awaited_once_with(101, AI_OVERLOAD_TEXT)
 
 
 async def test_error_handler_replies_to_callback_update() -> None:
     """Ошибка в callback-хендлере тоже доносит текст до игрока."""
     message = FakeMessage()
+    callback = make_callback(message, MainCb.LAB_ECHO)
+    callback.from_user = MagicMock(spec=types.User)
+    callback.from_user.id = 202
     update = MagicMock(spec=types.Update)
     update.message = None
-    update.callback_query = make_callback(message, MainCb.LAB_ECHO)
+    update.callback_query = callback
+    update.bot = make_bot_mock()
 
     with unittest.mock.patch.object(types, "Message", create=True, new=FakeMessage):
         handled = await on_ai_overload(make_error_event(update))  # type: ignore[arg-type]
 
     assert handled is True
-    assert message.answers == [AI_OVERLOAD_TEXT]
+    update.bot.send_message.assert_awaited_once_with(202, AI_OVERLOAD_TEXT)
+    # Сообщение под кнопкой не дублирует текст об ошибке.
+    assert message.answers == []

@@ -409,3 +409,75 @@ async def test_start_fort_removes_status_when_ai_fails() -> None:
     assert parent.answers == ["🔮 Старец Фура открывает старинный фолиант..."]
     assert parent.deleted == ["deleted"]
     assert await state.get_state() is None
+
+
+async def test_start_fort_passes_history_and_updates_it() -> None:
+    """История ответов уходит в генератор, но при старте раунда не затирается."""
+    state = make_state(
+        initial_data={"fort_history": ["Тень", "Время"]},
+        initial_state=FortStates.solving.state,
+    )
+    callback = make_callback()
+    fake_round = FortRound(riddle="Загадка", answer="Эхо")
+
+    with patch(
+        "games.fort.handler.generate_fort_riddle",
+        new_callable=AsyncMock,
+        return_value=fake_round,
+    ) as mock_gen:
+        await start_fort(callback, state)
+
+    assert mock_gen.await_args.kwargs["exclude_answers"] == ["Тень", "Время"]
+    data = await state.get_data()
+    assert data["fort_history"] == ["Тень", "Время", "Эхо"]
+
+
+async def test_fort_history_keeps_last_ten_answers() -> None:
+    """История обрезается до 10 последних ответов."""
+    previous = [f"ответ{i}" for i in range(10)]
+    state = make_state(initial_data={"fort_history": previous})
+    callback = make_callback()
+    fake_round = FortRound(riddle="Загадка", answer="новый")
+
+    with patch(
+        "games.fort.handler.generate_fort_riddle",
+        new_callable=AsyncMock,
+        return_value=fake_round,
+    ):
+        await start_fort(callback, state)
+
+    data = await state.get_data()
+    assert data["fort_history"] == previous[1:] + ["новый"]
+
+
+async def test_generate_fort_riddle_forbids_repeats_and_is_creative() -> None:
+    """Запрет на повтор и temperature=1.0 попадают в запрос генерации."""
+    fake_json = {"riddle": "Загадка", "answer": "Эхо"}
+    with patch(
+        "games.fort.ai.ask_ai_json",
+        new_callable=AsyncMock,
+        return_value=fake_json,
+    ) as mock_ai:
+        await generate_fort_riddle(exclude_answers=["Тень", "Время"])
+
+    user_prompt = mock_ai.await_args.args[1]
+    assert "Тень, Время" in user_prompt
+    assert "Придумай нестандартную, редкую метафорическую загадку." in user_prompt
+    assert mock_ai.await_args.kwargs["temperature"] == 1.0
+
+
+async def test_check_fort_attempt_uses_low_temperature() -> None:
+    """Проверка ответа идёт при temperature=0.2 (стабильнее)."""
+    fake_json = {"is_correct": False, "reply": "мимо"}
+    with patch(
+        "games.fort.ai.ask_ai_json",
+        new_callable=AsyncMock,
+        return_value=fake_json,
+    ) as mock_ai:
+        await check_fort_attempt(
+            round_data={"riddle": "r", "answer": "Время"},
+            user_guess="ветер",
+            attempt_num=1,
+        )
+
+    assert mock_ai.await_args.kwargs["temperature"] == 0.2

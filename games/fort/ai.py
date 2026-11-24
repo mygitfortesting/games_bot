@@ -76,12 +76,25 @@ def _parse_bool(value: object) -> bool:
     return bool(value)
 
 
-async def generate_fort_riddle() -> FortRound:
-    """Запрашивает у языковой модели новую загадку Старца Фура с ретраем."""
+async def generate_fort_riddle(exclude_answers: list[str] | None = None) -> FortRound:
+    """Запрашивает у языковой модели новую загадку Старца Фура с ретраем.
+
+    ``exclude_answers`` — ответы уже сыгранных загадок: их и похожие на них
+    образы модель загадывать не должна, иначе раунды повторяются.
+    """
+    user_prompt = "Загадай новую образную загадку Старца Фура для форта Боярд."
+    if exclude_answers:
+        user_prompt += (
+            f"\nЗапрещено загадывать эти ответы и похожие на них образы: "
+            f"{', '.join(exclude_answers)}. "
+            f"Придумай нестандартную, редкую метафорическую загадку."
+        )
+
     for attempt in range(2):
         data = await ask_ai_json(
             SYSTEM_FORT_GEN_PROMPT,
-            "Загадай новую образную загадку Старца Фура для форта Боярд.",
+            user_prompt,
+            temperature=1.0,
         )
         try:
             return FortRound(
@@ -109,7 +122,7 @@ async def check_fort_attempt(
     )
 
     for attempt in range(2):
-        data = await ask_ai_json(SYSTEM_FORT_CHECK_PROMPT, user_prompt)
+        data = await ask_ai_json(SYSTEM_FORT_CHECK_PROMPT, user_prompt, temperature=0.2)
         try:
             is_true_val = data.get("is_true", data.get("is_correct"))
             return FortVerdict(

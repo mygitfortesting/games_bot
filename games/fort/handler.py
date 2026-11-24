@@ -20,6 +20,9 @@ from games.fort.keyboards import (
 
 fort_router = Router(name="fort")
 
+# Сколько последних ответов держим в истории: их Старец не загадывает повторно.
+FORT_HISTORY_LIMIT = 10
+
 
 async def _answer_round[RoundT](
     status_message: types.Message,
@@ -72,14 +75,24 @@ async def start_fort(callback: types.CallbackQuery, state: FSMContext) -> None:
     if not isinstance(callback.message, types.Message):
         return
 
+    # История живёт в FSM между раундами игры: новый старт её не затирает.
+    history: list[str] = list((await state.get_data()).get("fort_history") or [])
+
     status_message = await callback.message.answer(
         "🔮 Старец Фура открывает старинный фолиант..."
     )
-    round_data: FortRound = await _answer_round(status_message, generate_fort_riddle)
+    round_data: FortRound = await _answer_round(
+        status_message,
+        lambda: generate_fort_riddle(exclude_answers=history),
+    )
+
+    # Пополняем историю только реально заданным ответом, не сдвигая старые.
+    history = [*history, round_data.answer][-FORT_HISTORY_LIMIT:]
 
     await state.update_data(
         fort_round=asdict(round_data),
         attempts=0,
+        fort_history=history,
     )
     await state.set_state(FortStates.solving)
 

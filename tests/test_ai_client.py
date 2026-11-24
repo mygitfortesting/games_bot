@@ -15,7 +15,12 @@ from games.courage.ai import (
     generate_courage_round,
 )
 from games.echo.ai import EchoRound, generate_echo_round
-from services.ai_client import AI_TIMEOUT_SECONDS, _model_chain, ask_ai_json
+from services.ai_client import (
+    AI_TIMEOUT_SECONDS,
+    DEFAULT_FALLBACK_MODELS,
+    _model_chain,
+    ask_ai_json,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -94,6 +99,7 @@ async def test_ask_ai_json_uses_no_sdk_retries_and_short_timeout(
 def make_status_error(status: int) -> openai.APIStatusError:
     """Создаёт ошибку SDK с нужным HTTP-статусом (503 / 429 / 404)."""
     error_cls = {
+        400: openai.BadRequestError,
         404: openai.NotFoundError,
         429: openai.RateLimitError,
         503: openai.InternalServerError,
@@ -130,12 +136,12 @@ async def test_ask_ai_json_falls_back_on_overload(mock_openai_cls) -> None:
     ]
 
 
-@pytest.mark.parametrize("status", [429, 404])
+@pytest.mark.parametrize("status", [429, 404, 400])
 @patch("services.ai_client.AsyncOpenAI")
 async def test_ask_ai_json_falls_back_on_other_statuses(
     mock_openai_cls, status: int
 ) -> None:
-    """429 и 404 тоже сразу переключают на следующую модель."""
+    """429, 404 и 400 (нет json_object/system) сразу переключают модель."""
     client = mock_openai_cls.return_value
     client.chat.completions.create = AsyncMock(
         side_effect=[
@@ -159,6 +165,39 @@ async def test_ask_ai_json_reraises_when_all_models_busy(mock_openai_cls) -> Non
         1 if os.getenv("BACKUP_AI_API_KEY", "").strip() else 0
     )
     assert client.chat.completions.create.await_count == expected_calls
+
+
+@patch("services.ai_client.AsyncOpenAI")
+async def test_ask_ai_json_passes_temperature(mock_openai_cls) -> None:
+    """temperature пробрасывается в запрос, по умолчанию — 0.8."""
+    client = mock_openai_cls.return_value
+    client.chat.completions.create = AsyncMock(
+        return_value=FakeCompletion(json.dumps({"ok": True}))
+    )
+    await ask_ai_json("system", "user")
+    assert client.chat.completions.create.await_args.kwargs["temperature"] == 0.8
+
+    await ask_ai_json("system", "user", temperature=0.2)
+    assert client.chat.completions.create.await_args.kwargs["temperature"] == 0.2
+
+
+def test_default_fallback_models_order() -> None:
+    """Самые быстрые модели с квотой 500/день идут первыми."""
+    assert DEFAULT_FALLBACK_MODELS.split(",")[:2] == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
+
+
+def test_default_fallback_models_contains_all_five() -> None:
+    """В дефолтной цепочке ровно пять моделей, как в ТЗ."""
+    assert DEFAULT_FALLBACK_MODELS.split(",") == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemma-4-26b-a4b-it",
+        "gemma-4-31b-it",
+        "gemini-3.8-flash",
+    ]
 
 
 @patch("games.echo.ai.ask_ai_json", new_callable=AsyncMock)
