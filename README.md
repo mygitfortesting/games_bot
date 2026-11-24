@@ -2,7 +2,8 @@
 
 Учебный проект на **Python 3.12+** и **aiogram 3**: Telegram-бот с психологическими
 играми в стиле провокативной терапии (школа Фрэнка Фарелли). Сценарии генерирует
-и оценивает LLM через **OpenRouter API** (клиент совместим с OpenAI SDK).
+и оценивает LLM через OpenAI-совместимые API: основной провайдер (Google AI Studio)
+и два бесплатных резерва — OpenRouter и Mistral AI (переключаются автоматически).
 
 ## Игровые режимы
 
@@ -40,7 +41,7 @@ study_bot/
 ├── bot.py                  # точка входа: Dispatcher, команды, главное меню, роутеры
 ├── common_keyboards.py     # общие кнопки (MainCb, MainButton) и хелперы сборки клавиатур
 ├── services/
-│   ├── ai_client.py        # единый AI-клиент: ask_ai_json() поверх OpenRouter
+│   ├── ai_client.py        # единый AI-клиент: ask_ai_json() поверх OpenAI-совместимых API
 │   └── analytics.py        # TelegramLogMiddleware: тихая лента событий в приватный канал
 ├── games/
 │   ├── echo/               # игра «🪞 Эхо-механизм»
@@ -93,6 +94,14 @@ BOT_TOKEN=токен_вашего_бота_от_BotFather
 AI_API_KEY=ключ_OpenRouter
 AI_BASE_URL=https://openrouter.ai/api/v1
 AI_MODEL=название_модели_например_openai/gpt-4o-mini
+# необязательно: резервный провайдер #1 (OpenRouter)
+# BACKUP_AI_API_KEY=ключ_OpenRouter
+# BACKUP_AI_BASE_URL=https://openrouter.ai
+# BACKUP_AI_MODEL=openrouter/free
+# необязательно: резервный провайдер #2 (Mistral AI)
+# BACKUP2_AI_API_KEY=ключ_Mistral
+# BACKUP2_AI_BASE_URL=https://api.mistral.ai/v1
+# BACKUP2_AI_MODEL=mistral-small-latest
 # необязательно: ID приватного канала/чата для тихой ленты событий
 # (без него лента работает в тихом режиме и ничего не отправляет)
 LOG_CHAT_ID=-1001234567890

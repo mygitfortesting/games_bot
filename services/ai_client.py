@@ -1,4 +1,4 @@
-"""Единый AI-клиент проекта: основной Google AI Studio + резервный OpenRouter."""
+"""Единый AI-клиент: Google AI Studio -> резерв OpenRouter -> резерв Mistral AI."""
 
 import json
 import logging
@@ -31,8 +31,11 @@ UNAVAILABLE_ERRORS: tuple[type[Exception], ...] = (
 )
 
 AI_TIMEOUT_SECONDS = 20.0
-DEFAULT_BACKUP_BASE_URL = "https://openrouter.ai"
+DEFAULT_PRIMARY_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+DEFAULT_BACKUP_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_BACKUP_MODEL = "openrouter/free"
+DEFAULT_BACKUP2_BASE_URL = "https://api.mistral.ai/v1"
+DEFAULT_BACKUP2_MODEL = "mistral-small-latest"
 
 
 def _model_chain() -> list[str]:
@@ -132,7 +135,7 @@ async def ask_ai_json(
     *,
     temperature: float = 0.8,
 ) -> dict[str, Any]:
-    """Отправляет запрос к ИИ (Google AI Studio -> резерв OpenRouter) и парсит JSON."""
+    """Запрос к ИИ (Google AI Studio -> резерв OpenRouter -> резерв Mistral) в JSON."""
     models = _model_chain()
     if not models:
         raise RuntimeError("Не задана переменная окружения AI_MODEL")
@@ -141,7 +144,7 @@ async def ask_ai_json(
     result, last_error = await _try_provider(
         provider_name="primary",
         api_key=os.getenv("AI_API_KEY", "").strip(),
-        base_url=os.getenv("AI_BASE_URL", "").strip(),
+        base_url=(os.getenv("AI_BASE_URL") or DEFAULT_PRIMARY_BASE_URL).strip(),
         models=models,
         system_prompt=system_prompt,
         user_prompt=user_prompt,
@@ -176,6 +179,33 @@ async def ask_ai_json(
             last_error = backup_error
     else:
         logger.warning("Backup provider skipped: BACKUP_AI_API_KEY is empty")
+
+    # 3. Второй резервный провайдер (Mistral AI).
+    backup2_key = os.getenv("BACKUP2_AI_API_KEY", "").strip()
+    if backup2_key:
+        backup2_url = (
+            os.getenv("BACKUP2_AI_BASE_URL") or DEFAULT_BACKUP2_BASE_URL
+        ).strip()
+        backup2_models = [
+            m.strip()
+            for m in (os.getenv("BACKUP2_AI_MODEL") or DEFAULT_BACKUP2_MODEL).split(",")
+            if m.strip()
+        ]
+        backup2_result, backup2_error = await _try_provider(
+            provider_name="backup2",
+            api_key=backup2_key,
+            base_url=backup2_url,
+            models=backup2_models,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=temperature,
+        )
+        if backup2_result is not None:
+            return backup2_result
+        if backup2_error is not None:
+            last_error = backup2_error
+    else:
+        logger.warning("Second backup provider skipped: BACKUP2_AI_API_KEY is empty")
 
     if last_error is not None:
         raise last_error

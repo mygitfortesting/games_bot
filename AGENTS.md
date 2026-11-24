@@ -5,7 +5,8 @@
 - Для новых задач читай только `AGENTS.md` и те файлы, которые явно упомянуты в запросе; не перечитывай весь проект без необходимости.
 
 Учебный Telegram-бот на **Python 3.12+** и **aiogram 3** («Провокативная лаборатория»).
-Игры: «🪞 Эхо-механизм» и «🥷 Тренажёр смелости». Генерация и оценка — через OpenRouter API
+Игры: «🪞 Эхо-механизм» и «🥷 Тренажёр смелости». Генерация и оценка — через
+OpenAI-совместимые API (основной Google AI Studio + резервы OpenRouter и Mistral AI)
 (клиент совместим с OpenAI SDK).
 
 ## Архитектура: по фичам, а не по слоям
@@ -28,6 +29,12 @@ games/<game_name>/
   `ask_ai_json(system_prompt, user_prompt) -> dict`. Создаёт `AsyncOpenAI` с
   переменными `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, дважды ретраит запрос и
   вырезает JSON из ответа модели (лишний текст вокруг `{...}` допустим).
+  Если основной провайдер (Google AI Studio) недоступен, запрос уходит в резервы
+  по цепочке: OpenRouter (`BACKUP_AI_API_KEY`, `BACKUP_AI_BASE_URL`,
+  `BACKUP_AI_MODEL`) и затем Mistral AI (`BACKUP2_AI_API_KEY`,
+  `BACKUP2_AI_BASE_URL`, `BACKUP2_AI_MODEL`; по умолчанию
+  `https://api.mistral.ai/v1` и `mistral-small-latest`). Все переменные
+  `BACKUP*` опциональны.
   Игры **не создают свои клиенты** — только вызывают `ask_ai_json`.
 - `services/analytics.py` — **тихая лента событий**: `TelegramLogMiddleware(BaseMiddleware)`
   подключён в `bot.py` через `dp.update.outer_middleware(...)`, распознаёт команду

@@ -17,6 +17,8 @@ from games.courage.ai import (
 from games.echo.ai import EchoRound, generate_echo_round
 from services.ai_client import (
     AI_TIMEOUT_SECONDS,
+    DEFAULT_BACKUP2_BASE_URL,
+    DEFAULT_BACKUP2_MODEL,
     DEFAULT_FALLBACK_MODELS,
     _model_chain,
     ask_ai_json,
@@ -93,7 +95,7 @@ async def test_ask_ai_json_uses_no_sdk_retries_and_short_timeout(
     await ask_ai_json("system", "user")
     kwargs = mock_openai_cls.call_args.kwargs
     assert kwargs["max_retries"] == 0
-    assert kwargs["timeout"] == AI_TIMEOUT_SECONDS == 10.0
+    assert kwargs["timeout"] == AI_TIMEOUT_SECONDS == 20.0
 
 
 def make_status_error(status: int) -> openai.APIStatusError:
@@ -115,6 +117,20 @@ def _default_models(monkeypatch: pytest.MonkeyPatch) -> None:
     """Задаёт основную модель и стандартную цепочку запасных для тестов."""
     monkeypatch.setenv("AI_MODEL", "primary-model")
     monkeypatch.delenv("AI_FALLBACK_MODELS", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Изолирует тесты от ключей/URL резервных провайдеров из окружения."""
+    for name in (
+        "BACKUP_AI_API_KEY",
+        "BACKUP_AI_BASE_URL",
+        "BACKUP_AI_MODEL",
+        "BACKUP2_AI_API_KEY",
+        "BACKUP2_AI_BASE_URL",
+        "BACKUP2_AI_MODEL",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 @patch("services.ai_client.AsyncOpenAI")
@@ -160,11 +176,38 @@ async def test_ask_ai_json_reraises_when_all_models_busy(mock_openai_cls) -> Non
     client.chat.completions.create = AsyncMock(side_effect=make_status_error(503))
     with pytest.raises(openai.InternalServerError):
         await ask_ai_json("system", "user")
-    # Все модели основной цепочки + резервный провайдер (если задан BACKUP_AI_API_KEY).
+    # Все модели основной цепочки + резервные провайдеры (если их ключи заданы).
     expected_calls = len(_model_chain()) + (
         1 if os.getenv("BACKUP_AI_API_KEY", "").strip() else 0
     )
+    expected_calls += 1 if os.getenv("BACKUP2_AI_API_KEY", "").strip() else 0
     assert client.chat.completions.create.await_count == expected_calls
+
+
+@patch("services.ai_client.AsyncOpenAI")
+async def test_ask_ai_json_falls_back_to_second_backup(
+    mock_openai_cls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Если основная цепочка и OpenRouter упали, запрос уходит в Mistral AI."""
+    monkeypatch.setenv("BACKUP_AI_API_KEY", "backup-key")
+    monkeypatch.setenv("BACKUP2_AI_API_KEY", "backup2-key")
+    client = mock_openai_cls.return_value
+    client.chat.completions.create = AsyncMock(
+        side_effect=[
+            *(make_status_error(503) for _ in _model_chain()),
+            make_status_error(503),  # первый резерв (OpenRouter)
+            FakeCompletion(json.dumps({"ok": True})),  # второй резерв (Mistral)
+        ]
+    )
+    assert await ask_ai_json("system", "user") == {"ok": True}
+    assert client.chat.completions.create.await_count == len(_model_chain()) + 2
+    last_kwargs = mock_openai_cls.call_args.kwargs
+    assert last_kwargs["api_key"] == "backup2-key"
+    assert last_kwargs["base_url"] == DEFAULT_BACKUP2_BASE_URL
+    assert (
+        client.chat.completions.create.await_args.kwargs["model"]
+        == DEFAULT_BACKUP2_MODEL
+    )
 
 
 @patch("services.ai_client.AsyncOpenAI")
