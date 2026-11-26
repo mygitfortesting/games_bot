@@ -164,12 +164,16 @@ def test_sql_buttons_declare_required_texts() -> None:
         SqlButton.SHOW_ANSWER.text,
         SqlButton.NEXT_IN_TOPIC.text,
         SqlButton.SAVE.text,
-        MainButton.BACK_TO_IT.text,
-    } <= {button.text for button in SqlButton} | {button.text for button in MainButton}
+        SqlButton.BACK_TO_SQL_MENU.text,
+    } <= {button.text for button in SqlButton}
     # «🗄 SQL-тренажёр» открывается сигналом меню, а не стартом раунда.
     assert MainButton.IT_SQL.cb == MainCb.IT_SQL
     assert SqlButton.START.cb == SqlCb.START != MainCb.IT_SQL
     assert MainButton.BACK_TO_IT.cb == MainCb.MENU_IT_GAMES
+    # Возврат в меню игры — строковый сигнал, а не кортеж из MainButton.
+    assert SqlButton.BACK_TO_SQL_MENU.cb == MainCb.IT_SQL
+    assert SqlButton.BACK_TO_SQL_MENU.cb == MainButton.IT_SQL.cb
+    assert not SqlButton.BACK_TO_SQL_MENU.cb.startswith("(")
 
 
 def test_it_menu_lists_qa_then_sql() -> None:
@@ -194,7 +198,7 @@ def test_sql_finished_kb_hides_save_button_for_players() -> None:
     callbacks = callbacks_of(sql_finished_kb())
 
     assert SqlCb.SAVE not in callbacks
-    assert {SqlCb.START, SqlCb.TOPICS, MainCb.MENU_IT_GAMES} <= callbacks
+    assert {SqlCb.START, SqlCb.TOPICS, MainCb.IT_SQL} <= callbacks
 
 
 def test_sql_finished_kb_shows_save_button_for_admin() -> None:
@@ -204,7 +208,7 @@ def test_sql_finished_kb_shows_save_button_for_admin() -> None:
         SqlCb.SAVE,
         SqlCb.START,
         SqlCb.TOPICS,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_SQL,
     }
     assert SqlButton.SAVE.text in texts_of(admin_markup)
 
@@ -214,7 +218,7 @@ def test_sql_finished_kb_shows_save_button_for_admin() -> None:
         SqlCb.NEXT,
         SqlCb.START,
         SqlCb.TOPICS,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_SQL,
     }
     # Повторно отправленная задача помечает кнопку как «✅ Сохранено».
     saved_markup = sql_finished_kb(can_save=True, saved=True)
@@ -228,13 +232,13 @@ def test_sql_solving_kb_adds_next_only_in_topic() -> None:
     assert callbacks_of(sql_solving_kb()) == {
         SqlCb.SHOW_ANSWER,
         SqlCb.START,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_SQL,
     }
     assert callbacks_of(sql_solving_kb(in_topic=True)) == {
         SqlCb.SHOW_ANSWER,
         SqlCb.NEXT,
         SqlCb.START,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_SQL,
     }
 
 
@@ -246,12 +250,12 @@ def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
     assert rows == [
         ["1", "2", "3", "4", "5", "6"],
         [SqlButton.START.text],
-        [MainButton.BACK_TO_IT.text],
+        [SqlButton.BACK_TO_SQL_MENU.text],
     ]
     assert callbacks_of(markup) == {
         *(SqlTopicCallback(index=index).pack() for index in range(len(SQL_TOPICS))),
         SqlCb.START,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_SQL,
     }
 
 
@@ -429,7 +433,7 @@ async def test_ask_task_excludes_previous_tasks(
         SqlCb.SHOW_ANSWER,
         SqlCb.NEXT,
         SqlCb.START,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_SQL,
     }
     state.clear.assert_not_awaited()
 

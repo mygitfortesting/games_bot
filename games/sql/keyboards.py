@@ -9,6 +9,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from common_keyboards import (
     ButtonSpec,
     MainButton,
+    MainCb,
     add_button,
     add_number_buttons,
     build_menu,
@@ -44,13 +45,15 @@ class SqlButton(Enum):
     START = ("🎲 Случайная задача", SqlCb.START, None)
     TOPICS = ("📚 Выбрать тему", SqlCb.TOPICS, None)
     RULES = ("📜 Правила игры", SqlCb.RULES, None)
-    SHOW_ANSWER = ("📖 Показать эталон", SqlCb.SHOW_ANSWER, "primary")
+    SHOW_ANSWER = ("📖 Показать ответ", SqlCb.SHOW_ANSWER, "primary")
     SAVE = ("💾 В копилку", SqlCb.SAVE, "success")
     SAVED = ("✅ Сохранено", SqlCb.SAVE, None)
     # Следующая задача внутри закреплённой темы.
     NEXT_IN_TOPIC = ("➡️ Ещё по теме", SqlCb.NEXT, None)
-    # Возврат в раздел — общая кнопка MainButton.BACK_TO_IT, локальный дубль не нужен.
-    BACK_TO_SQL_MENU = ("⬅️ К SQL меню", MainButton.IT_SQL, None)
+    # Возврат на стартовый экран самой игры (открывается сигналом MainCb.IT_SQL).
+    # В cb кладём именно строковый сигнал, а не Enum MainButton: иначе в
+    # callback_data уйдёт кортеж ("('🗄 SQL-тренажёр', ...)") и кнопка сломается.
+    BACK_TO_SQL_MENU = ("⬅️ К SQL меню", MainCb.IT_SQL, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
