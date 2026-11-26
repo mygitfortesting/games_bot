@@ -50,6 +50,7 @@ class SqlButton(Enum):
     # Следующая задача внутри закреплённой темы.
     NEXT_IN_TOPIC = ("➡️ Ещё по теме", SqlCb.NEXT, None)
     # Возврат в раздел — общая кнопка MainButton.BACK_TO_IT, локальный дубль не нужен.
+    BACK_TO_SQL_MENU = ("⬅️ К SQL меню", MainButton.IT_SQL, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -78,7 +79,7 @@ def sql_topics_kb(total: int) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     add_number_buttons(builder, total, SqlTopicCallback)
     add_button(builder, SqlButton.START)
-    add_button(builder, MainButton.BACK_TO_IT)
+    add_button(builder, SqlButton.BACK_TO_SQL_MENU)
     builder.adjust(*number_rows(total), 1, 1)
     return builder.as_markup()
 
@@ -98,7 +99,7 @@ def sql_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
     buttons: list[ButtonSpec] = [SqlButton.SHOW_ANSWER]
     if in_topic:
         buttons.append(SqlButton.NEXT_IN_TOPIC)
-    buttons.extend((SqlButton.START, MainButton.BACK_TO_IT))
+    buttons.extend((SqlButton.START, SqlButton.BACK_TO_SQL_MENU))
     return build_menu(*buttons, sizes=(2, 2))
 
 
@@ -120,7 +121,7 @@ def sql_finished_kb(
         add_button(builder, SqlButton.NEXT_IN_TOPIC)
     add_button(builder, SqlButton.START)
     add_button(builder, SqlButton.TOPICS)
-    add_button(builder, MainButton.BACK_TO_IT)
+    add_button(builder, SqlButton.BACK_TO_SQL_MENU)
     # «🎲 Случайная задача» и «📚 Выбрать тему» стоят в одном ряду.
     rows: list[int] = []
     if can_save:
