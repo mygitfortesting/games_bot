@@ -34,6 +34,8 @@ from games.mozgoboynya.keyboards import MozgCb
 from games.qa.ai import QaQuestion
 from games.qa.keyboards import QaCb
 from games.riddle.keyboards import RiddleCb
+from games.sql.ai import SQL_TOPICS, SqlTask
+from games.sql.keyboards import SqlCb
 
 
 class MenuMessage(FakeMessage):
@@ -246,6 +248,7 @@ def make_error_event(update: MagicMock) -> Any:
 # Игровые сигналы раунда: ни один не должен совпасть с сигналом меню.
 GAME_CALLBACKS: tuple[object, ...] = (
     QaCb,
+    SqlCb,
     FortCb,
     RiddleCb,
     MozgCb,
@@ -394,6 +397,43 @@ async def test_dispatcher_routes_it_game_signal_to_start_screen(
     generate_mock.assert_not_awaited()
     sent_texts = _user_texts(raw_texts)
     assert any("Тренажёр собеседования" in text for text in sent_texts)
+
+
+async def test_dispatcher_routes_sql_start_to_task(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SqlCb.START на реальном Dispatcher запускает задачу, а не экран игры."""
+    task = SqlTask(
+        topic=SQL_TOPICS[1],
+        task_type="🐞 Найди баг в запросе",
+        prompt_text="Найди баг в JOIN по orders",
+        answer="<code>SELECT 1;</code>",
+    )
+    generate_mock = AsyncMock(return_value=task)
+    monkeypatch.setattr("games.sql.handler.generate_sql_task", generate_mock)
+
+    raw_texts = await _feed_callback(SqlCb.START, monkeypatch)
+
+    generate_mock.assert_awaited_once()
+    sent_texts = _user_texts(raw_texts)
+    assert sent_texts, f"бот ничего не отправил: {raw_texts}"
+    assert any(task.prompt_text in text for text in sent_texts)
+    assert all("Практика SQL" not in text for text in sent_texts)
+
+
+async def test_dispatcher_routes_sql_open_to_start_screen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """MainCb.IT_SQL открывает экран игры без генерации задачи."""
+    generate_mock = AsyncMock()
+    monkeypatch.setattr("games.sql.handler.generate_sql_task", generate_mock)
+
+    raw_texts = await _feed_callback(MainCb.IT_SQL, monkeypatch)
+
+    generate_mock.assert_not_awaited()
+    sent_texts = _user_texts(raw_texts)
+    assert any("SQL-тренажёр (PostgreSQL)" in text for text in sent_texts)
+    assert all(SQL_TOPICS[0] not in text for text in sent_texts)
 
 
 def make_bot_mock() -> MagicMock:

@@ -53,6 +53,7 @@ from games.fort.keyboards import FortButton
 from games.mozgoboynya.keyboards import MozgButton
 from games.qa.keyboards import QaButton, QaTopicCallback
 from games.riddle.keyboards import RiddleButton
+from games.sql.keyboards import SqlButton, SqlTopicCallback
 from games.truth.keyboards import TruthAnswerCallback, TruthButton, TruthTopicCallback
 
 logger = logging.getLogger(__name__)
@@ -70,6 +71,7 @@ BUTTON_ENUMS: tuple[Iterable[ButtonSpec], ...] = (
     FortButton,
     MozgButton,
     QaButton,
+    SqlButton,
 )
 
 CALLBACK_TITLES: dict[str, str] = {}
@@ -86,6 +88,7 @@ PARAM_TITLES: dict[type[CallbackData], str] = {
     TruthAnswerCallback: "✅❌ Ответ в Правде или лжи: {choice_text}",
     EchoCallback: "🪞 Выбор паттерна в Эхо: вариант {choice_text}",
     QaTopicCallback: "📚 Выбор темы в QA по базе знаний",
+    SqlTopicCallback: "📚 Выбор темы в SQL-тренажёре",
 }
 
 # Ответ «Правда или ложь» словами: названия берём из кнопок TruthButton.
@@ -118,6 +121,7 @@ GAME_LAUNCHES: dict[str, str] = {
         MainButton.LAB_FORT,
         MainButton.LAB_MOZG,
         MainButton.QA_KB,
+        MainButton.IT_SQL,
     )
 }
 

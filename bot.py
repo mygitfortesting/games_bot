@@ -33,6 +33,7 @@ from games.mozgoboynya.handler import mozg_router
 from games.qa.handler import qa_router
 from games.riddle.handler import riddle_router
 from games.riddle.keyboards import riddle_menu_kb
+from games.sql.handler import sql_router
 from games.truth.handler import truth_router
 from games.truth.keyboards import truth_topics_keyboard
 from services.analytics import TelegramLogMiddleware
@@ -98,6 +99,7 @@ dp.include_router(riddle_router)
 dp.include_router(fort_router)
 dp.include_router(mozg_router)
 dp.include_router(qa_router)
+dp.include_router(sql_router)
 
 # Конфигурация экранов, открываемых по callback: callback_data → (текст, фабрика клавиатуры).
 MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]] = {
@@ -227,7 +229,9 @@ async def cmd_help(message: types.Message) -> None:
         "🧠 <b>Мозгобойня</b> — паб-квиз на эрудицию, скрытые связи, "
         "«чёрный ящик» и нестандартную логику без единого намёка.\n\n"
         "🐞 <b>QA по базе знаний</b> — вопросы с собеседования и кейсы "
-        "по конспекту QA с разбором ответа до уровня Senior QA."
+        "по конспекту QA с разбором ответа до уровня Senior QA.\n\n"
+        "🗄 <b>SQL-тренажёр</b> — практика PostgreSQL: написание запросов, "
+        "поиск багов, предсказание результата и разбор краевых случаев."
     )
     await message.answer(
         help_text,

@@ -1,0 +1,391 @@
+"""Хендлеры игры «🗄 SQL-тренажёр» — задачи по PostgreSQL с проверкой ответа."""
+
+import contextlib
+import html
+import os
+from dataclasses import asdict
+
+from aiogram import F, Router, types
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+
+from common_keyboards import MainCb
+from games.common import append_history, load_history, run_with_status
+from games.sql.ai import (
+    SQL_TOPICS,
+    SqlTask,
+    SqlVerdict,
+    check_sql_answer,
+    generate_sql_task,
+    verdict_label,
+)
+from games.sql.keyboards import (
+    SqlButton,
+    SqlCb,
+    SqlTopicCallback,
+    sql_finished_kb,
+    sql_menu_kb,
+    sql_rule_kb,
+    sql_solving_kb,
+    sql_topics_kb,
+)
+from services.ai_client import format_model_footer
+
+sql_router = Router(name="sql")
+
+# Текст сообщения-заглушки, пока модель придумывает задачу.
+PREPARING_TEXT = "⏳ Готовлю задачу по PostgreSQL..."
+
+# Ключи FSM: текущий раунд, история задач, признак раскрытого эталона и последний разбор.
+ROUND_KEY = "sql_round"
+HISTORY_KEY = "sql_history"
+ANSWER_SHOWN_KEY = "sql_answer_shown"
+REVIEW_KEY = "sql_last_review"
+# Список названий тем в том же порядке, в каком они показаны кнопками-номерами.
+TOPICS_KEY = "sql_topics_list"
+# Закреплённая тема: пока она задана, «➡️ Ещё по теме» спрашивает ту же тему.
+PINNED_TOPIC_KEY = "sql_pinned_topic"
+# История условий задач: не даёт повторяться задачам.
+TASKS_HISTORY_KEY = "sql_task_history"
+
+# Отказ, если не задан канал для сохранения карточек.
+NO_SAVE_CHAT_TEXT = (
+    "Не задан QA_SAVE_CHAT_ID или LOG_CHAT_ID — сохранять карточки некуда"
+)
+# Тег первой строки карточки: по нему удобно искать задачи копилки в канале.
+SAVE_CARD_TAG = "#sql_база"
+
+
+def _is_admin(user_id: int | None) -> bool:
+    """Правда ли, что нажал владелец бота (сравнение с ``ADMIN_ID``)."""
+    admin_id = os.getenv("ADMIN_ID", "").strip()
+    return bool(admin_id) and user_id is not None and str(user_id) == admin_id
+
+
+def _save_chat_id() -> str:
+    """ID канала для копилки: отдельный ``QA_SAVE_CHAT_ID`` или ``LOG_CHAT_ID``."""
+    return (os.getenv("QA_SAVE_CHAT_ID") or os.getenv("LOG_CHAT_ID") or "").strip()
+
+
+def _save_card(round_data: dict, last_review: str) -> str:
+    """Собирает HTML-карточку задачи для отправки в канал-копилку."""
+    card = (
+        f"{SAVE_CARD_TAG}\n"
+        f"🗄 <b>Тема:</b> {round_data.get('topic', '')}\n"
+        f"🎯 <b>Формат:</b> {round_data.get('task_type', '')}\n\n"
+        f"❓ <b>Задача:</b>\n{round_data.get('prompt_text', '')}\n\n"
+        f"📖 <b>Эталон:</b>\n{round_data.get('answer', '')}"
+    )
+    if last_review:
+        card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{last_review}"
+    return card
+
+
+class SqlStates(StatesGroup):
+    """Состояния FSM для игры «SQL-тренажёр»."""
+
+    answering = State()
+
+
+async def _ask_task(
+    callback: types.CallbackQuery,
+    state: FSMContext,
+    topic: str | None = None,
+) -> None:
+    """Генерирует новую задачу по выбранной или случайной теме."""
+    if not isinstance(callback.message, types.Message):
+        return
+
+    data = await state.get_data()
+    history = load_history(data, HISTORY_KEY)
+    asked = load_history(data, TASKS_HISTORY_KEY)
+
+    status_message = await callback.message.answer(PREPARING_TEXT)
+    task: SqlTask = await run_with_status(
+        status_message,
+        lambda: generate_sql_task(topic, exclude_tasks=asked),
+    )
+
+    await state.update_data(
+        {
+            ROUND_KEY: asdict(task),
+            ANSWER_SHOWN_KEY: False,
+            REVIEW_KEY: "",
+            HISTORY_KEY: append_history(history, task.topic),
+            TASKS_HISTORY_KEY: append_history(asked, task.prompt_text),
+        }
+    )
+    await state.set_state(SqlStates.answering)
+
+    in_topic = bool(data.get(PINNED_TOPIC_KEY))
+    await callback.message.answer(
+        f"🗄 <b>{html.escape(task.task_type)}</b>\n"
+        f"Тема: «{html.escape(task.topic)}»\n\n"
+        f"{task.prompt_text}\n\n"
+        "Напиши свой ответ в чат сообщением:"
+        f"{format_model_footer(task.model_name)}",
+        reply_markup=sql_solving_kb(in_topic=in_topic),
+        parse_mode="HTML",
+    )
+
+
+async def _send_reference(
+    message: types.Message,
+    state: FSMContext,
+    round_data: dict,
+    user_id: int | None,
+) -> None:
+    """Показывает эталон и снимает режим ожидания ответа."""
+    await state.set_state(None)
+    await state.update_data({ANSWER_SHOWN_KEY: True})
+    pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
+    await message.answer(
+        f"📖 <b>Эталон</b>\n\n{round_data.get('answer', '')}",
+        reply_markup=sql_finished_kb(
+            can_save=_is_admin(user_id),
+            in_topic=bool(pinned_topic),
+        ),
+        parse_mode="HTML",
+    )
+
+
+@sql_router.callback_query(F.data == MainCb.IT_SQL)
+async def open_sql(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Открывает стартовый экран игры «SQL-тренажёр»."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    # Старый раунд закрываем, историю задач сохраняем: она защищает от повторов.
+    await state.update_data({ROUND_KEY: None, ANSWER_SHOWN_KEY: False})
+    await state.set_state(None)
+    await callback.message.answer(
+        "🗄 <b>SQL-тренажёр (PostgreSQL)</b>\n\n"
+        "Практика SQL на диалекте PostgreSQL: схема таблиц и бизнес-условие, "
+        "поиск бага в запросе или предсказание результата операции.\n\n"
+        "«🎲 Случайная задача» — любая тема, «📚 Выбрать тему» — тренировка "
+        "по выбранной теме с продолжением «➡️ Ещё по теме».\n\n"
+        "Ответь своим SQL-запросом или объяснением — ИИ-ревьюер уровня "
+        "Senior QA / Backend сравнит ответ с эталоном.",
+        reply_markup=sql_menu_kb(),
+        parse_mode="HTML",
+    )
+
+
+@sql_router.callback_query(F.data == SqlCb.RULES)
+async def rule_sql(callback: types.CallbackQuery) -> None:
+    """Показывает правила игры «SQL-тренажёр»."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    await callback.message.answer(
+        "📜 <b>Правила игры «SQL-тренажёр»</b>\n\n"
+        "1. <b>Тема:</b>\n«🎲 Случайная задача» — бот выберет любую тему,\n"
+        "«📚 Выбрать тему» — задачи будут по выбранной теме.\n"
+        "2. <b>Твой ответ:</b> пиши SQL-запрос или объяснение в чат сообщением.\n"
+        "3. <b>Форматы задач:</b>\n"
+        f"{SqlButton.START.text} — схема таблиц и бизнес-условие;\n"
+        "🐞 поиск бага в запросе;\n"
+        "🔮 предсказание результата операции.\n"
+        "4. <b>Оценка:</b> ИИ примет любой эквивалентный PostgreSQL-запрос "
+        "(CTE, подзапрос, JOIN) и укажет на краевые случаи: NULL, дубликаты, "
+        "ограничения, индексы.\n"
+        "5. <b>Эталон:</b> «📖 Показать эталон» открывает разбор, "
+        "а «➡️ Ещё по теме» продолжает ту же тему.",
+        reply_markup=sql_rule_kb(),
+        parse_mode="HTML",
+    )
+
+
+@sql_router.callback_query(F.data == SqlCb.START)
+async def start_sql(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """«🎲 Случайная задача»: сбрасывает закреплённую тему и берёт любую."""
+    await callback.answer()
+    await state.update_data({PINNED_TOPIC_KEY: None})
+    await _ask_task(callback, state)
+
+
+@sql_router.callback_query(F.data == SqlCb.NEXT)
+async def next_sql_task(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """«➡️ Ещё по теме»: новая задача в закреплённой теме или любая."""
+    await callback.answer()
+    pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
+    if pinned_topic not in SQL_TOPICS:
+        # Тема не найдена — закрепление больше не действует.
+        await state.update_data({PINNED_TOPIC_KEY: None})
+        pinned_topic = None
+    await _ask_task(callback, state, topic=pinned_topic)
+
+
+def _topics_text(titles: list[str]) -> str:
+    """Нумерованный список тем (HTML-экранирование названий сохранено)."""
+    lines = [
+        f"{index}. {html.escape(title)}" for index, title in enumerate(titles, start=1)
+    ]
+    return "📚 <b>Темы тренажёра</b>\n\n" + "\n".join(lines)
+
+
+@sql_router.callback_query(F.data == SqlCb.TOPICS)
+async def choose_topic(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Показывает кнопки-номера всех тем тренажёра для ручного выбора."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    # Список фиксируем в FSM: по нему номер кнопки превращается в точную тему.
+    titles = list(SQL_TOPICS)
+    await state.update_data({TOPICS_KEY: titles})
+    await callback.message.answer(
+        _topics_text(titles),
+        reply_markup=sql_topics_kb(len(titles)),
+        parse_mode="HTML",
+    )
+
+
+@sql_router.callback_query(SqlTopicCallback.filter())
+async def start_topic_task(
+    callback: types.CallbackQuery,
+    callback_data: SqlTopicCallback,
+    state: FSMContext,
+) -> None:
+    """Запускает задачу по теме, выбранной номером в списке."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    index = callback_data.index
+    titles = load_history(await state.get_data(), TOPICS_KEY)
+    # Индекс мог устареть: сверяем сохранённый список с текущими темами и границами.
+    chosen_topic: str | None = None
+    if 0 <= index < min(len(titles), len(SQL_TOPICS)) and titles[index] in SQL_TOPICS:
+        chosen_topic = titles[index]
+
+    if chosen_topic is None:
+        await callback.message.answer(
+            "Тема не найдена — открой список тем заново:",
+            reply_markup=sql_menu_kb(),
+        )
+        return
+
+    # Тема закрепляется: «➡️ Ещё по теме» продолжит именно её.
+    await state.update_data({PINNED_TOPIC_KEY: chosen_topic})
+    await _ask_task(callback, state, topic=chosen_topic)
+
+
+@sql_router.callback_query(F.data == SqlCb.SHOW_ANSWER)
+async def show_reference(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Показывает эталон текущей задачи."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    round_data: dict | None = (await state.get_data()).get(ROUND_KEY)
+    if not round_data:
+        await state.set_state(None)
+        await callback.message.answer(
+            "Задача не найдена. Запусти новую:",
+            reply_markup=sql_finished_kb(),
+        )
+        return
+
+    user = callback.from_user
+    await _send_reference(
+        callback.message,
+        state,
+        round_data,
+        user.id if user else None,
+    )
+
+
+@sql_router.message(SqlStates.answering, F.text)
+async def process_sql_answer(message: types.Message, state: FSMContext) -> None:
+    """Оценивает текстовый ответ игрока по эталону."""
+    if not message.text:
+        return
+
+    round_data: dict | None = (await state.get_data()).get(ROUND_KEY)
+    if not round_data:
+        await state.set_state(None)
+        await message.answer(
+            "Задача устарела или не найдена. Запусти новую:",
+            reply_markup=sql_menu_kb(),
+        )
+        return
+
+    status_message = await message.answer("🔍 Проверяю твой SQL с позиции Senior QA...")
+    verdict: SqlVerdict = await run_with_status(
+        status_message,
+        lambda: check_sql_answer(
+            task_text=str(round_data.get("prompt_text", "")),
+            reference_answer=str(round_data.get("answer", "")),
+            user_answer=message.text or "",
+        ),
+    )
+
+    # Ответ разобран: раунд закрыт, но эталон можно открыть кнопкой.
+    # Последний разбор ИИ держим в FSM — владелец может отправить его в копилку.
+    await state.set_state(None)
+    await state.update_data({REVIEW_KEY: verdict.reply})
+    pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
+    user = message.from_user
+    await message.answer(
+        f"{verdict_label(verdict)}\n\n"
+        f"{verdict.reply}"
+        f"{format_model_footer(verdict.model_name)}",
+        reply_markup=sql_finished_kb(
+            can_save=_is_admin(user.id if user else None),
+            in_topic=bool(pinned_topic),
+        ),
+        parse_mode="HTML",
+    )
+
+
+@sql_router.callback_query(F.data == SqlCb.SAVE)
+async def save_sql_card(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Отправляет задачу и разбор в приватный канал-копилку (только владелец)."""
+    if not callback.from_user or not _is_admin(callback.from_user.id):
+        await callback.answer()
+        return
+
+    chat_id = _save_chat_id()
+    if not chat_id:
+        await callback.answer(NO_SAVE_CHAT_TEXT, show_alert=True)
+        return
+
+    data = await state.get_data()
+    round_data: dict | None = data.get(ROUND_KEY)
+    if not round_data:
+        await callback.answer("Задача уже устарела — запусти новую", show_alert=True)
+        return
+
+    card = _save_card(round_data, str(data.get(REVIEW_KEY, "")))
+    bot = callback.bot
+    if bot is None:
+        await callback.answer("Бот недоступен, попробуй ещё раз", show_alert=True)
+        return
+
+    try:
+        await bot.send_message(
+            chat_id=chat_id,
+            text=card,
+            parse_mode="HTML",
+            disable_notification=True,
+        )
+    except TelegramBadRequest:
+        await callback.answer("Не удалось отправить карточку в канал", show_alert=True)
+        return
+
+    # Клавиатура остаётся у игрока после отправки: помечаем кнопку как нажатую.
+    message = callback.message
+    if isinstance(message, types.Message):
+        with contextlib.suppress(TelegramBadRequest):
+            await message.edit_reply_markup(
+                reply_markup=sql_finished_kb(
+                    can_save=True,
+                    saved=True,
+                    in_topic=bool(data.get(PINNED_TOPIC_KEY)),
+                )
+            )
+    await callback.answer("Сохранено в канал ✅")

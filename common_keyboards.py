@@ -51,6 +51,7 @@ class MainCb(StrEnum):
     LAB_COURAGE = "lab:courage"
     LAB_MOZG = "lab:mozg"
     IT_QA_KB = "it:qa-start"
+    IT_SQL = "it:sql-open"
 
 
 # Кнопки меню: значение — кортеж (текст, callback_data, стиль).
@@ -71,6 +72,7 @@ class MainButton(Enum):
     TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
 
     QA_KB = ("🐞 QA по базе знаний", MainCb.IT_QA_KB, None)
+    IT_SQL = ("🗄 SQL-тренажёр", MainCb.IT_SQL, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -191,9 +193,10 @@ def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
 
 
 def it_menu_keyboard() -> InlineKeyboardMarkup:
-    """Меню раздела «💻 IT-игры» со списком тренажёров."""
+    """Меню раздела «💻 IT-игры»: тренажёры по русскому алфавиту названий."""
     return build_menu(
         MainButton.QA_KB,
+        MainButton.IT_SQL,
         MainButton.BACK_TO_MAIN,
-        sizes=(1, 1),
+        sizes=(2, 1),
     )

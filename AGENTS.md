@@ -8,7 +8,7 @@
 Три раздела:
 - **Провокативные игры:** «🪞 Эхо-механизм» (`echo`), «🥷 Тренажёр смелости» (`courage`).
 - **Логические игры:** «🕵️ Детективная логика» (`riddle`), «🗝 Загадки Старца Фура» (`fort`), «🧠 Мозгобойня» (`mozgoboynya`), «✅❌ Правда или ложь» (`truth`).
-- **IT-игры:** «🐞 QA по базе знаний» (`qa`).
+- **IT-игры:** «🐞 QA по базе знаний» (`qa`), «🗄 SQL-тренажёр» (`sql`).
 
 Генерация и оценка — через OpenAI-совместимые API: основной **Google AI Studio** + автоматические резервы **OpenRouter** и **Cohere** (клиент построен на OpenAI SDK).
 
@@ -51,12 +51,13 @@ games/<game_name>/
 - `services/analytics.py` — **тихая лента событий**: `TelegramLogMiddleware(BaseMiddleware)` подключён в `bot.py` через `dp.update.outer_middleware(...)`, распознаёт команду (`/start`, `/prov`, `/logic`, `/help`), нажатие кнопки (расшифровка `callback_data` в человекочитаемое название, иначе — сам `callback_data`) и текстовый ответ в игре, после чего фоново (`asyncio.create_task`) шлёт короткое сообщение в приватный канал `LOG_CHAT_ID` через `bot.send_message(..., disable_notification=True)` и обновляет закреплённую сводку статистики. Действия владельца (`ADMIN_ID`) не логируются. Без `LOG_CHAT_ID` — тихий режим. Любые ошибки ленты глотаются и не влияют на бота.
   - **Копилка QA (`games/qa/`)**: для владельца (`ADMIN_ID`) после проверки ответа или раскрытия эталона в клавиатуре `qa_finished_kb(can_save=..., saved=...)` появляется кнопка «💾 В копилку» (`QaCb.SAVE`). Хендлер `save_qa_card` отправляет HTML-карточку «тема / вопрос / эталон / разбор ответа ИИ» в канал `QA_SAVE_CHAT_ID` (по умолчанию — `LOG_CHAT_ID`) с тегом `#qa_база`, затем меняет кнопку на «✅ Сохранено». Последний разбор ИИ хранится в FSM по ключу `REVIEW_KEY` (`qa_last_review`).
   - **Выбор темы QA (`games/qa/`)**: кнопка «📚 Выбрать тему» (`QaCb.TOPICS`) открывает нумерованный список разделов конспекта, названия тем сохраняются в FSM по ключу `TOPICS_KEY` (`qa_topics_list`). Номер темы — параметризованная фабрика `QaTopicCallback(CallbackData, prefix="qa_topic")` с полем `index`; хендлер `start_topic_question` сверяет индекс с сохранённым списком и текущими разделами (с проверкой границ), затем вызывает `_ask_question(..., section=chosen_section)`. Клавиатуру номеров собирает `qa_topics_kb(total)` через `add_number_buttons`.
+  - **SQL-тренажёр (`games/sql/`)**: игра повторяет UX QA-игры, но темы — фиксированный кортеж `SQL_TOPICS` в `games/sql/ai.py` (6 тем PostgreSQL), а не конспект. `generate_sql_task(topic, exclude_tasks)` (диалект PostgreSQL) чередует три формата: «✍️ Напиши запрос», «🐞 Найди баг в запросе», «🔮 Что вернёт / сделает запрос?», эталон — SQL в `<code>` + разбор краевых случаев; `check_sql_answer` оценивает ответ с позиции Senior QA / Backend (принимает эквивалентные CTE/подзапрос/JOIN). Сигналы — `SqlCb`, кнопки — `SqlButton`, номер темы — `SqlTopicCallback(prefix="sql_topic")`; списки тем через `sql_topics_kb(total)` + `add_number_buttons`. Ключи FSM: `sql_round`, `sql_history`, `sql_task_history`, `sql_topics_list`, `sql_pinned_topic`, `sql_answer_shown`, `sql_last_review`. Копилка владельца — та же семантика, что в QA, с тегом `#sql_база` в `QA_SAVE_CHAT_ID` / `LOG_CHAT_ID`.
 
 ## Правила кнопок и сигналов
 
-- Сигналы (callback_data) — `StrEnum` с суффиксом `*Cb` (`EchoCb`, `CourageCb`, `FortCb`, `RiddleCb`, `MozgCb`, `TruthCb`, `QaCb`, `MainCb`). Значения вида `"lab:echo-start"`.
+- Сигналы (callback_data) — `StrEnum` с суффиксом `*Cb` (`EchoCb`, `CourageCb`, `FortCb`, `RiddleCb`, `MozgCb`, `TruthCb`, `QaCb`, `SqlCb`, `MainCb`). Значения вида `"lab:echo-start"`.
 - Кнопки — `Enum` с суффиксом `*Button`, кортеж `(text, cb, style)`, поля `text`, `cb`, `style` назначаются в `__init__`.
-- Для параметризованных колбэков — фабрика `CallbackData` с `prefix` (например `EchoCallback(CallbackData, prefix="echo")`, `QaTopicCallback(CallbackData, prefix="qa_topic")`), фильтр в хендлере — `EchoCallback.filter()`, упаковка — `.pack()`.
+- Для параметризованных колбэков — фабрика `CallbackData` с `prefix` (например `EchoCallback(CallbackData, prefix="echo")`, `QaTopicCallback(CallbackData, prefix="qa_topic")`, `SqlTopicCallback(CallbackData, prefix="sql_topic")`), фильтр в хендлере — `EchoCallback.filter()`, упаковка — `.pack()`.
 - Клавиатуры собираются только через `build_menu` / `add_button` / `add_number_buttons` из `common_keyboards.py`, раскладка задаётся `sizes=(...)`; сетки номеров — всегда с общим лимитом `NUMBER_BUTTONS_PER_ROW` (ряды считает `number_rows`).
 - Если в один билдер попадают и кнопки `Enum`, и кнопки с параметризованным `callback_data`, вторые оборачиваются через `text_button(...)` и добавляются `add_button` — `ButtonSpec` не «натягивается» на `Enum` сторонним классом.
 - Хендлеры фильтруются по `F.data == EchoCb.START` (простые) или `EchoCallback.filter()` (параметризованные).
