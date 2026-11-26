@@ -1,6 +1,7 @@
 """Хендлеры игры «🐞 QA по базе знаний» — вопросы по конспекту для QA."""
 
 import contextlib
+import html
 import os
 import random
 from dataclasses import asdict
@@ -22,10 +23,12 @@ from games.qa.ai import (
 from games.qa.kb_loader import EMPTY_KB_MESSAGE, KbSection, load_kb_sections
 from games.qa.keyboards import (
     QaCb,
+    QaTopicCallback,
     qa_finished_kb,
     qa_menu_kb,
     qa_rule_kb,
     qa_solving_kb,
+    qa_topics_kb,
 )
 from services.ai_client import format_model_footer
 
@@ -39,6 +42,8 @@ ROUND_KEY = "qa_round"
 HISTORY_KEY = "qa_history"
 ANSWER_SHOWN_KEY = "qa_answer_shown"
 REVIEW_KEY = "qa_last_review"
+# Список названий тем в том же порядке, в каком они показаны кнопками-номерами.
+TOPICS_KEY = "qa_topics_list"
 
 # Отказ, если не задан канал для сохранения карточек.
 NO_SAVE_CHAT_TEXT = (
@@ -92,14 +97,19 @@ def _pick_section(exclude_titles: list[str] | None = None) -> KbSection | None:
     return random.choice(fresh or sections)
 
 
-async def _ask_question(callback: types.CallbackQuery, state: FSMContext) -> None:
-    """Генерирует новый вопрос по случайному разделу базы знаний."""
+async def _ask_question(
+    callback: types.CallbackQuery,
+    state: FSMContext,
+    section: KbSection | None = None,
+) -> None:
+    """Генерирует новый вопрос по выбранному или случайному разделу конспекта."""
     if not isinstance(callback.message, types.Message):
         return
 
     data = await state.get_data()
     history = load_history(data, HISTORY_KEY)
-    section = _pick_section(history)
+    if section is None:
+        section = _pick_section(history)
 
     if section is None:
         await state.set_state(None)
@@ -199,6 +209,74 @@ async def start_qa(callback: types.CallbackQuery, state: FSMContext) -> None:
     """Старт раунда и кнопка «➡️ Следующий вопрос»: новый вопрос в чат."""
     await callback.answer()
     await _ask_question(callback, state)
+
+
+def _topics_text(titles: list[str]) -> str:
+    """Нумерованный список тем (HTML-экранирование названий сохранено)."""
+    lines = [
+        f"{index}. {html.escape(title)}" for index, title in enumerate(titles, start=1)
+    ]
+    return "📚 <b>Темы базы знаний</b>\n\n" + "\n".join(lines)
+
+
+@qa_router.callback_query(F.data == QaCb.TOPICS)
+async def choose_topic(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Показывает кнопки-номера всех тем конспекта для ручного выбора."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    sections = load_kb_sections()
+    if not sections:
+        await state.set_state(None)
+        await callback.message.answer(
+            EMPTY_KB_MESSAGE,
+            reply_markup=qa_menu_kb(),
+            parse_mode="HTML",
+        )
+        return
+
+    # Список фиксируем в FSM: по нему номер кнопки превращается в точную тему.
+    titles = [section.title for section in sections]
+    await state.update_data({TOPICS_KEY: titles})
+    await callback.message.answer(
+        _topics_text(titles),
+        reply_markup=qa_topics_kb(len(sections)),
+        parse_mode="HTML",
+    )
+
+
+@qa_router.callback_query(QaTopicCallback.filter())
+async def start_topic_question(
+    callback: types.CallbackQuery,
+    callback_data: QaTopicCallback,
+    state: FSMContext,
+) -> None:
+    """Запускает вопрос по теме, выбранной номером в списке."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    index = callback_data.index
+    titles = load_history(await state.get_data(), TOPICS_KEY)
+    sections = load_kb_sections()
+    # Индекс мог устареть: сверяем с текущим списком конспекта и границами.
+    chosen_section: KbSection | None = None
+    if 0 <= index < min(len(titles), len(sections)):
+        match = next(
+            (section for section in sections if section.title == titles[index]),
+            None,
+        )
+        chosen_section = match
+
+    if chosen_section is None:
+        await callback.message.answer(
+            "Тема не найдена — открой список тем заново:",
+            reply_markup=qa_menu_kb(),
+        )
+        return
+
+    await _ask_question(callback, state, section=chosen_section)
 
 
 @qa_router.callback_query(F.data == QaCb.SHOW_ANSWER)

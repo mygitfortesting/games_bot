@@ -1,6 +1,5 @@
 """Общие клавиатуры и кнопки главного меню."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Protocol
@@ -124,16 +123,22 @@ def build_menu(
     return builder.as_markup()
 
 
-def add_number_buttons(
+def add_number_buttons[CallbackT: CallbackData](
     builder: InlineKeyboardBuilder,
     count: int,
-    callback_factory: Callable[..., CallbackData],
+    callback_factory: type[CallbackT],
 ) -> None:
-    """Добавляет кнопки-номера 1..count для любой игры."""
+    """Добавляет кнопки-номера 1..count для любой игры.
+
+    Имя единственного поля фабрики берётся из её модели: у ``EchoCallback`` это
+    ``choice``, у ``QaTopicCallback`` — ``index``.
+    """
+    fields = callback_factory.model_fields
+    field_name = next(iter(fields)) if len(fields) == 1 else "choice"
     for index in range(count):
         builder.button(
             text=str(index + 1),
-            callback_data=callback_factory(choice=index).pack(),
+            callback_data=callback_factory(**{field_name: index}).pack(),
         )
 
 

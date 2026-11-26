@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiogram import types
+from aiogram.fsm.context import FSMContext
 
 from common_keyboards import MainButton, MainCb, build_menu, it_menu_keyboard
 from games.qa import ai as qa_ai
@@ -26,10 +27,12 @@ from games.qa.kb_loader import (
 from games.qa.keyboards import (
     QaButton,
     QaCb,
+    QaTopicCallback,
     qa_finished_kb,
     qa_menu_kb,
     qa_rule_kb,
     qa_solving_kb,
+    qa_topics_kb,
 )
 
 # Пример документа в том же стиле, что и data/qa_kb.md: оглавление, блок кода
@@ -246,7 +249,8 @@ def test_it_menu_keyboard_opens_qa() -> None:
 def test_qa_keyboards_use_callback_signals() -> None:
     """Клавиатуры игры собраны из QaButton и возврата в раздел IT."""
     assert _callback_rows(qa_menu_kb()) == [
-        [QaCb.START, QaCb.RULES],
+        [QaCb.START, QaCb.TOPICS],
+        [QaCb.RULES],
         [MainCb.MENU_IT_GAMES],
     ]
     assert _callback_rows(qa_rule_kb()) == [
@@ -260,6 +264,7 @@ def test_qa_keyboards_use_callback_signals() -> None:
     ]
     assert _callback_rows(qa_finished_kb()) == [
         [QaCb.NEXT],
+        [QaCb.TOPICS],
         [MainCb.MENU_IT_GAMES],
     ]
 
@@ -267,7 +272,12 @@ def test_qa_keyboards_use_callback_signals() -> None:
 def test_qa_buttons_declare_required_texts() -> None:
     """Все обязательные кнопки раунда объявлены и ведут на свои сигналы."""
     texts = {button.text for button in QaButton}
-    assert {"📖 Показать эталон", "➡️ Следующий вопрос", "⬅️ К IT-играм"} <= texts
+    assert {
+        "📖 Показать эталон",
+        "➡️ Следующий вопрос",
+        "📚 Выбрать тему",
+        "⬅️ К IT-играм",
+    } <= texts
     assert QaCb.START != MainCb.IT_QA_KB
     assert MainButton.QA_KB.cb == MainCb.IT_QA_KB
     assert MainButton.IT_GAMES.cb == MainCb.MENU_IT_GAMES
@@ -283,6 +293,7 @@ def test_qa_finished_kb_shows_save_button_for_admin() -> None:
     assert _callback_rows(qa_finished_kb(can_save=True)) == [
         [QaCb.SAVE],
         [QaCb.NEXT],
+        [QaCb.TOPICS],
         [MainCb.MENU_IT_GAMES],
     ]
     saved_markup = qa_finished_kb(can_save=True, saved=True)
@@ -356,3 +367,134 @@ async def test_save_qa_card_sends_html_card_to_channel(
 def test_main_menu_has_it_section() -> None:
     """Новый раздел доступен из главного меню отдельной кнопкой."""
     assert MainCb.MENU_IT_GAMES in _callback_rows(build_menu(MainButton.IT_GAMES))[0]
+
+
+def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
+    """Клавиатура тем: кнопки 1..total, затем экран игры и раздел IT-игр."""
+    rows = _callback_rows(qa_topics_kb(7))
+
+    assert rows[:2] == [
+        [QaTopicCallback(index=index).pack() for index in range(5)],
+        [QaTopicCallback(index=5).pack(), QaTopicCallback(index=6).pack()],
+    ]
+    assert rows[-2:] == [[MainCb.IT_QA_KB], [MainCb.MENU_IT_GAMES]]
+    unpacked = QaTopicCallback.unpack(rows[0][0])
+    assert unpacked.index == 0
+    # Единица на кнопке соответствует индексу 0 в списке тем.
+    assert qa_topics_kb(1).inline_keyboard[0][0].text == "1"
+
+
+def _make_topic_callback(index: int = 0) -> MagicMock:
+    """Мок нажатия кнопки-номера темы с готовым ответом бота в чат."""
+    callback = MagicMock(spec=types.CallbackQuery)
+    callback.answer = AsyncMock()
+    callback.message = MagicMock(spec=types.Message)
+    callback.message.answer = AsyncMock()
+    return callback
+
+
+def test_qa_topics_callback_roundtrip() -> None:
+    """QaTopicCallback упаковывает и распаковывает номер темы."""
+    packed = QaTopicCallback(index=3).pack()
+    assert packed.startswith("qa_topic:")
+    assert QaTopicCallback.unpack(packed).index == 3
+
+
+async def test_choose_topic_sends_numbered_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """«📚 Выбрать тему» показывает нумерованный список и кнопки-номера."""
+    sections = [
+        KbSection(title="HTTP-коды", content="x" * MIN_CONTENT_LENGTH),
+        KbSection(title="SQL <индексы>", content="x" * MIN_CONTENT_LENGTH),
+    ]
+    monkeypatch.setattr(qa_handler, "load_kb_sections", lambda: sections)
+    callback = _make_topic_callback()
+    state = AsyncMock()
+    state.get_data.return_value = {}
+
+    await qa_handler.choose_topic(callback, state)
+
+    callback.answer.assert_awaited_once_with()
+    state.update_data.assert_awaited_once_with(
+        {qa_handler.TOPICS_KEY: ["HTTP-коды", "SQL <индексы>"]}
+    )
+    state.clear.assert_not_awaited()
+    kwargs = callback.message.answer.await_args.kwargs
+    text: str = callback.message.answer.await_args.args[0]
+    assert "1. HTTP-коды" in text
+    # Название экранируется: `<` из заголовка не ломает HTML.
+    assert "2. SQL &lt;индексы&gt;" in text
+    assert kwargs["parse_mode"] == "HTML"
+    assert kwargs["reply_markup"] == qa_topics_kb(len(sections))
+
+
+async def test_choose_topic_reports_empty_kb(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Пустая база знаний — сообщение EMPTY_KB_MESSAGE вместо списка тем."""
+    monkeypatch.setattr(qa_handler, "load_kb_sections", list)
+    callback = _make_topic_callback()
+    state = AsyncMock()
+
+    await qa_handler.choose_topic(callback, state)
+
+    state.update_data.assert_not_awaited()
+    text: str = callback.message.answer.await_args.args[0]
+    assert text == qa_handler.EMPTY_KB_MESSAGE
+
+
+async def test_start_topic_question_uses_chosen_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Номер темы превращается в конкретный раздел конспекта."""
+    sections = [
+        KbSection(title="Теория тестирования", content="x" * MIN_CONTENT_LENGTH),
+        KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH),
+    ]
+    monkeypatch.setattr(qa_handler, "load_kb_sections", lambda: sections)
+    asked: list[KbSection | None] = []
+
+    async def fake_ask_question(
+        callback: types.CallbackQuery,
+        state: FSMContext,
+        section: KbSection | None = None,
+    ) -> None:
+        asked.append(section)
+
+    monkeypatch.setattr(qa_handler, "_ask_question", fake_ask_question)
+    callback = _make_topic_callback()
+    state = AsyncMock()
+    state.get_data.return_value = {
+        qa_handler.TOPICS_KEY: ["Теория тестирования", "SQL"]
+    }
+
+    await qa_handler.start_topic_question(callback, QaTopicCallback(index=1), state)
+
+    callback.answer.assert_awaited_once_with()
+    assert asked == [sections[1]]
+
+
+async def test_start_topic_question_rejects_stale_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Номер вне сохранённого списка не запускает вопрос."""
+    monkeypatch.setattr(qa_handler, "load_kb_sections", lambda: [])
+    asked: list[KbSection | None] = []
+
+    async def fake_ask_question(
+        callback: types.CallbackQuery,
+        state: FSMContext,
+        section: KbSection | None = None,
+    ) -> None:
+        asked.append(section)
+
+    monkeypatch.setattr(qa_handler, "_ask_question", fake_ask_question)
+    callback = _make_topic_callback()
+    state = AsyncMock()
+    state.get_data.return_value = {qa_handler.TOPICS_KEY: []}
+
+    await qa_handler.start_topic_question(callback, QaTopicCallback(index=5), state)
+
+    assert asked == []
+    callback.message.answer.assert_awaited_once()

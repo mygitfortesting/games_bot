@@ -106,7 +106,7 @@ def test_truth_topics_keyboard_structure() -> None:
 
     # 18 тем + 1 кнопка назад = 19 кнопок
     assert len(callbacks) == 19
-    assert MainCb.MENU_MAIN in callbacks
+    assert MainCb.MENU_LOGIC_LAB in callbacks
 
     # Проверяем, что колбэки всех 18 тем упакованы через TruthTopicCallback
     for topic_id in TRUTH_TOPICS:
@@ -130,7 +130,7 @@ def test_truth_topics_keyboard_structure() -> None:
 
 
 def test_truth_game_keyboard_structure() -> None:
-    """Клавиатура раунда: Правда, Ложь, Сменить тему, Главное меню (2, 2)."""
+    """Клавиатура раунда: Правда, Ложь, Сменить тему, Меню логический игр (2, 2)."""
     markup = truth_game_keyboard()
     callbacks = get_callback_data(markup)
 
@@ -140,7 +140,7 @@ def test_truth_game_keyboard_structure() -> None:
     assert true_cb in callbacks
     assert false_cb in callbacks
     assert TruthCb.CHOOSE_TOPIC in callbacks
-    assert MainCb.MENU_MAIN in callbacks
+    assert MainCb.MENU_LOGIC_LAB in callbacks
 
     # Раскладка (2, 2): 2 строки по 2 кнопки
     assert len(markup.inline_keyboard) == 2
@@ -149,18 +149,19 @@ def test_truth_game_keyboard_structure() -> None:
     assert markup.inline_keyboard[0][0].callback_data == true_cb
     assert markup.inline_keyboard[0][1].callback_data == false_cb
     assert markup.inline_keyboard[1][0].callback_data == TruthCb.CHOOSE_TOPIC
-    assert markup.inline_keyboard[1][1].callback_data == MainCb.MENU_MAIN
+    assert markup.inline_keyboard[1][1].callback_data == MainCb.MENU_LOGIC_LAB
 
 
 def test_truth_after_answer_keyboard_structure() -> None:
-    """Клавиатура после ответа: кнопки Дальше, Сменить тему и Главное меню."""
+    """Клавиатура после ответа:
+    кнопки Дальше, Сменить тему и Вернуться в меню логический игр."""
     markup = truth_after_answer_keyboard()
     callbacks = get_callback_data(markup)
 
     assert callbacks == [
         TruthCb.NEXT,
         TruthCb.CHOOSE_TOPIC,
-        MainCb.MENU_MAIN,
+        MainCb.MENU_LOGIC_LAB,
     ]
     # Раскладка (1, 2)
     assert len(markup.inline_keyboard) == 2
