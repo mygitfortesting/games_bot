@@ -6,7 +6,6 @@ from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
-from common_keyboards import MainButton, build_menu
 from games.common import run_with_status
 from games.courage.ai import (
     CourageFeedback,
@@ -16,8 +15,8 @@ from games.courage.ai import (
 )
 from games.courage.keyboards import (
     CourageCb,
-    courage_after_reply_kb,
-    courage_rule_kb,
+    courage_menu_kb,
+    courage_round_kb,
 )
 from services.ai_client import format_model_footer
 
@@ -44,7 +43,7 @@ async def rule_courage(callback: types.CallbackQuery) -> None:
         "3. <b>Разбор супервизора:</b> ИИ раскроет скрытое противоречие клиента "
         "и оценит твою реплику по 3 шкалам: <i>Неожиданность</i>, "
         "<i>Попадание в противоречие</i> и <i>Контакт/дозировка</i>.",
-        reply_markup=courage_rule_kb(),
+        reply_markup=courage_round_kb(),
         parse_mode="HTML",
     )
 
@@ -73,7 +72,7 @@ async def start_courage(callback: types.CallbackQuery, state: FSMContext) -> Non
         f"🎯 <b>Задание:</b> {round_data.task}\n\n"
         f"<i>Напиши свой провокативный ответ сообщением в чат:</i>"
         f"{format_model_footer(round_data.model_name)}",
-        reply_markup=build_menu(MainButton.BACK_TO_MAIN),
+        reply_markup=courage_round_kb(),
         parse_mode="HTML",
     )
 
@@ -91,7 +90,7 @@ async def check_courage_answer(message: types.Message, state: FSMContext) -> Non
         await state.set_state(None)
         await message.answer(
             "Кейс устарел. Нажми «Сгенерировать случай», чтобы начать заново.",
-            reply_markup=courage_after_reply_kb(),
+            reply_markup=courage_round_kb(),
         )
         return
 
@@ -113,6 +112,6 @@ async def check_courage_answer(message: types.Message, state: FSMContext) -> Non
         f"💡 <b>Разбор твоей реплики:</b>\n{feedback.review}\n\n"
         f"🎭 <b>Пример хода в духе Фарелли:</b>\n<i>«{feedback.example_reply}»</i>"
         f"{format_model_footer(feedback.model_name)}",
-        reply_markup=courage_after_reply_kb(),
+        reply_markup=courage_menu_kb(),
         parse_mode="HTML",
     )

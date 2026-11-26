@@ -12,7 +12,7 @@ from common_keyboards import (
 from games.courage.keyboards import (
     CourageButton,
     courage_menu_kb,
-    courage_rule_kb,
+    courage_round_kb,
 )
 from games.echo.keyboards import (
     EchoButton,
@@ -98,7 +98,7 @@ def test_courage_keyboards() -> None:
         CourageButton.RULES.cb,
         MainCb.MENU_MAIN,
     }
-    assert callbacks_of(courage_rule_kb()) == {
+    assert callbacks_of(courage_round_kb()) == {
         CourageButton.START.cb,
         CourageButton.BACK.cb,
     }
