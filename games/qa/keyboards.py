@@ -36,13 +36,15 @@ class QaTopicCallback(CallbackData, prefix="qa_topic"):
 class QaButton(Enum):
     """Кнопки игры: кортеж (текст, callback_data, стиль)."""
 
-    START = ("🐞 Запустить раунд", QaCb.START, None)
+    START = ("🎲 По всей базе", QaCb.START, None)
     TOPICS = ("📚 Выбрать тему", QaCb.TOPICS, None)
     RULES = ("📜 Правила игры", QaCb.RULES, None)
     SHOW_ANSWER = ("📖 Показать эталон", QaCb.SHOW_ANSWER, "primary")
     SAVE = ("💾 В копилку", QaCb.SAVE, "success")
     SAVED = ("✅ Сохранено", QaCb.SAVE, None)
-    NEXT = ("➡️ Следующий вопрос", QaCb.NEXT, None)
+    # Следующий вопрос внутри закреплённой темы и «по всей базе» — разные подписи.
+    NEXT_IN_TOPIC = ("➡️ Ещё по теме", QaCb.NEXT, None)
+    ALL_BASE = ("🎲 По всей базе", QaCb.START, None)
     # Возврат ведёт на общий экран раздела «💻 IT-игры» из MENU_SCREENS.
     BACK_TO_IT = ("⬅️ К IT-играм", MainCb.MENU_IT_GAMES, None)
 
@@ -53,9 +55,9 @@ class QaButton(Enum):
 
 
 def qa_menu_kb() -> InlineKeyboardMarkup:
-    """Стартовое меню игры: запуск раунда, выбор темы, правила и возврат."""
+    """Стартовое меню игры: вопрос по всей базе, выбор темы, правила и возврат."""
     return build_menu(
-        QaButton.START,
+        QaButton.ALL_BASE,
         QaButton.TOPICS,
         QaButton.RULES,
         QaButton.BACK_TO_IT,
@@ -80,43 +82,55 @@ def qa_topics_kb(total: int) -> InlineKeyboardMarkup:
 
 
 def qa_rule_kb() -> InlineKeyboardMarkup:
-    """Клавиатура на экране правил: запуск раунда и возврат в раздел IT."""
+    """Клавиатура на экране правил: вопрос по всей базе, темы и возврат в IT."""
     return build_menu(
-        QaButton.START,
+        QaButton.ALL_BASE,
         QaButton.TOPICS,
         QaButton.BACK_TO_IT,
         sizes=(2, 1),
     )
 
 
-def qa_solving_kb() -> InlineKeyboardMarkup:
-    """Клавиатура во время ответа: эталон, следующий вопрос и возврат."""
+def qa_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
+    """Клавиатура во время ответа: эталон, следующая кнопка и возврат.
+
+    ``in_topic=True`` — вопрос задан по закреплённой теме, поэтому следующая
+    кнопка называется «➡️ Ещё по теме», иначе — «🎲 По всей базе».
+    """
+    next_button = QaButton.NEXT_IN_TOPIC if in_topic else QaButton.ALL_BASE
     return build_menu(
         QaButton.SHOW_ANSWER,
         QaButton.BACK_TO_IT,
-        QaButton.NEXT,
+        next_button,
         sizes=(1, 2),
     )
 
 
-def qa_finished_kb(can_save: bool = False, saved: bool = False) -> InlineKeyboardMarkup:
-    """Клавиатура после раскрытия эталона: следующий вопрос или возврат.
+def qa_finished_kb(
+    can_save: bool = False,
+    saved: bool = False,
+    in_topic: bool = False,
+) -> InlineKeyboardMarkup:
+    """Клавиатура после раскрытия эталона: следующая кнопка, темы и возврат.
 
     Для владельца бота (``can_save=True``) добавляется кнопка отправки вопроса
     в приватный канал: «💾 В копилку» или «✅ Сохранено», если уже отправили.
+    ``in_topic=True`` добавляет ряд «➡️ Ещё по теме» по закреплённой теме.
     """
+    builder = InlineKeyboardBuilder()
     if can_save:
-        save_button = QaButton.SAVED if saved else QaButton.SAVE
-        return build_menu(
-            save_button,
-            QaButton.NEXT,
-            QaButton.TOPICS,
-            QaButton.BACK_TO_IT,
-            sizes=(1, 2, 1),
-        )
-    return build_menu(
-        QaButton.NEXT,
-        QaButton.TOPICS,
-        QaButton.BACK_TO_IT,
-        sizes=(1, 1, 1),
-    )
+        add_button(builder, QaButton.SAVED if saved else QaButton.SAVE)
+    if in_topic:
+        add_button(builder, QaButton.NEXT_IN_TOPIC)
+    add_button(builder, QaButton.ALL_BASE)
+    add_button(builder, QaButton.TOPICS)
+    add_button(builder, QaButton.BACK_TO_IT)
+    # «🎲 По всей базе» и «📚 Выбрать тему» стоят в одном ряду, остальное — по одному.
+    rows: list[int] = []
+    if can_save:
+        rows.append(1)
+    if in_topic:
+        rows.append(1)
+    rows.extend((2, 1))
+    builder.adjust(*rows)
+    return builder.as_markup()

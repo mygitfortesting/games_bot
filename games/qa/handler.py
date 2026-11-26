@@ -44,6 +44,10 @@ ANSWER_SHOWN_KEY = "qa_answer_shown"
 REVIEW_KEY = "qa_last_review"
 # Список названий тем в том же порядке, в каком они показаны кнопками-номерами.
 TOPICS_KEY = "qa_topics_list"
+# Закреплённая тема: пока она задана, «➡️ Ещё по теме» спрашивает тот же раздел.
+PINNED_TOPIC_KEY = "qa_pinned_topic"
+# История заданных вопросов: не даёт повторяться внутри закреплённой темы.
+QUESTIONS_HISTORY_KEY = "qa_question_history"
 
 # Отказ, если не задан канал для сохранения карточек.
 NO_SAVE_CHAT_TEXT = (
@@ -108,6 +112,7 @@ async def _ask_question(
 
     data = await state.get_data()
     history = load_history(data, HISTORY_KEY)
+    asked = load_history(data, QUESTIONS_HISTORY_KEY)
     if section is None:
         section = _pick_section(history)
 
@@ -123,7 +128,7 @@ async def _ask_question(
     status_message = await callback.message.answer(PREPARING_TEXT)
     question: QaQuestion = await run_with_status(
         status_message,
-        lambda: generate_qa_question(section, exclude_questions=history),
+        lambda: generate_qa_question(section, exclude_questions=asked),
     )
 
     await state.update_data(
@@ -132,17 +137,29 @@ async def _ask_question(
             ANSWER_SHOWN_KEY: False,
             REVIEW_KEY: "",
             HISTORY_KEY: append_history(history, section.title),
+            QUESTIONS_HISTORY_KEY: append_history(asked, question.question),
         }
     )
     await state.set_state(QaStates.answering)
 
+    in_topic = bool(data.get(PINNED_TOPIC_KEY))
     await callback.message.answer(
         f"🐞 <b>Вопрос по теме «{question.topic}»</b>\n\n"
         f"{question.question}\n\n"
         "Напиши свой ответ в чат сообщением:"
         f"{format_model_footer(question.model_name)}",
-        reply_markup=qa_solving_kb(),
+        reply_markup=qa_solving_kb(in_topic=in_topic),
         parse_mode="HTML",
+    )
+
+
+def _pinned_section(title: str | None) -> KbSection | None:
+    """Находит раздел конспекта по названию закреплённой темы (если она задана)."""
+    if not title:
+        return None
+    return next(
+        (section for section in load_kb_sections() if section.title == title),
+        None,
     )
 
 
@@ -155,9 +172,13 @@ async def _send_reference(
     """Показывает эталонный разбор и снимает режим ожидания ответа."""
     await state.set_state(None)
     await state.update_data({ANSWER_SHOWN_KEY: True})
+    pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
     await message.answer(
         f"📖 <b>Эталонный разбор</b>\n\n{round_data.get('answer', '')}",
-        reply_markup=qa_finished_kb(can_save=_is_admin(user_id)),
+        reply_markup=qa_finished_kb(
+            can_save=_is_admin(user_id),
+            in_topic=bool(pinned_topic),
+        ),
         parse_mode="HTML",
     )
 
@@ -176,6 +197,8 @@ async def open_qa(callback: types.CallbackQuery, state: FSMContext) -> None:
         "🐞 <b>QA по базе знаний</b>\n\n"
         "Тренажёр собеседования: бот берёт тему из конспекта QA и задаёт "
         "каверзный вопрос или практический кейс по ней.\n\n"
+        "«🎲 По всей базе» — случайная тема, «📚 Выбрать тему» — тренировка "
+        "по выбранному разделу с продолжением «➡️ Ещё по теме».\n\n"
         "Ответь своими словами — ИИ сравнит ответ с эталонным разбором "
         "и подскажет, чего не хватило до уровня Senior QA.",
         reply_markup=qa_menu_kb(),
@@ -192,23 +215,37 @@ async def rule_qa(callback: types.CallbackQuery) -> None:
 
     await callback.message.answer(
         "📜 <b>Правила игры «QA по базе знаний»</b>\n\n"
-        "1. <b>Тема:</b> бот случайно выбирает раздел конспекта "
-        "и задаёт по нему вопрос или кейс с собеседования.\n"
+        "1. <b>Тема:</b> жми «🎲 По всей базе» — бот возьмёт случайный раздел "
+        "конспекта, или «📚 Выбрать тему» — тогда вопросы будут по выбранной теме.\n"
         "2. <b>Твой ответ:</b> пиши его в чат обычным сообщением, своими словами.\n"
         "3. <b>Оценка:</b> ИИ скажет, верный ответ, частично верный или неверный, "
         "похвалит за точные мысли и дополнит, чего не хватило до Senior QA.\n"
         "4. <b>Эталон:</b> в любой момент можно нажать «📖 Показать эталон», "
-        "а потом взять «➡️ Следующий вопрос».",
+        "а потом взять «➡️ Ещё по теме», чтобы продолжить в той же теме, "
+        "или «🎲 По всей базе» — для новой случайной темы.",
         reply_markup=qa_rule_kb(),
         parse_mode="HTML",
     )
 
 
-@qa_router.callback_query(F.data.in_({QaCb.START, QaCb.NEXT}))
+@qa_router.callback_query(F.data == QaCb.START)
 async def start_qa(callback: types.CallbackQuery, state: FSMContext) -> None:
-    """Старт раунда и кнопка «➡️ Следующий вопрос»: новый вопрос в чат."""
+    """«🎲 По всей базе»: сбрасывает закреплённую тему и берёт случайный раздел."""
     await callback.answer()
+    await state.update_data({PINNED_TOPIC_KEY: None})
     await _ask_question(callback, state)
+
+
+@qa_router.callback_query(F.data == QaCb.NEXT)
+async def next_qa_question(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """«➡️ Ещё по теме»: новый вопрос в закреплённой теме или по всей базе."""
+    await callback.answer()
+    pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
+    section = _pinned_section(pinned_topic)
+    if section is None and pinned_topic:
+        # Раздел пропал из конспекта — закрепление больше не действует.
+        await state.update_data({PINNED_TOPIC_KEY: None})
+    await _ask_question(callback, state, section=section)
 
 
 def _topics_text(titles: list[str]) -> str:
@@ -276,6 +313,8 @@ async def start_topic_question(
         )
         return
 
+    # Тема закрепляется: «➡️ Ещё по теме» продолжит именно её.
+    await state.update_data({PINNED_TOPIC_KEY: chosen_section.title})
     await _ask_question(callback, state, section=chosen_section)
 
 
@@ -333,12 +372,16 @@ async def process_qa_answer(message: types.Message, state: FSMContext) -> None:
     # Последний разбор ИИ держим в FSM — владелец может отправить его в копилку.
     await state.set_state(None)
     await state.update_data({REVIEW_KEY: verdict.reply})
+    pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
     user = message.from_user
     await message.answer(
         f"{verdict_label(verdict)}\n\n"
         f"{verdict.reply}"
         f"{format_model_footer(verdict.model_name)}",
-        reply_markup=qa_finished_kb(can_save=_is_admin(user.id if user else None)),
+        reply_markup=qa_finished_kb(
+            can_save=_is_admin(user.id if user else None),
+            in_topic=bool(pinned_topic),
+        ),
         parse_mode="HTML",
     )
 
@@ -385,6 +428,10 @@ async def save_qa_card(callback: types.CallbackQuery, state: FSMContext) -> None
     if isinstance(message, types.Message):
         with contextlib.suppress(TelegramBadRequest):
             await message.edit_reply_markup(
-                reply_markup=qa_finished_kb(can_save=True, saved=True)
+                reply_markup=qa_finished_kb(
+                    can_save=True,
+                    saved=True,
+                    in_topic=bool(data.get(PINNED_TOPIC_KEY)),
+                )
             )
     await callback.answer("Сохранено в канал ✅")

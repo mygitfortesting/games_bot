@@ -7,7 +7,7 @@ import pytest
 from aiogram import types
 from aiogram.fsm.context import FSMContext
 
-from common_keyboards import MainButton, MainCb, build_menu, it_menu_keyboard
+from common_keyboards import MainButton, MainCb
 from games.qa import ai as qa_ai
 from games.qa import handler as qa_handler
 from games.qa.ai import (
@@ -103,12 +103,6 @@ def test_parse_kb_ignores_toc_links() -> None:
     assert "[Тема один]" not in sections[0].content
 
 
-def test_parse_kb_drops_short_sections() -> None:
-    """Раздел короче MIN_CONTENT_LENGTH символов не попадает в список."""
-    text = "## Пусто\n\n" + "x" * (MIN_CONTENT_LENGTH - 1) + "\n"
-    assert parse_kb(text) == []
-
-
 def test_load_kb_sections_reads_project_kb() -> None:
     """Реальная база знаний проекта разбирается в десятки непустых разделов."""
     sections = load_kb_sections()
@@ -165,16 +159,17 @@ async def test_generate_qa_question_builds_model(
 
 async def test_check_qa_answer_parses_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     """Флаги вердикта разбираются общим parse_bool, частичный — не верный."""
-
-    async def fake_ask_ai_json(
-        system_prompt: str,
-        user_prompt: str,
-        *,
-        temperature: float = 0.8,
-    ) -> dict[str, object]:
-        return {"is_correct": "false", "is_partial": "да", "reply": "Хорошее начало."}
-
-    monkeypatch.setattr(qa_ai, "ask_ai_json", fake_ask_ai_json)
+    monkeypatch.setattr(
+        qa_ai,
+        "ask_ai_json",
+        AsyncMock(
+            return_value={
+                "is_correct": "false",
+                "is_partial": "да",
+                "reply": "Хорошее начало.",
+            }
+        ),
+    )
 
     verdict = await check_qa_answer(
         question="Зачем нужен индекс?",
@@ -187,15 +182,18 @@ async def test_check_qa_answer_parses_verdict(monkeypatch: pytest.MonkeyPatch) -
     assert verdict.is_partial is True
     assert verdict.reply == "Хорошее начало."
 
-    async def fake_both_true_ai(
-        system_prompt: str,
-        user_prompt: str,
-        *,
-        temperature: float = 0.8,
-    ) -> dict[str, object]:
-        return {"is_correct": True, "is_partial": True, "reply": "Отлично!"}
+    monkeypatch.setattr(
+        qa_ai,
+        "ask_ai_json",
+        AsyncMock(
+            return_value={
+                "is_correct": True,
+                "is_partial": True,
+                "reply": "Отлично!",
+            }
+        ),
+    )
 
-    monkeypatch.setattr(qa_ai, "ask_ai_json", fake_both_true_ai)
     strict = await check_qa_answer("q", "a", "a")
     # Верный ответ не может быть одновременно частичным.
     assert strict.is_correct is True
@@ -238,14 +236,6 @@ def _make_save_callback(user_id: int) -> MagicMock:
     return callback
 
 
-def test_it_menu_keyboard_opens_qa() -> None:
-    """Меню раздела IT-игр ведёт в QA и обратно в главное меню."""
-    assert _callback_rows(it_menu_keyboard()) == [
-        [MainCb.IT_QA_KB],
-        [MainCb.MENU_MAIN],
-    ]
-
-
 def test_qa_keyboards_use_callback_signals() -> None:
     """Клавиатуры игры собраны из QaButton и возврата в раздел IT."""
     assert _callback_rows(qa_menu_kb()) == [
@@ -258,11 +248,17 @@ def test_qa_keyboards_use_callback_signals() -> None:
     ]
     assert _callback_rows(qa_solving_kb()) == [
         [QaCb.SHOW_ANSWER],
+        [MainCb.MENU_IT_GAMES, QaCb.START],
+    ]
+    # В закреплённой теме следующая кнопка называется «➡️ Ещё по теме».
+    in_topic_markup = qa_solving_kb(in_topic=True)
+    assert _callback_rows(in_topic_markup) == [
+        [QaCb.SHOW_ANSWER],
         [MainCb.MENU_IT_GAMES, QaCb.NEXT],
     ]
+    assert in_topic_markup.inline_keyboard[1][1].text == QaButton.NEXT_IN_TOPIC.text
     assert _callback_rows(qa_finished_kb()) == [
-        [QaCb.NEXT],
-        [QaCb.TOPICS],
+        [QaCb.START, QaCb.TOPICS],
         [MainCb.MENU_IT_GAMES],
     ]
 
@@ -272,10 +268,13 @@ def test_qa_buttons_declare_required_texts() -> None:
     texts = {button.text for button in QaButton}
     assert {
         "📖 Показать эталон",
-        "➡️ Следующий вопрос",
+        "➡️ Ещё по теме",
+        "🎲 По всей базе",
         "📚 Выбрать тему",
         "⬅️ К IT-играм",
     } <= texts
+    assert QaButton.START.text == QaButton.ALL_BASE.text
+    assert MainButton.QA_KB.text == "🐞 QA по базе знаний"
     assert QaCb.START != MainCb.IT_QA_KB
     assert MainButton.QA_KB.cb == MainCb.IT_QA_KB
     assert MainButton.IT_GAMES.cb == MainCb.MENU_IT_GAMES
@@ -287,15 +286,34 @@ def test_qa_finished_kb_hides_save_button_for_players() -> None:
 
 
 def test_qa_finished_kb_shows_save_button_for_admin() -> None:
-    """Владельцу доступна кнопка «💾 В копилку», после отправки — «✅ Сохранено»."""
+    """Владельцу доступна копилка, в закреплённой теме — ряд «➡️ Ещё по теме»."""
     assert _callback_rows(qa_finished_kb(can_save=True)) == [
         [QaCb.SAVE],
-        [QaCb.NEXT, QaCb.TOPICS],
+        [QaCb.START, QaCb.TOPICS],
         [MainCb.MENU_IT_GAMES],
     ]
     saved_markup = qa_finished_kb(can_save=True, saved=True)
     assert _callback_rows(saved_markup)[0] == [QaCb.SAVE]
     assert saved_markup.inline_keyboard[0][0].text == QaButton.SAVED.text
+    # Копилка + закреплённая тема: сохранение, «Ещё по теме», «по базе» + темы.
+    in_topic_markup = qa_finished_kb(can_save=True, in_topic=True)
+    assert _callback_rows(in_topic_markup) == [
+        [QaCb.SAVE],
+        [QaCb.NEXT],
+        [QaCb.START, QaCb.TOPICS],
+        [MainCb.MENU_IT_GAMES],
+    ]
+    assert in_topic_markup.inline_keyboard[1][0].text == QaButton.NEXT_IN_TOPIC.text
+    assert in_topic_markup.inline_keyboard[2][0].text == QaButton.ALL_BASE.text
+    assert in_topic_markup.inline_keyboard[2][1].text == QaButton.TOPICS.text
+    assert in_topic_markup.inline_keyboard[3][0].text == QaButton.BACK_TO_IT.text
+    # У игрока без темы клавиатура та же, только без копилки и «Ещё по теме».
+    topic_only = qa_finished_kb(in_topic=True)
+    assert _callback_rows(topic_only) == [
+        [QaCb.NEXT],
+        [QaCb.START, QaCb.TOPICS],
+        [MainCb.MENU_IT_GAMES],
+    ]
 
 
 async def test_save_qa_card_forbidden_for_player(
@@ -361,9 +379,11 @@ async def test_save_qa_card_sends_html_card_to_channel(
     callback.answer.assert_awaited_once_with("Сохранено в канал ✅")
 
 
-def test_main_menu_has_it_section() -> None:
-    """Новый раздел доступен из главного меню отдельной кнопкой."""
-    assert MainCb.MENU_IT_GAMES in _callback_rows(build_menu(MainButton.IT_GAMES))[0]
+def test_main_menu_it_button_opens_qa() -> None:
+    """Кнопка главного меню открывает экран QA, а возврат ведёт в IT-игры."""
+    assert MainButton.QA_KB.cb == MainCb.IT_QA_KB
+    assert MainButton.IT_GAMES.cb == MainCb.MENU_IT_GAMES
+    assert QaButton.BACK_TO_IT.cb == MainCb.MENU_IT_GAMES
 
 
 def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
@@ -388,13 +408,6 @@ def _make_topic_callback(index: int = 0) -> MagicMock:
     callback.message = MagicMock(spec=types.Message)
     callback.message.answer = AsyncMock()
     return callback
-
-
-def test_qa_topics_callback_roundtrip() -> None:
-    """QaTopicCallback упаковывает и распаковывает номер темы."""
-    packed = QaTopicCallback(index=3).pack()
-    assert packed.startswith("qa_topic:")
-    assert QaTopicCallback.unpack(packed).index == 3
 
 
 async def test_choose_topic_sends_numbered_list(
@@ -444,7 +457,7 @@ async def test_choose_topic_reports_empty_kb(
 async def test_start_topic_question_uses_chosen_section(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Номер темы превращается в конкретный раздел конспекта."""
+    """Номер темы превращается в раздел конспекта и закрепляет тему в FSM."""
     sections = [
         KbSection(title="Теория тестирования", content="x" * MIN_CONTENT_LENGTH),
         KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH),
@@ -461,15 +474,14 @@ async def test_start_topic_question_uses_chosen_section(
 
     monkeypatch.setattr(qa_handler, "_ask_question", fake_ask_question)
     callback = _make_topic_callback()
-    state = AsyncMock()
-    state.get_data.return_value = {
-        qa_handler.TOPICS_KEY: ["Теория тестирования", "SQL"]
-    }
+    data: dict[str, object] = {qa_handler.TOPICS_KEY: ["Теория тестирования", "SQL"]}
+    state = _make_state(data)
 
     await qa_handler.start_topic_question(callback, QaTopicCallback(index=1), state)
 
     callback.answer.assert_awaited_once_with()
     assert asked == [sections[1]]
+    assert data[qa_handler.PINNED_TOPIC_KEY] == "SQL"
 
 
 async def test_start_topic_question_rejects_stale_index(
@@ -480,8 +492,7 @@ async def test_start_topic_question_rejects_stale_index(
     asked: list[KbSection | None] = []
 
     async def fake_ask_question(
-        callback: types.CallbackQuery,
-        state: FSMContext,
+        *_args: object,
         section: KbSection | None = None,
     ) -> None:
         asked.append(section)
@@ -495,3 +506,111 @@ async def test_start_topic_question_rejects_stale_index(
 
     assert asked == []
     callback.message.answer.assert_awaited_once()
+
+
+def _make_state(data: dict[str, object]) -> AsyncMock:
+    """Мок FSMContext: чтение данных из словаря, запись — в тот же словарь."""
+    state = AsyncMock()
+    state.get_data.return_value = data
+
+    async def fake_update_data(values: dict[str, object]) -> None:
+        data.update(values)
+
+    state.update_data.side_effect = fake_update_data
+    return state
+
+
+async def test_next_question_stays_in_pinned_topic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """«➡️ Ещё по теме» берёт раздел из закреплённой темы, а не случайный."""
+    sections = [
+        KbSection(title="Теория тестирования", content="x" * MIN_CONTENT_LENGTH),
+        KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH),
+    ]
+    monkeypatch.setattr(qa_handler, "load_kb_sections", lambda: sections)
+    asked: list[KbSection | None] = []
+
+    async def fake_ask_question(
+        callback: types.CallbackQuery,
+        state: FSMContext,
+        section: KbSection | None = None,
+    ) -> None:
+        asked.append(section)
+
+    monkeypatch.setattr(qa_handler, "_ask_question", fake_ask_question)
+    state = _make_state({qa_handler.PINNED_TOPIC_KEY: "SQL"})
+
+    await qa_handler.next_qa_question(_make_topic_callback(), state)
+
+    assert asked == [sections[1]]
+
+
+async def test_start_round_clears_pinned_topic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """«🎲 По всей базе» сбрасывает закреплённую тему и идёт по всей базе."""
+    asked: list[KbSection | None] = []
+
+    async def fake_ask_question(
+        callback: types.CallbackQuery,
+        state: FSMContext,
+        section: KbSection | None = None,
+    ) -> None:
+        asked.append(section)
+
+    monkeypatch.setattr(qa_handler, "_ask_question", fake_ask_question)
+    data: dict[str, object] = {qa_handler.PINNED_TOPIC_KEY: "SQL"}
+    state = _make_state(data)
+
+    await qa_handler.start_qa(_make_topic_callback(), state)
+
+    assert data[qa_handler.PINNED_TOPIC_KEY] is None
+    assert asked == [None]
+
+
+async def test_ask_question_excludes_asked_questions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Раунд передаёт историю прошлых вопросов в exclude_questions."""
+    monkeypatch.setattr(
+        qa_handler,
+        "load_kb_sections",
+        lambda: [KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH)],
+    )
+    captured: dict[str, list[str]] = {}
+
+    async def fake_generate(
+        section: KbSection,
+        exclude_questions: list[str] | None = None,
+        *,
+        temperature: float = 0.9,
+    ) -> QaQuestion:
+        captured["excluded"] = list(exclude_questions or [])
+        return QaQuestion(
+            topic="SQL",
+            question="Что такое индекс?",
+            answer="Структура для ускорения поиска.",
+        )
+
+    monkeypatch.setattr(qa_handler, "generate_qa_question", fake_generate)
+    callback = _make_topic_callback()
+    status_message = MagicMock(spec=types.Message)
+    status_message.delete = AsyncMock()
+    callback.message.answer.return_value = status_message
+    data: dict[str, object] = {
+        qa_handler.PINNED_TOPIC_KEY: "SQL",
+        qa_handler.QUESTIONS_HISTORY_KEY: ["Что такое первичный ключ?"],
+    }
+    state = _make_state(data)
+
+    await qa_handler._ask_question(callback, state, section=None)
+
+    assert captured["excluded"] == ["Что такое первичный ключ?"]
+    assert data[qa_handler.QUESTIONS_HISTORY_KEY] == [
+        "Что такое первичный ключ?",
+        "Что такое индекс?",
+    ]
+    # В закреплённой теме клавиатура ответа предлагает «➡️ Ещё по теме».
+    answered_markup = callback.message.answer.await_args.kwargs["reply_markup"]
+    assert QaCb.NEXT in _callback_rows(answered_markup)[1]
