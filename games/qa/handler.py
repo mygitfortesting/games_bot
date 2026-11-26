@@ -12,7 +12,12 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
 from common_keyboards import MainCb
-from games.common import append_history, load_history, run_with_status
+from games.common import (
+    append_history,
+    load_history,
+    run_with_status,
+    safe_html_with_code,
+)
 from games.qa.ai import (
     QaQuestion,
     QaVerdict,
@@ -69,15 +74,19 @@ def _save_chat_id() -> str:
 
 
 def _save_card(round_data: dict, last_review: str) -> str:
-    """Собирает HTML-карточку вопроса для отправки в канал-копилку."""
+    """Собирает HTML-карточку вопроса для отправки в канал-копилку.
+
+    Все тексты от LLM проходят через ``safe_html_with_code``: символы ``<`` и ``>``
+    (SQL-условия, листинги) не должны ломать HTML-разметку карточки.
+    """
     card = (
         f"{SAVE_CARD_TAG}\n"
-        f"🐞 <b>Тема:</b> {round_data.get('topic', '')}\n\n"
-        f"❓ <b>Вопрос:</b>\n{round_data.get('question', '')}\n\n"
-        f"📖 <b>Эталонный разбор:</b>\n{round_data.get('answer', '')}"
+        f"🐞 <b>Тема:</b> {safe_html_with_code(str(round_data.get('topic', '')))}\n\n"
+        f"❓ <b>Вопрос:</b>\n{safe_html_with_code(str(round_data.get('question', '')))}\n\n"
+        f"📖 <b>Эталонный разбор:</b>\n{safe_html_with_code(str(round_data.get('answer', '')))}"
     )
     if last_review:
-        card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{last_review}"
+        card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{safe_html_with_code(last_review)}"
     return card
 
 
@@ -144,8 +153,8 @@ async def _ask_question(
 
     in_topic = bool(data.get(PINNED_TOPIC_KEY))
     await callback.message.answer(
-        f"🐞 <b>Вопрос по теме «{question.topic}»</b>\n\n"
-        f"{question.question}\n\n"
+        f"🐞 <b>Вопрос по теме «{safe_html_with_code(question.topic)}»</b>\n\n"
+        f"{safe_html_with_code(question.question)}\n\n"
         "Напиши свой ответ в чат сообщением:"
         f"{format_model_footer(question.model_name)}",
         reply_markup=qa_solving_kb(in_topic=in_topic),
@@ -174,7 +183,7 @@ async def _send_reference(
     await state.update_data({ANSWER_SHOWN_KEY: True})
     pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
     await message.answer(
-        f"📖 <b>Эталонный разбор</b>\n\n{round_data.get('answer', '')}",
+        f"📖 <b>Эталонный разбор</b>\n\n{safe_html_with_code(str(round_data.get('answer', '')))}",
         reply_markup=qa_finished_kb(
             can_save=_is_admin(user_id),
             in_topic=bool(pinned_topic),
@@ -376,7 +385,7 @@ async def process_qa_answer(message: types.Message, state: FSMContext) -> None:
     user = message.from_user
     await message.answer(
         f"{verdict_label(verdict)}\n\n"
-        f"{verdict.reply}"
+        f"{safe_html_with_code(verdict.reply)}"
         f"{format_model_footer(verdict.model_name)}",
         reply_markup=qa_finished_kb(
             can_save=_is_admin(user.id if user else None),

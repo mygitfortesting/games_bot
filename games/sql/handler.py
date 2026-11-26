@@ -11,7 +11,12 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
 from common_keyboards import MainCb
-from games.common import append_history, load_history, run_with_status
+from games.common import (
+    append_history,
+    load_history,
+    run_with_status,
+    safe_html_with_code,
+)
 from games.sql.ai import (
     SQL_TOPICS,
     SqlTask,
@@ -69,16 +74,20 @@ def _save_chat_id() -> str:
 
 
 def _save_card(round_data: dict, last_review: str) -> str:
-    """Собирает HTML-карточку задачи для отправки в канал-копилку."""
+    """Собирает HTML-карточку задачи для отправки в канал-копилку.
+
+    Все тексты от LLM проходят через ``safe_html_with_code``: символы ``<`` и ``>``
+    в SQL (``age > 18``, ``id <> 0``) не должны ломать HTML-разметку карточки.
+    """
     card = (
         f"{SAVE_CARD_TAG}\n"
-        f"🗄 <b>Тема:</b> {round_data.get('topic', '')}\n"
-        f"🎯 <b>Формат:</b> {round_data.get('task_type', '')}\n\n"
-        f"❓ <b>Задача:</b>\n{round_data.get('prompt_text', '')}\n\n"
-        f"📖 <b>Эталон:</b>\n{round_data.get('answer', '')}"
+        f"🗄 <b>Тема:</b> {safe_html_with_code(str(round_data.get('topic', '')))}\n"
+        f"🎯 <b>Формат:</b> {safe_html_with_code(str(round_data.get('task_type', '')))}\n\n"
+        f"❓ <b>Задача:</b>\n{safe_html_with_code(str(round_data.get('prompt_text', '')))}\n\n"
+        f"📖 <b>Эталон:</b>\n{safe_html_with_code(str(round_data.get('answer', '')))}"
     )
     if last_review:
-        card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{last_review}"
+        card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{safe_html_with_code(last_review)}"
     return card
 
 
@@ -120,9 +129,9 @@ async def _ask_task(
 
     in_topic = bool(data.get(PINNED_TOPIC_KEY))
     await callback.message.answer(
-        f"🗄 <b>{html.escape(task.task_type)}</b>\n"
-        f"Тема: «{html.escape(task.topic)}»\n\n"
-        f"{task.prompt_text}\n\n"
+        f"🗄 <b>{safe_html_with_code(task.task_type)}</b>\n"
+        f"Тема: «{safe_html_with_code(task.topic)}»\n\n"
+        f"{safe_html_with_code(task.prompt_text)}\n\n"
         "Напиши свой ответ в чат сообщением:"
         f"{format_model_footer(task.model_name)}",
         reply_markup=sql_solving_kb(in_topic=in_topic),
@@ -141,7 +150,7 @@ async def _send_reference(
     await state.update_data({ANSWER_SHOWN_KEY: True})
     pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
     await message.answer(
-        f"📖 <b>Эталон</b>\n\n{round_data.get('answer', '')}",
+        f"📖 <b>Эталон</b>\n\n{safe_html_with_code(str(round_data.get('answer', '')))}",
         reply_markup=sql_finished_kb(
             can_save=_is_admin(user_id),
             in_topic=bool(pinned_topic),
@@ -332,7 +341,7 @@ async def process_sql_answer(message: types.Message, state: FSMContext) -> None:
     user = message.from_user
     await message.answer(
         f"{verdict_label(verdict)}\n\n"
-        f"{verdict.reply}"
+        f"{safe_html_with_code(verdict.reply)}"
         f"{format_model_footer(verdict.model_name)}",
         reply_markup=sql_finished_kb(
             can_save=_is_admin(user.id if user else None),

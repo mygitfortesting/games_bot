@@ -74,6 +74,12 @@ class MainButton(Enum):
     QA_KB = ("🐞 QA по базе знаний", MainCb.IT_QA_KB, None)
     IT_SQL = ("🗄 SQL-тренажёр", MainCb.IT_SQL, None)
 
+    # Общие кнопки возврата в свой раздел: их используют все игры вместо
+    # локальных дублей в games/*/keyboards.py (сигнал ведёт на экран из MENU_SCREENS).
+    BACK_TO_PROV = ("⬅️ К провокативным играм", MainCb.MENU_PROV_LAB, None)
+    BACK_TO_LOGIC = ("⬅️ К логическим играм", MainCb.MENU_LOGIC_LAB, None)
+    BACK_TO_IT = ("⬅️ К IT-играм", MainCb.MENU_IT_GAMES, None)
+
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
         self.cb = cb

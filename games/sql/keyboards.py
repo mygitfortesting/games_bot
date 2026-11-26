@@ -7,7 +7,8 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from common_keyboards import (
-    MainCb,
+    ButtonSpec,
+    MainButton,
     add_button,
     add_number_buttons,
     build_menu,
@@ -48,8 +49,7 @@ class SqlButton(Enum):
     SAVED = ("✅ Сохранено", SqlCb.SAVE, None)
     # Следующая задача внутри закреплённой темы.
     NEXT_IN_TOPIC = ("➡️ Ещё по теме", SqlCb.NEXT, None)
-    # Возврат ведёт на общий экран раздела «💻 IT-игры» из MENU_SCREENS.
-    BACK_TO_IT = ("⬅️ К IT-играм", MainCb.MENU_IT_GAMES, None)
+    # Возврат в раздел — общая кнопка MainButton.BACK_TO_IT, локальный дубль не нужен.
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -63,7 +63,7 @@ def sql_menu_kb() -> InlineKeyboardMarkup:
         SqlButton.START,
         SqlButton.TOPICS,
         SqlButton.RULES,
-        SqlButton.BACK_TO_IT,
+        MainButton.BACK_TO_IT,
         sizes=(2, 2),
     )
 
@@ -78,7 +78,7 @@ def sql_topics_kb(total: int) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     add_number_buttons(builder, total, SqlTopicCallback)
     add_button(builder, SqlButton.START)
-    add_button(builder, SqlButton.BACK_TO_IT)
+    add_button(builder, MainButton.BACK_TO_IT)
     builder.adjust(*number_rows(total), 1, 1)
     return builder.as_markup()
 
@@ -88,17 +88,17 @@ def sql_rule_kb() -> InlineKeyboardMarkup:
     return build_menu(
         SqlButton.START,
         SqlButton.TOPICS,
-        SqlButton.BACK_TO_IT,
+        MainButton.BACK_TO_IT,
         sizes=(2, 1),
     )
 
 
 def sql_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
     """Клавиатура во время ответа: эталон, следующая кнопка и возврат."""
-    buttons: list[SqlButton] = [SqlButton.SHOW_ANSWER]
+    buttons: list[ButtonSpec] = [SqlButton.SHOW_ANSWER]
     if in_topic:
         buttons.append(SqlButton.NEXT_IN_TOPIC)
-    buttons.extend((SqlButton.START, SqlButton.BACK_TO_IT))
+    buttons.extend((SqlButton.START, MainButton.BACK_TO_IT))
     return build_menu(*buttons, sizes=(2, 2))
 
 
@@ -120,7 +120,7 @@ def sql_finished_kb(
         add_button(builder, SqlButton.NEXT_IN_TOPIC)
     add_button(builder, SqlButton.START)
     add_button(builder, SqlButton.TOPICS)
-    add_button(builder, SqlButton.BACK_TO_IT)
+    add_button(builder, MainButton.BACK_TO_IT)
     # «🎲 Случайная задача» и «📚 Выбрать тему» стоят в одном ряду.
     rows: list[int] = []
     if can_save:

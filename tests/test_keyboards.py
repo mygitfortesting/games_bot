@@ -5,6 +5,7 @@ from conftest import callbacks_of
 from common_keyboards import (
     MainButton,
     MainCb,
+    it_menu_keyboard,
     lab_menu_prov_keyboard,
     main_menu_keyboard,
 )
@@ -39,12 +40,32 @@ def test_main_menu_keyboard() -> None:
 
 
 def test_lab_menu_prov_keyboard() -> None:
-    """Меню провокативной лаборатории: две игры и выход в главное меню."""
+    """Меню провокативной лаборатории: выход в игры раздела и главное меню."""
     assert callbacks_of(lab_menu_prov_keyboard()) == {
         MainButton.LAB_ECHO.cb,
         MainButton.LAB_COURAGE.cb,
         MainCb.MENU_MAIN,
     }
+    # Кнопки игр возвращают в свой раздел, а не в главное меню.
+    assert MainButton.BACK_TO_PROV.cb == MainCb.MENU_PROV_LAB
+    assert MainButton.BACK_TO_LOGIC.cb == MainCb.MENU_LOGIC_LAB
+    assert MainButton.BACK_TO_IT.cb == MainCb.MENU_IT_GAMES
+
+
+def test_it_menu_keyboard() -> None:
+    """Меню IT-игр: QA и SQL в одном ряду, затем выход в главное меню."""
+    assert callbacks_of(it_menu_keyboard()) == {
+        MainCb.IT_QA_KB,
+        MainCb.IT_SQL,
+        MainCb.MENU_MAIN,
+    }
+    rows = [
+        [button.text for button in row] for row in it_menu_keyboard().inline_keyboard
+    ]
+    assert rows == [
+        [MainButton.QA_KB.text, MainButton.IT_SQL.text],
+        [MainButton.BACK_TO_MAIN.text],
+    ]
 
 
 def test_echo_keyboards() -> None:

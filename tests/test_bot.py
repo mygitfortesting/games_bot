@@ -116,8 +116,22 @@ async def test_bot_start_greets_by_first_name() -> None:
 @pytest.mark.parametrize(
     ("handler", "expected_text", "expected_callbacks"),
     [
-        (cmd_prov, PROV_MENU_TEXT, {MainCb.LAB_ECHO, MainCb.LAB_COURAGE}),
-        (cmd_logic, LOGIC_MENU_TEXT, {MainCb.MENU_RIDDLE, MainCb.LAB_FORT}),
+        (
+            cmd_prov,
+            PROV_MENU_TEXT,
+            {MainCb.LAB_ECHO, MainCb.LAB_COURAGE, MainCb.MENU_MAIN},
+        ),
+        (
+            cmd_logic,
+            LOGIC_MENU_TEXT,
+            {
+                MainCb.MENU_RIDDLE,
+                MainCb.LAB_FORT,
+                MainCb.LAB_MOZG,
+                MainCb.MENU_TRUTH,
+                MainCb.MENU_MAIN,
+            },
+        ),
     ],
 )
 async def test_section_commands_clear_state_and_answer(
@@ -132,8 +146,8 @@ async def test_section_commands_clear_state_and_answer(
     state.clear.assert_awaited_once()
     assert message.answers == [expected_text]
     markups = get_callback_data(message.answer_markups[0])
-    assert expected_callbacks <= markups
-    assert MainCb.MENU_MAIN in markups
+    # Ровно свой раздел: игры и общий возврат в главное меню.
+    assert markups == expected_callbacks
 
 
 async def test_cmd_help_lists_all_games() -> None:

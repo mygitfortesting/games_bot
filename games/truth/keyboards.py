@@ -5,7 +5,7 @@ from enum import Enum, StrEnum
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import MainCb, build_menu, text_button
+from common_keyboards import MainButton, build_menu, text_button
 
 TRUTH_TOPICS: dict[str, str] = {
     # 9 смысловых пар: каждая пара занимает один ряд из двух кнопок.
@@ -61,7 +61,7 @@ class TruthButton(Enum):
     CHANGE_TOPIC = ("🔄 Сменить тему", TruthCb.CHOOSE_TOPIC, None)
     TRUE = ("✅ Правда", None, "success")
     FALSE = ("❌ Ложь", None, "danger")
-    BACK_TO_LOGIC_MENU = ("⬅️ К Логическим играм", MainCb.MENU_LOGIC_LAB, None)
+    # Возврат в раздел — общая кнопка MainButton.BACK_TO_LOGIC (без локального дубля).
 
     def __init__(self, text: str, cb: str | None, style: str | None) -> None:
         self.text = text
@@ -92,7 +92,7 @@ def truth_topics_keyboard() -> InlineKeyboardMarkup:
     ]
     return build_menu(
         *topic_buttons,
-        TruthButton.BACK_TO_LOGIC_MENU,
+        MainButton.BACK_TO_LOGIC,
         sizes=(2, 2, 2, 2, 2, 2, 2, 2, 2, 1),
     )
 
@@ -103,7 +103,7 @@ def truth_game_keyboard() -> InlineKeyboardMarkup:
         TruthButton.TRUE,
         TruthButton.FALSE,
         TruthButton.CHANGE_TOPIC,
-        TruthButton.BACK_TO_LOGIC_MENU,
+        MainButton.BACK_TO_LOGIC,
         sizes=(2, 2),
     )
 
@@ -113,6 +113,6 @@ def truth_after_answer_keyboard() -> InlineKeyboardMarkup:
     return build_menu(
         TruthButton.NEXT,
         TruthButton.CHANGE_TOPIC,
-        TruthButton.BACK_TO_LOGIC_MENU,
+        MainButton.BACK_TO_LOGIC,
         sizes=(1, 2),
     )

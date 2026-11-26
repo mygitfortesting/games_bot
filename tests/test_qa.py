@@ -234,12 +234,12 @@ def test_qa_buttons_declare_required_texts() -> None:
         QaButton.NEXT_IN_TOPIC.text,
         QaButton.ALL_BASE.text,
         QaButton.TOPICS.text,
-        QaButton.BACK_TO_IT.text,
-    } <= {button.text for button in QaButton}
+        MainButton.BACK_TO_IT.text,
+    } <= {button.text for button in QaButton} | {button.text for button in MainButton}
     # «🎲 По всей базе» появляется в раунде с другой подписью, но с тем же сигналом.
     assert QaButton.START.cb == QaButton.ALL_BASE.cb == QaCb.START
     # Открытие игры из меню и старт раунда — разные сигналы.
-    assert QaButton.BACK_TO_IT.cb == MainButton.IT_GAMES.cb
+    assert MainButton.BACK_TO_IT.cb == MainCb.MENU_IT_GAMES
 
 
 def test_qa_finished_kb_hides_save_button_for_players() -> None:
@@ -349,6 +349,47 @@ async def test_save_qa_card_sends_html_card_to_channel(
     callback.answer.assert_awaited_once_with("Сохранено в канал ✅")
 
 
+async def test_qa_reference_and_card_escape_comparison_operators(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Эталон с `<`/`>` экранируется и в разборе, и в карточке копилки."""
+    tricky = "<code>SELECT * FROM t WHERE a > 1 AND b <> 0;</code> разбор"
+    round_data = {
+        "topic": "SQL-запросы",
+        "question": "Как выбрать a > 1?",
+        "answer": tricky,
+    }
+
+    # Показ эталона в чате.
+    message = MagicMock(spec=types.Message)
+    message.answer = AsyncMock()
+    state = AsyncMock()
+    state.get_data.return_value = {qa_handler.ROUND_KEY: round_data}
+
+    await qa_handler._send_reference(message, state, round_data, user_id=42)
+
+    text: str = message.answer.await_args.args[0]
+    assert "&lt;code&gt;" not in text
+    assert "<code>SELECT * FROM t WHERE a &gt; 1 AND b &lt;&gt; 0;</code>" in text
+
+    # Карточка копилки.
+    monkeypatch.setenv("ADMIN_ID", "777")
+    monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
+    callback = _make_save_callback(user_id=777)
+    state = AsyncMock()
+    state.get_data.return_value = {
+        qa_handler.ROUND_KEY: round_data,
+        qa_handler.REVIEW_KEY: "a < b указано неверно",
+    }
+
+    await qa_handler.save_qa_card(callback, state)
+
+    card: str = callback.bot.send_message.await_args.kwargs["text"]
+    assert "a &gt; 1" in card and "b &lt;&gt; 0" in card
+    assert "a &lt; b" in card
+    assert "<b>Эталонный разбор:</b>" in card
+
+
 def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
     """Клавиатура тем: номера переносятся после 8-й кнопки, снизу навигация.
 
@@ -362,7 +403,7 @@ def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
         ["1", "2", "3", "4", "5", "6", "7", "8"],
         ["9", "10"],
         [QaButton.ALL_BASE.text],
-        [QaButton.BACK_TO_IT.text],
+        [MainButton.BACK_TO_IT.text],
     ]
     assert callbacks_of(markup) == {
         *(QaTopicCallback(index=index).pack() for index in range(10)),

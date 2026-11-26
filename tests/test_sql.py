@@ -164,12 +164,12 @@ def test_sql_buttons_declare_required_texts() -> None:
         SqlButton.SHOW_ANSWER.text,
         SqlButton.NEXT_IN_TOPIC.text,
         SqlButton.SAVE.text,
-        SqlButton.BACK_TO_IT.text,
-    } <= {button.text for button in SqlButton}
+        MainButton.BACK_TO_IT.text,
+    } <= {button.text for button in SqlButton} | {button.text for button in MainButton}
     # «🗄 SQL-тренажёр» открывается сигналом меню, а не стартом раунда.
     assert MainButton.IT_SQL.cb == MainCb.IT_SQL
     assert SqlButton.START.cb == SqlCb.START != MainCb.IT_SQL
-    assert SqlButton.BACK_TO_IT.cb == MainButton.IT_GAMES.cb
+    assert MainButton.BACK_TO_IT.cb == MainCb.MENU_IT_GAMES
 
 
 def test_it_menu_lists_qa_then_sql() -> None:
@@ -246,7 +246,7 @@ def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
     assert rows == [
         ["1", "2", "3", "4", "5", "6"],
         [SqlButton.START.text],
-        [SqlButton.BACK_TO_IT.text],
+        [MainButton.BACK_TO_IT.text],
     ]
     assert callbacks_of(markup) == {
         *(SqlTopicCallback(index=index).pack() for index in range(len(SQL_TOPICS))),
@@ -517,3 +517,95 @@ async def test_save_sql_card_sends_html_card_to_channel(
     assert SqlButton.SAVED.text in texts_of(saved_markup)
     assert SqlButton.SAVE.text not in texts_of(saved_markup)
     callback.answer.assert_awaited_once_with("Сохранено в канал ✅")
+
+
+# Эталон с символами `<` и `>`: раньше такие сообщения роняли отправку с
+# TelegramBadRequest: can't parse entities.
+TRICKY_REFERENCE = (
+    "<code>SELECT * FROM users WHERE age > 18 AND id <> 0;</code> "
+    "Разбор: NULL и id < 0 не попадут в выборку."
+)
+
+
+async def test_show_reference_escapes_comparison_operators() -> None:
+    """«📖 Показать эталон» экранирует `<` и `>`, но не теряет `<code>`."""
+    callback = MagicMock(spec=types.CallbackQuery)
+    callback.answer = AsyncMock()
+    callback.from_user = MagicMock(spec=types.User)
+    callback.from_user.id = 42
+    callback.message = MagicMock(spec=types.Message)
+    callback.message.answer = AsyncMock()
+    round_data = {
+        "topic": SQL_TOPICS[0],
+        "task_type": SQL_TASK_TYPES[0],
+        "prompt_text": "Выбрать совершеннолетних: age > 18",
+        "answer": TRICKY_REFERENCE,
+    }
+    state = _make_state({sql_handler.ROUND_KEY: round_data})
+
+    await sql_handler.show_reference(callback, state)
+
+    kwargs = callback.message.answer.await_args.kwargs
+    text: str = callback.message.answer.await_args.args[0]
+    assert kwargs["parse_mode"] == "HTML"
+    # Парные теги кода восстановлены, а операторы сравнения экранированы.
+    assert "<code>SELECT * FROM users WHERE age &gt; 18" in text
+    assert "AND id &lt;&gt; 0;" in text
+    assert "<code>" in text and text.count("<code>") == text.count("</code>")
+    # Голых `<` / `>` вне тегов не осталось: разметка не сломается.
+    assert "id <" not in text and "age >" not in text
+
+
+async def test_ask_task_escapes_prompt_text() -> None:
+    """Условие задачи с `<` и `>` экранируется при показе раунда."""
+    task = SqlTask(
+        topic=SQL_TOPICS[0],
+        task_type=SQL_TASK_TYPES[2],
+        prompt_text="Что вернёт: SELECT * FROM t WHERE a <> 1 AND b > 2?",
+        answer="<code>SELECT ...</code>",
+    )
+
+    async def fake_generate(
+        topic: str | None = None,
+        exclude_tasks: list[str] | None = None,
+        *,
+        temperature: float = 0.9,
+    ) -> SqlTask:
+        return task
+
+    callback = _make_callback()
+    status_message = MagicMock(spec=types.Message)
+    status_message.delete = AsyncMock()
+    callback.message.answer.return_value = status_message
+    state = _make_state({})
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sql_handler, "generate_sql_task", fake_generate)
+        await sql_handler._ask_task(callback, state, topic=SQL_TOPICS[0])
+
+    text: str = callback.message.answer.await_args.args[0]
+    assert "WHERE a &lt;&gt; 1 AND b &gt; 2?" in text
+    assert "<>" not in text
+
+
+async def test_save_sql_card_escapes_html_from_llm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Карточка копилки экранирует `<`/`>` из эталона и разбора ИИ."""
+    monkeypatch.setenv("ADMIN_ID", "777")
+    monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
+    callback = _make_save_callback(user_id=777)
+    state = AsyncMock()
+    state.get_data.return_value = {
+        sql_handler.ROUND_KEY: {**ROUND_DATA, "answer": TRICKY_REFERENCE},
+        sql_handler.REVIEW_KEY: "Сравнение a < b в ответе неверно.",
+    }
+
+    await sql_handler.save_sql_card(callback, state)
+
+    card: str = callback.bot.send_message.await_args.kwargs["text"]
+    assert "age &gt; 18" in card
+    assert "AND id &lt;&gt; 0;" in card
+    assert "<code>" in card
+    assert "a &lt; b" in card
+    # Служебные теги карточки остаются настоящими.
+    assert "<b>Эталон:</b>" in card
