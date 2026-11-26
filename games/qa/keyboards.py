@@ -61,7 +61,7 @@ def qa_menu_kb() -> InlineKeyboardMarkup:
         QaButton.TOPICS,
         QaButton.RULES,
         QaButton.BACK_TO_IT,
-        sizes=(2, 1, 1),
+        sizes=(2, 2),
     )
 
 
@@ -104,7 +104,7 @@ def qa_solving_kb() -> InlineKeyboardMarkup:
         QaButton.SHOW_ANSWER,
         QaButton.NEXT,
         QaButton.BACK_TO_IT,
-        sizes=(1, 1, 1),
+        sizes=(1, 2),
     )
 
 
@@ -121,7 +121,7 @@ def qa_finished_kb(can_save: bool = False, saved: bool = False) -> InlineKeyboar
             QaButton.NEXT,
             QaButton.TOPICS,
             QaButton.BACK_TO_IT,
-            sizes=(1, 1, 1, 1),
+            sizes=(1, 2, 1),
         )
     return build_menu(
         QaButton.NEXT,
