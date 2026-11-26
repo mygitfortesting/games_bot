@@ -38,7 +38,7 @@ class QaButton(Enum):
     START = ("🎲 По всей базе", QaCb.START, None)
     TOPICS = ("📚 Выбрать тему", QaCb.TOPICS, None)
     RULES = ("📜 Правила игры", QaCb.RULES, None)
-    SHOW_ANSWER = ("📖 Показать эталон", QaCb.SHOW_ANSWER, "primary")
+    SHOW_ANSWER = ("📖 Показать ответ", QaCb.SHOW_ANSWER, "primary")
     SAVE = ("💾 В копилку", QaCb.SAVE, "success")
     SAVED = ("✅ Сохранено", QaCb.SAVE, None)
     # Следующий вопрос внутри закреплённой темы и «по всей базе» — разные подписи.
