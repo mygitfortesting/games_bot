@@ -91,18 +91,12 @@ def qa_rule_kb() -> InlineKeyboardMarkup:
 
 
 def qa_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
-    """Клавиатура во время ответа: эталон, следующая кнопка и возврат.
-
-    ``in_topic=True`` — вопрос задан по закреплённой теме, поэтому следующая
-    кнопка называется «➡️ Ещё по теме», иначе — «🎲 По всей базе».
-    """
-    next_button = QaButton.NEXT_IN_TOPIC if in_topic else QaButton.ALL_BASE
-    return build_menu(
-        QaButton.SHOW_ANSWER,
-        QaButton.BACK_TO_IT,
-        next_button,
-        sizes=(1, 2),
-    )
+    """Клавиатура во время ответа: эталон, следующая кнопка и возврат."""
+    buttons: list[QaButton] = [QaButton.SHOW_ANSWER, QaButton.ALL_BASE]
+    if in_topic:
+        buttons.append(QaButton.NEXT_IN_TOPIC)
+    buttons.append(QaButton.BACK_TO_IT)
+    return build_menu(*buttons, sizes=(2, 2))
 
 
 def qa_finished_kb(

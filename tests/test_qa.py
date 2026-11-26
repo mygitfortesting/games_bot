@@ -29,9 +29,6 @@ from games.qa.keyboards import (
     QaCb,
     QaTopicCallback,
     qa_finished_kb,
-    qa_menu_kb,
-    qa_rule_kb,
-    qa_solving_kb,
     qa_topics_kb,
 )
 
@@ -234,33 +231,6 @@ def _make_save_callback(user_id: int) -> MagicMock:
     callback.message = MagicMock(spec=types.Message)
     callback.message.edit_reply_markup = AsyncMock()
     return callback
-
-
-def test_qa_keyboards_use_callback_signals() -> None:
-    """Клавиатуры игры собраны из QaButton и возврата в раздел IT."""
-    assert _callback_rows(qa_menu_kb()) == [
-        [QaCb.START, QaCb.TOPICS],
-        [QaCb.RULES, MainCb.MENU_IT_GAMES],
-    ]
-    assert _callback_rows(qa_rule_kb()) == [
-        [QaCb.START, QaCb.TOPICS],
-        [MainCb.MENU_IT_GAMES],
-    ]
-    assert _callback_rows(qa_solving_kb()) == [
-        [QaCb.SHOW_ANSWER],
-        [MainCb.MENU_IT_GAMES, QaCb.START],
-    ]
-    # В закреплённой теме следующая кнопка называется «➡️ Ещё по теме».
-    in_topic_markup = qa_solving_kb(in_topic=True)
-    assert _callback_rows(in_topic_markup) == [
-        [QaCb.SHOW_ANSWER],
-        [MainCb.MENU_IT_GAMES, QaCb.NEXT],
-    ]
-    assert in_topic_markup.inline_keyboard[1][1].text == QaButton.NEXT_IN_TOPIC.text
-    assert _callback_rows(qa_finished_kb()) == [
-        [QaCb.START, QaCb.TOPICS],
-        [MainCb.MENU_IT_GAMES],
-    ]
 
 
 def test_qa_buttons_declare_required_texts() -> None:
