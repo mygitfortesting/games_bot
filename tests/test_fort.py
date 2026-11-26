@@ -135,15 +135,23 @@ def make_failing_callback() -> tuple[AsyncMock, dict[str, bool]]:
 
 
 def test_fort_keyboards() -> None:
-    """Все клавиатуры игры содержат основное действие и главное меню."""
+    """Меню ведёт в раздел логики, внутренние окна — в меню игры."""
     assert callbacks_of(fort_menu_kb()) == {
         FortButton.START.cb,
         FortButton.RULES.cb,
-        MainCb.MENU_MAIN,
+        MainCb.MENU_LOGIC_LAB,
     }
-    assert callbacks_of(fort_rule_kb()) == {FortCb.START, MainCb.MENU_MAIN}
-    assert callbacks_of(fort_solving_kb()) == {FortCb.GIVE_UP, MainCb.MENU_MAIN}
-    assert callbacks_of(fort_finished_kb()) == {FortCb.START, MainCb.MENU_MAIN}
+    assert callbacks_of(fort_rule_kb()) == {FortCb.START, MainCb.LAB_FORT}
+    assert callbacks_of(fort_solving_kb()) == {FortCb.GIVE_UP, MainCb.LAB_FORT}
+    assert callbacks_of(fort_finished_kb()) == {FortCb.START, MainCb.LAB_FORT}
+
+
+def test_fort_button_has_no_duplicate_start_signal() -> None:
+    """Внутри FortButton нет двух кнопок с одинаковым сигналом старта."""
+    callbacks = [button.cb for button in FortButton]
+
+    assert len(callbacks) == len(set(callbacks))
+    assert not hasattr(FortButton, "NEXT")
 
 
 # ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@ from enum import Enum, StrEnum
 
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import RULES_BUTTON_TEXT, MainButton, build_menu
+from common_keyboards import RULES_BUTTON_TEXT, MainButton, MainCb, build_menu
 
 
 class MozgCb(StrEnum):
@@ -21,7 +21,8 @@ class MozgButton(Enum):
     START = ("🎲 Запустить раунд", MozgCb.START, None)
     RULES = (RULES_BUTTON_TEXT, MozgCb.RULES, None)
     GIVE_UP = ("🏳️ Я сдаюсь", MozgCb.GIVE_UP, "danger")
-    NEXT = ("➡️ Следующий вопрос", MozgCb.START, None)
+    # Внутренние окна игры ведут в меню самой игры, а не в главное меню.
+    BACK = ("⬅️ К меню игры", MainCb.LAB_MOZG, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -30,37 +31,37 @@ class MozgButton(Enum):
 
 
 def mozg_menu_kb() -> InlineKeyboardMarkup:
-    """Стартовое меню игры «Мозгобойня»: старт, правила и главное меню."""
+    """Стартовое меню игры «Мозгобойня»: старт, правила и логические игры."""
     return build_menu(
         MozgButton.START,
         MozgButton.RULES,
-        MainButton.BACK_TO_MAIN,
+        MainButton.BACK_TO_LOGIC,
         sizes=(2, 1),
     )
 
 
 def mozg_rule_kb() -> InlineKeyboardMarkup:
-    """Клавиатура на экране правил: запуск раунда и возврат в меню."""
+    """Клавиатура на экране правил: запуск раунда и возврат в меню игры."""
     return build_menu(
         MozgButton.START,
-        MainButton.BACK_TO_MAIN,
+        MozgButton.BACK,
         sizes=(1, 1),
     )
 
 
 def mozg_solving_kb() -> InlineKeyboardMarkup:
-    """Клавиатура во время раунда: сдаться или уйти в главное меню."""
+    """Клавиатура во время раунда: сдаться или уйти в меню игры."""
     return build_menu(
         MozgButton.GIVE_UP,
-        MainButton.BACK_TO_MAIN,
+        MozgButton.BACK,
         sizes=(1, 1),
     )
 
 
 def mozg_finished_kb() -> InlineKeyboardMarkup:
-    """Клавиатура после победы или сдачи: следующий вопрос или в меню."""
+    """Клавиатура после победы или сдачи: новый вопрос или меню игры."""
     return build_menu(
-        MozgButton.NEXT,
-        MainButton.BACK_TO_MAIN,
+        MozgButton.START,
+        MozgButton.BACK,
         sizes=(1, 1),
     )

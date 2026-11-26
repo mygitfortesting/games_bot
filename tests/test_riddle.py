@@ -136,15 +136,23 @@ def make_failing_callback() -> tuple[AsyncMock, dict[str, bool]]:
 
 
 def test_riddle_keyboards() -> None:
-    """Меню — старт/правила + главное меню, раунд и финал — только главное меню."""
+    """Меню ведёт в раздел логики, раунд и финал — в меню игры."""
     assert callbacks_of(riddle_menu_kb()) == {
         RiddleButton.START.cb,
         RiddleButton.RULES.cb,
-        MainCb.MENU_MAIN,
+        MainCb.MENU_LOGIC_LAB,
     }
-    assert callbacks_of(riddle_rule_kb()) == {RiddleCb.START, MainCb.MENU_MAIN}
-    assert callbacks_of(riddle_solving_kb()) == {RiddleCb.GIVE_UP, MainCb.MENU_MAIN}
-    assert callbacks_of(riddle_finished_kb()) == {RiddleCb.START, MainCb.MENU_MAIN}
+    assert callbacks_of(riddle_rule_kb()) == {RiddleCb.START, MainCb.MENU_RIDDLE}
+    assert callbacks_of(riddle_solving_kb()) == {RiddleCb.GIVE_UP, MainCb.MENU_RIDDLE}
+    assert callbacks_of(riddle_finished_kb()) == {RiddleCb.START, MainCb.MENU_RIDDLE}
+
+
+def test_riddle_button_has_no_duplicate_start_signal() -> None:
+    """Внутри RiddleButton нет двух кнопок с одинаковым сигналом старта."""
+    callbacks = [button.cb for button in RiddleButton]
+
+    assert len(callbacks) == len(set(callbacks))
+    assert not hasattr(RiddleButton, "NEXT")
 
 
 # ---------------------------------------------------------------------------

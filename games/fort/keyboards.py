@@ -4,7 +4,7 @@ from enum import Enum, StrEnum
 
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import RULES_BUTTON_TEXT, MainButton, build_menu
+from common_keyboards import RULES_BUTTON_TEXT, MainButton, MainCb, build_menu
 
 
 class FortCb(StrEnum):
@@ -20,8 +20,9 @@ class FortButton(Enum):
 
     START = ("🗝 Войти в башню", FortCb.START, None)
     RULES = (RULES_BUTTON_TEXT, FortCb.RULES, None)
-    NEXT = ("➡️ Следующая загадка", FortCb.START, None)
     GIVE_UP = ("🏳️ Я сдаюсь", FortCb.GIVE_UP, "danger")
+    # Внутренние окна игры ведут в меню самой игры, а не в главное меню.
+    BACK = ("⬅️ К меню игры", MainCb.LAB_FORT, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -34,7 +35,7 @@ def fort_menu_kb() -> InlineKeyboardMarkup:
     return build_menu(
         FortButton.START,
         FortButton.RULES,
-        MainButton.BACK_TO_MAIN,
+        MainButton.BACK_TO_LOGIC,
         sizes=(2, 1),
     )
 
@@ -43,24 +44,24 @@ def fort_rule_kb() -> InlineKeyboardMarkup:
     """Клавиатура на экране правил Старца Фура."""
     return build_menu(
         FortButton.START,
-        MainButton.BACK_TO_MAIN,
+        FortButton.BACK,
         sizes=(1, 1),
     )
 
 
 def fort_solving_kb() -> InlineKeyboardMarkup:
-    """Клавиатура во время решения загадки: сдаться или в меню."""
+    """Клавиатура во время решения загадки: сдаться или в меню игры."""
     return build_menu(
         FortButton.GIVE_UP,
-        MainButton.BACK_TO_MAIN,
+        FortButton.BACK,
         sizes=(1, 1),
     )
 
 
 def fort_finished_kb() -> InlineKeyboardMarkup:
-    """Клавиатура после победы или сдачи: следующая загадка или в меню."""
+    """Клавиатура после победы или сдачи: новая загадка или меню игры."""
     return build_menu(
-        FortButton.NEXT,
-        MainButton.BACK_TO_MAIN,
+        FortButton.START,
+        FortButton.BACK,
         sizes=(1, 1),
     )

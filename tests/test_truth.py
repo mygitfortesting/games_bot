@@ -95,7 +95,7 @@ def make_state(initial_data: dict[str, Any] | None = None) -> AsyncMock:
 
 
 def test_truth_topics_keyboard_structure() -> None:
-    """Клавиатура тем: сигналы всех 18 тем и кнопка выхода в логические игры."""
+    """Клавиатура тем — меню игры: сигналы всех 18 тем и выход в логические игры."""
     callbacks = callbacks_of(truth_topics_keyboard())
     expected = {TruthTopicCallback(topic=topic_id).pack() for topic_id in TRUTH_TOPICS}
 
@@ -104,21 +104,21 @@ def test_truth_topics_keyboard_structure() -> None:
 
 
 def test_truth_game_keyboard_structure() -> None:
-    """Клавиатура раунда: Правда, Ложь, Сменить тему, меню логических игр."""
+    """Клавиатура раунда: Правда, Ложь, Сменить тему, меню игры."""
     assert callbacks_of(truth_game_keyboard()) == {
         TruthAnswerCallback(choice=True).pack(),
         TruthAnswerCallback(choice=False).pack(),
         TruthCb.CHOOSE_TOPIC,
-        MainCb.MENU_LOGIC_LAB,
+        MainCb.MENU_TRUTH,
     }
 
 
 def test_truth_after_answer_keyboard_structure() -> None:
-    """Клавиатура после ответа: Дальше, Сменить тему, меню логических игр."""
+    """Клавиатура после ответа: Дальше, Сменить тему, меню игры."""
     assert callbacks_of(truth_after_answer_keyboard()) == {
         TruthCb.NEXT,
         TruthCb.CHOOSE_TOPIC,
-        MainCb.MENU_LOGIC_LAB,
+        MainCb.MENU_TRUTH,
     }
 
 

@@ -122,15 +122,23 @@ def make_state(
 
 
 def test_mozg_keyboards() -> None:
-    """Меню — старт/правила + главное меню, раунд и финал — только главное меню."""
+    """Меню ведёт в раздел логики, раунд и финал — в меню игры."""
     assert callbacks_of(mozg_menu_kb()) == {
         MozgButton.START.cb,
         MozgButton.RULES.cb,
-        MainCb.MENU_MAIN,
+        MainCb.MENU_LOGIC_LAB,
     }
-    assert callbacks_of(mozg_rule_kb()) == {MozgCb.START, MainCb.MENU_MAIN}
-    assert callbacks_of(mozg_solving_kb()) == {MozgCb.GIVE_UP, MainCb.MENU_MAIN}
-    assert callbacks_of(mozg_finished_kb()) == {MozgCb.START, MainCb.MENU_MAIN}
+    assert callbacks_of(mozg_rule_kb()) == {MozgCb.START, MainCb.LAB_MOZG}
+    assert callbacks_of(mozg_solving_kb()) == {MozgCb.GIVE_UP, MainCb.LAB_MOZG}
+    assert callbacks_of(mozg_finished_kb()) == {MozgCb.START, MainCb.LAB_MOZG}
+
+
+def test_mozg_button_has_no_duplicate_start_signal() -> None:
+    """Внутри MozgButton нет двух кнопок с одинаковым сигналом старта."""
+    callbacks = [button.cb for button in MozgButton]
+
+    assert len(callbacks) == len(set(callbacks))
+    assert not hasattr(MozgButton, "NEXT")
 
 
 async def test_open_mozg_shows_start_screen() -> None:

@@ -4,7 +4,7 @@ from enum import Enum, StrEnum
 
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import RULES_BUTTON_TEXT, MainButton, build_menu
+from common_keyboards import RULES_BUTTON_TEXT, MainButton, MainCb, build_menu
 
 
 class RiddleCb(StrEnum):
@@ -20,8 +20,9 @@ class RiddleButton(Enum):
 
     START = ("🕵️ Начать расследование", RiddleCb.START, None)
     RULES = (RULES_BUTTON_TEXT, RiddleCb.RULES, None)
-    NEXT = ("➡️ Следующая загадка", RiddleCb.START, "success")
     GIVE_UP = ("🏳️ Я сдаюсь!", RiddleCb.GIVE_UP, "danger")
+    # Внутренние окна игры ведут в меню самой игры, а не в главное меню.
+    BACK = ("⬅️ К меню игры", MainCb.MENU_RIDDLE, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -34,7 +35,7 @@ def riddle_menu_kb() -> InlineKeyboardMarkup:
     return build_menu(
         RiddleButton.START,
         RiddleButton.RULES,
-        MainButton.BACK_TO_MAIN,
+        MainButton.BACK_TO_LOGIC,
         sizes=(2, 1),
     )
 
@@ -43,24 +44,24 @@ def riddle_rule_kb() -> InlineKeyboardMarkup:
     """Клавиатура на экране правил."""
     return build_menu(
         RiddleButton.START,
-        MainButton.BACK_TO_MAIN,
+        RiddleButton.BACK,
         sizes=(1, 1),
     )
 
 
 def riddle_solving_kb() -> InlineKeyboardMarkup:
-    """Клавиатура во время разгадывания: сдаться или вернуться в меню."""
+    """Клавиатура во время разгадывания: сдаться или вернуться в меню игры."""
     return build_menu(
         RiddleButton.GIVE_UP,
-        MainButton.BACK_TO_MAIN,
+        RiddleButton.BACK,
         sizes=(1, 1),
     )
 
 
 def riddle_finished_kb() -> InlineKeyboardMarkup:
-    """Клавиатура после победы или сдачи: следующее дело или меню."""
+    """Клавиатура после победы или сдачи: новое дело или меню игры."""
     return build_menu(
-        RiddleButton.NEXT,
-        MainButton.BACK_TO_MAIN,
+        RiddleButton.START,
+        RiddleButton.BACK,
         sizes=(1, 1),
     )

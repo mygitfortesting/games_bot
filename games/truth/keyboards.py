@@ -5,7 +5,7 @@ from enum import Enum, StrEnum
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import MainButton, build_menu, text_button
+from common_keyboards import MainButton, MainCb, build_menu, text_button
 
 TRUTH_TOPICS: dict[str, str] = {
     # 9 смысловых пар: каждая пара занимает один ряд из двух кнопок.
@@ -61,7 +61,8 @@ class TruthButton(Enum):
     CHANGE_TOPIC = ("🔄 Сменить тему", TruthCb.CHOOSE_TOPIC, None)
     TRUE = ("✅ Правда", None, "success")
     FALSE = ("❌ Ложь", None, "danger")
-    # Возврат в раздел — общая кнопка MainButton.BACK_TO_LOGIC (без локального дубля).
+    # Внутренние окна игры ведут в меню самой игры, а не в главное меню.
+    BACK = ("⬅️ К меню игры", MainCb.MENU_TRUTH, None)
 
     def __init__(self, text: str, cb: str | None, style: str | None) -> None:
         self.text = text
@@ -85,7 +86,10 @@ class TruthButton(Enum):
 
 
 def truth_topics_keyboard() -> InlineKeyboardMarkup:
-    """Клавиатура выбора одной из 18 тем викторины (9 рядов по 2 кнопки)."""
+    """Клавиатура выбора одной из 18 тем викторины (9 рядов по 2 кнопки).
+
+    Это меню игры, поэтому возврат ведёт в раздел логических игр.
+    """
     topic_buttons = [
         text_button(text, TruthTopicCallback(topic=topic_id).pack())
         for topic_id, text in TRUTH_TOPICS.items()
@@ -103,16 +107,16 @@ def truth_game_keyboard() -> InlineKeyboardMarkup:
         TruthButton.TRUE,
         TruthButton.FALSE,
         TruthButton.CHANGE_TOPIC,
-        MainButton.BACK_TO_LOGIC,
+        TruthButton.BACK,
         sizes=(2, 2),
     )
 
 
 def truth_after_answer_keyboard() -> InlineKeyboardMarkup:
-    """Клавиатура после ответа: следующий вопрос, смена темы или главное меню."""
+    """Клавиатура после ответа: следующий вопрос, смена темы или меню игры."""
     return build_menu(
         TruthButton.NEXT,
         TruthButton.CHANGE_TOPIC,
-        MainButton.BACK_TO_LOGIC,
+        TruthButton.BACK,
         sizes=(1, 2),
     )
