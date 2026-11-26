@@ -92,10 +92,10 @@ def qa_rule_kb() -> InlineKeyboardMarkup:
 
 def qa_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
     """Клавиатура во время ответа: эталон, следующая кнопка и возврат."""
-    buttons: list[QaButton] = [QaButton.SHOW_ANSWER, QaButton.ALL_BASE]
+    buttons: list[QaButton] = [QaButton.SHOW_ANSWER]
     if in_topic:
         buttons.append(QaButton.NEXT_IN_TOPIC)
-    buttons.append(QaButton.BACK_TO_IT)
+    buttons.extend((QaButton.BACK_TO_IT, QaButton.ALL_BASE))
     return build_menu(*buttons, sizes=(2, 2))
 
 

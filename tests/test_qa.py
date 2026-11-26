@@ -585,4 +585,4 @@ async def test_ask_question_excludes_asked_questions(
     ]
     # В закреплённой теме клавиатура ответа предлагает «➡️ Ещё по теме».
     answered_markup = callback.message.answer.await_args.kwargs["reply_markup"]
-    assert QaCb.NEXT in _callback_rows(answered_markup)[1]
+    assert QaCb.NEXT in _callback_rows(answered_markup)[0]
