@@ -123,15 +123,30 @@ def build_menu(
     return builder.as_markup()
 
 
+# Сколько кнопок-номеров помещается в один ряд сетки номеров (по умолчанию).
+NUMBER_BUTTONS_PER_ROW = 8
+
+
+def number_rows(count: int, per_row: int = NUMBER_BUTTONS_PER_ROW) -> list[int]:
+    """Раскладка сетки номеров 1..count: ряды по ``per_row`` и короткий последний."""
+    full_rows, remainder = divmod(count, per_row)
+    sizes = [per_row] * full_rows
+    if remainder:
+        sizes.append(remainder)
+    return sizes
+
+
 def add_number_buttons[CallbackT: CallbackData](
     builder: InlineKeyboardBuilder,
     count: int,
     callback_factory: type[CallbackT],
+    per_row: int = NUMBER_BUTTONS_PER_ROW,
 ) -> None:
     """Добавляет кнопки-номера 1..count для любой игры.
 
     Имя единственного поля фабрики берётся из её модели: у ``EchoCallback`` это
     ``choice``, у ``QaTopicCallback`` — ``index``.
+    Раскладку по ``per_row`` кнопок в ряд задаёт :func:`number_rows`.
     """
     fields = callback_factory.model_fields
     field_name = next(iter(fields)) if len(fields) == 1 else "choice"
@@ -140,6 +155,7 @@ def add_number_buttons[CallbackT: CallbackData](
             text=str(index + 1),
             callback_data=callback_factory(**{field_name: index}).pack(),
         )
+    builder.adjust(*number_rows(count, per_row))
 
 
 # ⬅️ Главное меню

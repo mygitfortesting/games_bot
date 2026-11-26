@@ -35,7 +35,8 @@ games/<game_name>/
 - `common_keyboards.py` — общие кнопки и хелперы клавиатур:
   - `MainCb` (сигналы меню), `MainButton` (кнопки меню), команды `BOT_COMMANDS`;
   - `ButtonSpec` (Protocol с полями `text`/`cb`/`style`) и `TextButtonSpec` + фабрика `text_button(text, cb, style)` — для кнопок, у которых `callback_data` упаковывает `CallbackData` (номера вариантов, темы викторины);
-  - сборка — `build_menu(*buttons, sizes=...)`, а в готовый билдер — `add_button` / `add_number_buttons`.
+  - сборка — `build_menu(*buttons, sizes=...)`, а в готовый билдер — `add_button` / `add_number_buttons`;
+  - **общий лимит кнопок-номеров** — `NUMBER_BUTTONS_PER_ROW = 8`: это значение по умолчанию для `per_row` в `add_number_buttons`, а раскладку рядов считает хелпер `number_rows(count, per_row=NUMBER_BUTTONS_PER_ROW)`. Свои `*_PER_ROW` в играх не заводим: сетки номеров собираются этим лимитом.
 - `services/ai_client.py` — **единый AI-клиент** для всего проекта: функция `ask_ai_json(system_prompt, user_prompt, *, temperature=0.8) -> dict`.
   - Адреса и цепочки моделей заданы по умолчанию в коде (`DEFAULT_PRIMARY_BASE_URL`, `DEFAULT_FALLBACK_MODELS`, `DEFAULT_BACKUP_*`, `DEFAULT_BACKUP2_*`), поэтому из переменных окружения обязателен только `AI_API_KEY` (плюс опциональные `BACKUP_AI_API_KEY` для OpenRouter и `BACKUP2_AI_API_KEY` для Cohere).
   - Перебор моделей и провайдеров идёт автоматически по цепочке: **Google AI Studio ➔ OpenRouter ➔ Cohere**.
@@ -56,7 +57,7 @@ games/<game_name>/
 - Сигналы (callback_data) — `StrEnum` с суффиксом `*Cb` (`EchoCb`, `CourageCb`, `FortCb`, `RiddleCb`, `MozgCb`, `TruthCb`, `QaCb`, `MainCb`). Значения вида `"lab:echo-start"`.
 - Кнопки — `Enum` с суффиксом `*Button`, кортеж `(text, cb, style)`, поля `text`, `cb`, `style` назначаются в `__init__`.
 - Для параметризованных колбэков — фабрика `CallbackData` с `prefix` (например `EchoCallback(CallbackData, prefix="echo")`, `QaTopicCallback(CallbackData, prefix="qa_topic")`), фильтр в хендлере — `EchoCallback.filter()`, упаковка — `.pack()`.
-- Клавиатуры собираются только через `build_menu` / `add_button` / `add_number_buttons` из `common_keyboards.py`, раскладка задаётся `sizes=(...)`.
+- Клавиатуры собираются только через `build_menu` / `add_button` / `add_number_buttons` из `common_keyboards.py`, раскладка задаётся `sizes=(...)`; сетки номеров — всегда с общим лимитом `NUMBER_BUTTONS_PER_ROW` (ряды считает `number_rows`).
 - Если в один билдер попадают и кнопки `Enum`, и кнопки с параметризованным `callback_data`, вторые оборачиваются через `text_button(...)` и добавляются `add_button` — `ButtonSpec` не «натягивается» на `Enum` сторонним классом.
 - Хендлеры фильтруются по `F.data == EchoCb.START` (простые) или `EchoCallback.filter()` (параметризованные).
 

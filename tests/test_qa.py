@@ -253,12 +253,12 @@ def test_qa_keyboards_use_callback_signals() -> None:
         [QaCb.RULES, MainCb.MENU_IT_GAMES],
     ]
     assert _callback_rows(qa_rule_kb()) == [
-        [QaCb.START],
+        [QaCb.START, QaCb.TOPICS],
         [MainCb.MENU_IT_GAMES],
     ]
     assert _callback_rows(qa_solving_kb()) == [
         [QaCb.SHOW_ANSWER],
-        [QaCb.NEXT, MainCb.MENU_IT_GAMES],
+        [MainCb.MENU_IT_GAMES, QaCb.NEXT],
     ]
     assert _callback_rows(qa_finished_kb()) == [
         [QaCb.NEXT],
@@ -367,16 +367,16 @@ def test_main_menu_has_it_section() -> None:
 
 
 def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
-    """Клавиатура тем: кнопки 1..total, затем экран игры и раздел IT-игр."""
-    rows = _callback_rows(qa_topics_kb(7))
+    """Клавиатура тем: 8 номеров в первом ряду, затем остаток и навигация."""
+    rows = _callback_rows(qa_topics_kb(10))
 
-    assert rows[:2] == [
-        [QaTopicCallback(index=index).pack() for index in range(5)],
-        [QaTopicCallback(index=5).pack(), QaTopicCallback(index=6).pack()],
+    assert rows == [
+        [f"qa_topic:{index}" for index in range(8)],
+        ["qa_topic:8", "qa_topic:9"],
+        [MainCb.IT_QA_KB],
+        [MainCb.MENU_IT_GAMES],
     ]
-    assert rows[-2:] == [[MainCb.IT_QA_KB], [MainCb.MENU_IT_GAMES]]
-    unpacked = QaTopicCallback.unpack(rows[0][0])
-    assert unpacked.index == 0
+    assert QaTopicCallback.unpack(rows[0][0]).index == 0
     # Единица на кнопке соответствует индексу 0 в списке тем.
     assert qa_topics_kb(1).inline_keyboard[0][0].text == "1"
 

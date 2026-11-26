@@ -9,6 +9,7 @@ from common_keyboards import (
     add_button,
     add_number_buttons,
     build_menu,
+    number_rows,
 )
 
 
@@ -65,7 +66,8 @@ def lab_echo_answer_keyboard(options: list[str]) -> InlineKeyboardMarkup:
     add_number_buttons(builder, len(options), EchoCallback)
     add_button(builder, EchoButton.NEXT)
     add_button(builder, MainButton.BACK_TO_MAIN)
-    builder.adjust(len(options), 2)
+    # Номера — общим лимитом в ряд, навигация — отдельными рядами.
+    builder.adjust(*number_rows(len(options)), 1, 1)
     return builder.as_markup()
 
 

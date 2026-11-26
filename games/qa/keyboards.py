@@ -12,10 +12,8 @@ from common_keyboards import (
     add_button,
     add_number_buttons,
     build_menu,
+    number_rows,
 )
-
-# Сколько кнопок-номеров тем помещаем в один ряд клавиатуры.
-TOPICS_PER_ROW = 5
 
 
 class QaCb(StrEnum):
@@ -68,33 +66,26 @@ def qa_menu_kb() -> InlineKeyboardMarkup:
 def qa_topics_kb(total: int) -> InlineKeyboardMarkup:
     """Клавиатура списка тем: кнопки-номера 1..total и возврат назад.
 
-    Номера собирает общий ``add_number_buttons``, раскладка по 5 в ряд задаётся
-    явно в ``sizes``: иначе неполный последний ряд опускается с навигацией.
-    Нижние ряды ведут на экран игры и в раздел «💻 IT-игры».
+    Номера собирает общий ``add_number_buttons`` с общим лимитом
+    ``NUMBER_BUTTONS_PER_ROW`` кнопок в ряд (иначе неполный последний ряд
+    схлопнулся бы с кнопками навигации). Нижние ряды ведут на экран игры
+    и в раздел «💻 IT-игры».
     """
     builder = InlineKeyboardBuilder()
     add_number_buttons(builder, total, QaTopicCallback)
     add_button(builder, MainButton.QA_KB)
-    add_button(builder, MainButton.IT_GAMES)
-    builder.adjust(*_topic_rows(total), 1, 1)
+    add_button(builder, QaButton.BACK_TO_IT)
+    builder.adjust(*number_rows(total), 1, 1)
     return builder.as_markup()
-
-
-def _topic_rows(total: int) -> list[int]:
-    """Раскладка номеров темы: ряды по ``TOPICS_PER_ROW`` с коротким последним."""
-    full_rows, remainder = divmod(total, TOPICS_PER_ROW)
-    sizes = [TOPICS_PER_ROW] * full_rows
-    if remainder:
-        sizes.append(remainder)
-    return sizes
 
 
 def qa_rule_kb() -> InlineKeyboardMarkup:
     """Клавиатура на экране правил: запуск раунда и возврат в раздел IT."""
     return build_menu(
         QaButton.START,
+        QaButton.TOPICS,
         QaButton.BACK_TO_IT,
-        sizes=(1, 1),
+        sizes=(2, 1),
     )
 
 
@@ -102,8 +93,8 @@ def qa_solving_kb() -> InlineKeyboardMarkup:
     """Клавиатура во время ответа: эталон, следующий вопрос и возврат."""
     return build_menu(
         QaButton.SHOW_ANSWER,
-        QaButton.NEXT,
         QaButton.BACK_TO_IT,
+        QaButton.NEXT,
         sizes=(1, 2),
     )
 
