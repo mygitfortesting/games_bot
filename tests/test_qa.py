@@ -250,8 +250,7 @@ def test_qa_keyboards_use_callback_signals() -> None:
     """Клавиатуры игры собраны из QaButton и возврата в раздел IT."""
     assert _callback_rows(qa_menu_kb()) == [
         [QaCb.START, QaCb.TOPICS],
-        [QaCb.RULES],
-        [MainCb.MENU_IT_GAMES],
+        [QaCb.RULES, MainCb.MENU_IT_GAMES],
     ]
     assert _callback_rows(qa_rule_kb()) == [
         [QaCb.START],
@@ -259,8 +258,7 @@ def test_qa_keyboards_use_callback_signals() -> None:
     ]
     assert _callback_rows(qa_solving_kb()) == [
         [QaCb.SHOW_ANSWER],
-        [QaCb.NEXT],
-        [MainCb.MENU_IT_GAMES],
+        [QaCb.NEXT, MainCb.MENU_IT_GAMES],
     ]
     assert _callback_rows(qa_finished_kb()) == [
         [QaCb.NEXT],
@@ -292,8 +290,7 @@ def test_qa_finished_kb_shows_save_button_for_admin() -> None:
     """Владельцу доступна кнопка «💾 В копилку», после отправки — «✅ Сохранено»."""
     assert _callback_rows(qa_finished_kb(can_save=True)) == [
         [QaCb.SAVE],
-        [QaCb.NEXT],
-        [QaCb.TOPICS],
+        [QaCb.NEXT, QaCb.TOPICS],
         [MainCb.MENU_IT_GAMES],
     ]
     saved_markup = qa_finished_kb(can_save=True, saved=True)
