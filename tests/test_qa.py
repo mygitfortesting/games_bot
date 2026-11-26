@@ -247,7 +247,7 @@ def test_qa_finished_kb_hides_save_button_for_players() -> None:
     callbacks = callbacks_of(qa_finished_kb())
 
     assert QaCb.SAVE not in callbacks
-    assert {QaCb.START, QaCb.TOPICS, MainCb.MENU_IT_GAMES} <= callbacks
+    assert {QaCb.START, QaCb.TOPICS, MainCb.IT_QA_KB} <= callbacks
 
 
 def test_qa_finished_kb_shows_save_button_for_admin() -> None:
@@ -257,7 +257,7 @@ def test_qa_finished_kb_shows_save_button_for_admin() -> None:
         QaCb.SAVE,
         QaCb.START,
         QaCb.TOPICS,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_QA_KB,
     }
     assert QaButton.SAVE.text in texts_of(admin_markup)
 
@@ -268,7 +268,7 @@ def test_qa_finished_kb_shows_save_button_for_admin() -> None:
         QaCb.NEXT,
         QaCb.START,
         QaCb.TOPICS,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_QA_KB,
     }
     # Повторно отправленный вопрос помечает кнопку как «✅ Сохранено».
     saved_markup = qa_finished_kb(can_save=True, saved=True)
@@ -281,7 +281,7 @@ def test_qa_finished_kb_shows_save_button_for_admin() -> None:
         QaCb.NEXT,
         QaCb.START,
         QaCb.TOPICS,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_QA_KB,
     }
 
 
@@ -403,12 +403,12 @@ def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
         ["1", "2", "3", "4", "5", "6", "7", "8"],
         ["9", "10"],
         [QaButton.ALL_BASE.text],
-        [MainButton.BACK_TO_IT.text],
+        [QaButton.BACK_TO_QA_MENU.text],
     ]
     assert callbacks_of(markup) == {
         *(QaTopicCallback(index=index).pack() for index in range(10)),
         QaCb.START,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_QA_KB,
     }
 
 
@@ -628,5 +628,5 @@ async def test_ask_question_excludes_asked_questions(
         QaCb.SHOW_ANSWER,
         QaCb.NEXT,
         QaCb.START,
-        MainCb.MENU_IT_GAMES,
+        MainCb.IT_QA_KB,
     }

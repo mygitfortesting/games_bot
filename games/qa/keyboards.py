@@ -9,6 +9,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from common_keyboards import (
     ButtonSpec,
     MainButton,
+    MainCb,
     add_button,
     add_number_buttons,
     build_menu,
@@ -45,7 +46,7 @@ class QaButton(Enum):
     # Следующий вопрос внутри закреплённой темы и «по всей базе» — разные подписи.
     NEXT_IN_TOPIC = ("➡️ Ещё по теме", QaCb.NEXT, None)
     ALL_BASE = ("🎲 По всей базе", QaCb.START, None)
-    # Возврат в раздел — общая кнопка MainButton.BACK_TO_IT, локальный дубль не нужен.
+    BACK_TO_QA_MENU = ("⬅️ К QA меню", MainCb.IT_QA_KB, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -75,7 +76,7 @@ def qa_topics_kb(total: int) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     add_number_buttons(builder, total, QaTopicCallback)
     add_button(builder, QaButton.ALL_BASE)
-    add_button(builder, MainButton.BACK_TO_IT)
+    add_button(builder, QaButton.BACK_TO_QA_MENU)
     builder.adjust(*number_rows(total), 1, 1)
     return builder.as_markup()
 
@@ -85,8 +86,9 @@ def qa_rule_kb() -> InlineKeyboardMarkup:
     return build_menu(
         QaButton.ALL_BASE,
         QaButton.TOPICS,
+        QaButton.BACK_TO_QA_MENU,
         MainButton.BACK_TO_IT,
-        sizes=(2, 1),
+        sizes=(2, 2),
     )
 
 
@@ -95,7 +97,7 @@ def qa_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
     buttons: list[ButtonSpec] = [QaButton.SHOW_ANSWER]
     if in_topic:
         buttons.append(QaButton.NEXT_IN_TOPIC)
-    buttons.extend((QaButton.ALL_BASE, MainButton.BACK_TO_IT))
+    buttons.extend((QaButton.ALL_BASE, QaButton.BACK_TO_QA_MENU))
     return build_menu(*buttons, sizes=(2, 2))
 
 
@@ -117,7 +119,7 @@ def qa_finished_kb(
         add_button(builder, QaButton.NEXT_IN_TOPIC)
     add_button(builder, QaButton.ALL_BASE)
     add_button(builder, QaButton.TOPICS)
-    add_button(builder, MainButton.BACK_TO_IT)
+    add_button(builder, QaButton.BACK_TO_QA_MENU)
     # «🎲 По всей базе» и «📚 Выбрать тему» стоят в одном ряду, остальное — по одному.
     rows: list[int] = []
     if can_save:
