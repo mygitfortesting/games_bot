@@ -393,10 +393,12 @@ def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
     assert rows == [
         [f"qa_topic:{index}" for index in range(8)],
         ["qa_topic:8", "qa_topic:9"],
-        [MainCb.IT_QA_KB],
+        [QaCb.START],
         [MainCb.MENU_IT_GAMES],
     ]
     assert QaTopicCallback.unpack(rows[0][0]).index == 0
+    # Кнопка продолжения ведёт на «🎲 По всей базе» (QaCb.START).
+    assert qa_topics_kb(1).inline_keyboard[-2][0].text == QaButton.ALL_BASE.text
     # Единица на кнопке соответствует индексу 0 в списке тем.
     assert qa_topics_kb(1).inline_keyboard[0][0].text == "1"
 

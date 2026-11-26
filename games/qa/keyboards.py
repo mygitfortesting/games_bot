@@ -7,7 +7,6 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from common_keyboards import (
-    MainButton,
     MainCb,
     add_button,
     add_number_buttons,
@@ -75,7 +74,7 @@ def qa_topics_kb(total: int) -> InlineKeyboardMarkup:
     """
     builder = InlineKeyboardBuilder()
     add_number_buttons(builder, total, QaTopicCallback)
-    add_button(builder, MainButton.QA_KB)
+    add_button(builder, QaButton.ALL_BASE)
     add_button(builder, QaButton.BACK_TO_IT)
     builder.adjust(*number_rows(total), 1, 1)
     return builder.as_markup()
