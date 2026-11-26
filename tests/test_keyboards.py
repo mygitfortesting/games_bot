@@ -100,5 +100,5 @@ def test_courage_keyboards() -> None:
     }
     assert callbacks_of(courage_rule_kb()) == {
         CourageButton.START.cb,
-        MainCb.MENU_MAIN,
+        CourageButton.BACK.cb,
     }

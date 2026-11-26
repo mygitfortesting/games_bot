@@ -2,7 +2,7 @@ from enum import Enum, StrEnum
 
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import MainButton, build_menu
+from common_keyboards import MainButton, MainCb, build_menu
 
 
 class CourageCb(StrEnum):
@@ -18,6 +18,7 @@ class CourageButton(Enum):
     RULES = ("Правила игры", CourageCb.RULES, None)
     START = ("Сгенерировать случай", CourageCb.START, None)
     NEXT = ("➡️ Следующий кейс", CourageCb.START, "success")
+    BACK = ("⬅️ К меню игры", MainCb.LAB_COURAGE, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -37,9 +38,9 @@ def courage_menu_kb() -> InlineKeyboardMarkup:
 
 def courage_rule_kb() -> InlineKeyboardMarkup:
     """Клавиатура на экране правил игры."""
-    return build_menu(CourageButton.START, MainButton.BACK_TO_MAIN)
+    return build_menu(CourageButton.START, CourageButton.BACK, sizes=(2,))
 
 
 def courage_after_reply_kb() -> InlineKeyboardMarkup:
     """Клавиатура после оценки ответа: новый кейс или выход в меню."""
-    return build_menu(CourageButton.NEXT, MainButton.BACK_TO_MAIN)
+    return build_menu(CourageButton.NEXT, CourageButton.BACK, sizes=(2,))
