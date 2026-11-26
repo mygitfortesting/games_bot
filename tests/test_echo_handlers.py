@@ -1,36 +1,20 @@
-"""Тесты логики хендлеров «Эха»: правильный и неправильный ответ игрока."""
+"""Тесты логики хендлера «Эха»: вердикт и подпись сработавшей модели."""
 
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from aiogram import types
+from conftest import FakeMessage
 
 from games.echo.handler import check_echo_answer
 from games.echo.keyboards import EchoCallback
-
-pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture(autouse=True)
 def fake_message_type(monkeypatch: pytest.MonkeyPatch) -> None:
     """Подменяет aiogram.types.Message на FakeMessage для isinstance-проверок."""
     monkeypatch.setattr(types, "Message", FakeMessage)
-
-
-class FakeMessage:
-    """Фейковый Message: запоминает отправленные ответы.
-
-    В тестах подменяем aiogram.types.Message на этот класс (monkeypatch),
-    чтобы isinstance-проверки внутри хендлеров проходили без сети и Telegram.
-    """
-
-    def __init__(self) -> None:
-        self.answers: list[str] = []
-
-    async def answer(self, text: str, **kwargs) -> None:
-        """Фиксирует текст ответа бота для последующих проверок."""
-        self.answers.append(text)
 
 
 def make_callback() -> AsyncMock:
@@ -40,7 +24,7 @@ def make_callback() -> AsyncMock:
     return callback
 
 
-def make_state(round_data: dict) -> AsyncMock:
+def make_state(round_data: dict[str, Any]) -> AsyncMock:
     """Мок FSMContext, возвращающий заранее записанный раунд."""
     state = AsyncMock()
     state.get_data.return_value = {"echo_round": round_data}
@@ -55,39 +39,35 @@ ROUND: dict[str, Any] = {
 }
 
 
-async def test_correct_answer() -> None:
-    """Верный выбор: бот отвечает «Верно» и показывает правильный вариант."""
+@pytest.mark.parametrize(
+    ("choice", "expected"),
+    [
+        (0, ("Верно", "механизм А")),
+        (1, ("Не совсем", "Правильный ответ")),
+    ],
+)
+async def test_echo_answer_verdict(choice: int, expected: tuple[str, str]) -> None:
+    """Верный выбор — «Верно», неверный — раскрытие правильного варианта."""
     callback = make_callback()
-    callback_data = EchoCallback(choice=0)
-    await check_echo_answer(callback, callback_data, make_state(ROUND))
-    text = callback.message.answers[0]
-    assert "Верно" in text
-    assert "механизм А" in text
+
+    await check_echo_answer(callback, EchoCallback(choice=choice), make_state(ROUND))
+
+    text = callback.message.answers[-1]
+    assert all(fragment in text for fragment in expected)
 
 
-async def test_wrong_answer() -> None:
-    """Неверный выбор: бот отвечает «Не совсем» и раскрывает верный ответ."""
+@pytest.mark.parametrize(
+    ("model_name", "with_footer"),
+    [("primary/gemini-3.5-flash-lite", True), ("", False)],
+)
+async def test_echo_answer_model_footer(model_name: str, with_footer: bool) -> None:
+    """Подпись сработавшей модели есть в разборе только при известной модели."""
     callback = make_callback()
-    callback_data = EchoCallback(choice=1)
-    await check_echo_answer(callback, callback_data, make_state(ROUND))
-    text = callback.message.answers[0]
-    assert "Не совсем" in text
-    assert "Правильный ответ" in text
+    round_data = {**ROUND, "model_name": model_name}
 
+    await check_echo_answer(callback, EchoCallback(choice=0), make_state(round_data))
 
-async def test_answer_shows_model_name() -> None:
-    """В разборе есть подпись сработавшей модели, если она известна."""
-    callback = make_callback()
-    callback_data = EchoCallback(choice=0)
-    round_with_model = {**ROUND, "model_name": "primary/gemini-3.5-flash-lite"}
-    await check_echo_answer(callback, callback_data, make_state(round_with_model))
-    text = callback.message.answers[0]
-    assert text.endswith("🤖 <code>primary/gemini-3.5-flash-lite</code>")
-
-
-async def test_answer_omits_model_name_when_unknown() -> None:
-    """Без известной модели никакой подписи в конце разбора нет."""
-    callback = make_callback()
-    callback_data = EchoCallback(choice=0)
-    await check_echo_answer(callback, callback_data, make_state(ROUND))
-    assert "🤖" not in callback.message.answers[0]
+    text = callback.message.answers[-1]
+    assert ("🤖" in text) is with_footer
+    if with_footer:
+        assert text.endswith(f"🤖 <code>{model_name}</code>")

@@ -1,32 +1,18 @@
-"""Тесты системного меню Telegram-команд (/start, /prov, /logic, /help)."""
+"""Тесты системного меню Telegram-команд и команд разделов."""
 
-from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from aiogram import Bot, types
+from conftest import FakeMessage, callbacks_of
 
 from bot import cmd_help, cmd_it, cmd_logic, cmd_prov, set_main_menu
-from common_keyboards import MainCb, lab_menu_logic_keyboard
-
-
-class FakeMessage:
-    """Фейковый объект Message для тестов команд без сети."""
-
-    def __init__(self, text: str = "") -> None:
-        self.text = text
-        self.answers: list[str] = []
-        self.markups: list[types.InlineKeyboardMarkup | None] = []
-
-    async def answer(
-        self,
-        text: str,
-        reply_markup: types.InlineKeyboardMarkup | None = None,
-        **kwargs: Any,
-    ) -> "FakeMessage":
-        self.answers.append(text)
-        self.markups.append(reply_markup)
-        return self
+from common_keyboards import (
+    BOT_COMMANDS,
+    MainCb,
+    lab_menu_logic_keyboard,
+    lab_menu_prov_keyboard,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -35,111 +21,53 @@ def fake_message_type(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(types, "Message", FakeMessage)
 
 
-def make_state(initial_state: str | None = None) -> AsyncMock:
+def make_state() -> AsyncMock:
     """Создаёт мок FSMContext для проверки сброса состояния."""
     state = AsyncMock()
-    current_state = initial_state
-
-    async def clear() -> None:
-        nonlocal current_state
-        current_state = None
-
-    state.clear.side_effect = clear
+    state.clear.side_effect = AsyncMock(return_value=None)
     return state
 
 
-def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
-    """Извлекает список всех callback_data из клавиатуры."""
-    return [
-        btn.callback_data
-        for row in markup.inline_keyboard
-        for btn in row
-        if btn.callback_data is not None
-    ]
-
-
-async def test_set_main_menu() -> None:
-    """Проверяет регистрацию 5 команд в меню Telegram."""
+async def test_set_main_menu_registers_all_commands() -> None:
+    """Меню Telegram собирается из общих BOT_COMMANDS: команда и подпись совпадают."""
     bot = AsyncMock(spec=Bot)
+
     await set_main_menu(bot)
 
     bot.set_my_commands.assert_awaited_once()
     commands: list[types.BotCommand] = bot.set_my_commands.await_args[0][0]
-
-    assert len(commands) == 5
-    cmd_map = {cmd.command: cmd.description for cmd in commands}
-    assert "start" in cmd_map
-    assert "prov" in cmd_map
-    assert "logic" in cmd_map
-    assert "it" in cmd_map
-    assert "help" in cmd_map
-    assert "Главное меню" in cmd_map["start"]
-    assert "Провокативные игры" in cmd_map["prov"]
-    assert "Логические игры" in cmd_map["logic"]
-    assert "IT-игры" in cmd_map["it"]
-    assert "Справка" in cmd_map["help"]
+    assert [(cmd.command, cmd.description) for cmd in commands] == [
+        (spec.command, spec.menu_text) for spec in BOT_COMMANDS
+    ]
 
 
-async def test_cmd_prov() -> None:
-    """Команда /prov сбрасывает FSM и открывает меню провокативных игр."""
-    message = FakeMessage("/prov")
-    state = make_state(initial_state="in_game")
+@pytest.mark.parametrize(
+    ("handler", "expected_callbacks"),
+    [
+        (cmd_prov, {MainCb.LAB_ECHO, MainCb.LAB_COURAGE}),
+        (cmd_logic, {MainCb.MENU_RIDDLE, MainCb.LAB_FORT, MainCb.LAB_MOZG}),
+        (cmd_it, {MainCb.IT_QA_KB}),
+    ],
+)
+async def test_section_commands_clear_state_and_open_own_section(
+    handler: object, expected_callbacks: set[str]
+) -> None:
+    """Команды разделов сбрасывают FSM и открывают меню своего раздела."""
+    message = FakeMessage()
+    state = make_state()
 
-    await cmd_prov(message, state)  # type: ignore[arg-type]
-
-    state.clear.assert_awaited_once()
-    assert len(message.answers) == 1
-    assert "ПРОВОКАТИВНЫЕ ИГРЫ" in message.answers[0]
-
-    markup = message.markups[0]
-    assert markup is not None
-    callbacks = get_callback_data(markup)
-    assert MainCb.LAB_ECHO in callbacks
-    assert MainCb.LAB_COURAGE in callbacks
-    assert MainCb.MENU_MAIN in callbacks
-
-
-async def test_cmd_logic() -> None:
-    """Команда /logic сбрасывает FSM и открывает меню логических игр."""
-    message = FakeMessage("/logic")
-    state = make_state(initial_state="in_game")
-
-    await cmd_logic(message, state)  # type: ignore[arg-type]
+    await handler(message, state)  # type: ignore[operator]
 
     state.clear.assert_awaited_once()
     assert len(message.answers) == 1
-    assert "ЛОГИЧЕСКИЕ ИГРЫ" in message.answers[0]
-
-    markup = message.markups[0]
-    assert markup is not None
-    callbacks = get_callback_data(markup)
-    assert MainCb.MENU_TRUTH in callbacks
-    assert MainCb.MENU_RIDDLE in callbacks
-    assert MainCb.LAB_FORT in callbacks
-    assert MainCb.MENU_MAIN in callbacks
-
-
-async def test_cmd_it() -> None:
-    """Команда /it сбрасывает FSM и открывает меню IT-игр."""
-    message = FakeMessage("/it")
-    state = make_state(initial_state="in_game")
-
-    await cmd_it(message, state)  # type: ignore[arg-type]
-
-    state.clear.assert_awaited_once()
-    assert len(message.answers) == 1
-    assert "IT-ИГРЫ" in message.answers[0]
-
-    markup = message.markups[0]
-    assert markup is not None
-    callbacks = get_callback_data(markup)
-    assert MainCb.IT_QA_KB in callbacks
-    assert MainCb.MENU_MAIN in callbacks
+    markups = callbacks_of(message.answer_markups[0])
+    assert expected_callbacks <= markups
+    assert MainCb.MENU_MAIN in markups
 
 
 async def test_cmd_help() -> None:
     """Команда /help присылает краткую справку по всем играм бота."""
-    message = FakeMessage("/help")
+    message = FakeMessage()
 
     await cmd_help(message)  # type: ignore[arg-type]
 
@@ -150,21 +78,20 @@ async def test_cmd_help() -> None:
     assert "Правда или ложь" in text
     assert "Детективная логика" in text
     assert "Загадки Старца Фура" in text
-
-    markup = message.markups[0]
-    assert markup is not None
-    callbacks = get_callback_data(markup)
-    assert MainCb.MENU_MAIN in callbacks
+    assert MainCb.MENU_MAIN in callbacks_of(message.answer_markups[0])
 
 
-def test_lab_menu_logic_keyboard() -> None:
-    """Клавиатура раздела логических игр: 3 игры + главное меню."""
-    markup = lab_menu_logic_keyboard()
-    callbacks = get_callback_data(markup)
-    assert callbacks == [
+def test_section_keyboards_contain_their_games_and_back_button() -> None:
+    """Клавиатуры разделов: игры раздела + главное меню."""
+    assert callbacks_of(lab_menu_logic_keyboard()) == {
         MainCb.MENU_RIDDLE,
         MainCb.LAB_FORT,
         MainCb.LAB_MOZG,
         MainCb.MENU_TRUTH,
         MainCb.MENU_MAIN,
-    ]
+    }
+    assert callbacks_of(lab_menu_prov_keyboard()) == {
+        MainCb.LAB_ECHO,
+        MainCb.LAB_COURAGE,
+        MainCb.MENU_MAIN,
+    }

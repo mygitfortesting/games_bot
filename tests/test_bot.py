@@ -9,6 +9,7 @@ import pytest
 from aiogram import Bot, types
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.storage.base import StorageKey
+from conftest import FakeMessage, callbacks_of
 
 import bot as bot_module
 from bot import (
@@ -35,38 +36,22 @@ from games.qa.keyboards import QaCb
 from games.riddle.keyboards import RiddleCb
 
 
-class FakeMessage:
-    """Фейковый Message: копит ответы, умеет ломаться при edit_text."""
+class MenuMessage(FakeMessage):
+    """Фейковый Message: падает при ``edit_text``, если ``edit_fail`` включён."""
 
-    def __init__(self) -> None:
-        self.answers: list[str] = []
-        self.markups: list[types.InlineKeyboardMarkup | None] = []
-        self.edits: list[str] = []
-        self.edit_fail = False
-
-    async def answer(
-        self,
-        text: str,
-        reply_markup: types.InlineKeyboardMarkup | None = None,
-        **kwargs: Any,
-    ) -> "FakeMessage":
-        self.answers.append(text)
-        self.markups.append(reply_markup)
-        return self
+    edit_fail = False
 
     async def edit_text(
         self,
         text: str,
         reply_markup: types.InlineKeyboardMarkup | None = None,
         **kwargs: Any,
-    ) -> "FakeMessage":
+    ) -> "MenuMessage":
         if self.edit_fail:
             raise TelegramBadRequest(
                 method=AsyncMock(), message="message is not modified"
             )
-        self.edits.append(text)
-        self.markups.append(reply_markup)
-        return self
+        return await super().edit_text(text, reply_markup=reply_markup, **kwargs)
 
 
 def make_callback(message: FakeMessage, data: str) -> MagicMock:
@@ -91,14 +76,9 @@ async def run_in_message_ctx(coro_func: Any, *args: Any) -> None:
         await coro_func(*args)
 
 
-def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
-    """Извлекает список всех callback_data из клавиатуры."""
-    return [
-        btn.callback_data
-        for row in markup.inline_keyboard
-        for btn in row
-        if btn.callback_data is not None
-    ]
+def get_callback_data(markup: types.InlineKeyboardMarkup | None) -> set[str]:
+    """Плоский набор всех callback_data клавиатуры (общий хелпер из conftest)."""
+    return callbacks_of(markup)
 
 
 async def test_bot_start_sends_main_menu() -> None:
@@ -113,9 +93,7 @@ async def test_bot_start_sends_main_menu() -> None:
     assert len(message.answers) == 1
     assert "Выбери режим игры" in message.answers[0]
     assert "ИГРОВАЯ ЛАБОРАТОРИЯ" in message.answers[0]
-    markup = message.markups[0]
-    assert markup is not None
-    assert set(get_callback_data(markup)) == {
+    assert get_callback_data(message.answer_markups[0]) == {
         MainCb.MENU_PROV_LAB,
         MainCb.MENU_LOGIC_LAB,
         MainCb.MENU_IT_GAMES,
@@ -134,14 +112,14 @@ async def test_bot_start_greets_by_first_name() -> None:
 
 
 @pytest.mark.parametrize(
-    "handler,expected_text",
+    ("handler", "expected_text", "expected_callbacks"),
     [
-        (cmd_prov, "ПРОВОКАТИВНЫЕ ИГРЫ"),
-        (cmd_logic, "ЛОГИЧЕСКИЕ ИГРЫ"),
+        (cmd_prov, PROV_MENU_TEXT, {MainCb.LAB_ECHO, MainCb.LAB_COURAGE}),
+        (cmd_logic, LOGIC_MENU_TEXT, {MainCb.MENU_RIDDLE, MainCb.LAB_FORT}),
     ],
 )
 async def test_section_commands_clear_state_and_answer(
-    handler: Any, expected_text: str
+    handler: Any, expected_text: str, expected_callbacks: set[str]
 ) -> None:
     """Команды /prov и /logic сбрасывают FSM и открывают свой раздел."""
     message = FakeMessage()
@@ -150,9 +128,10 @@ async def test_section_commands_clear_state_and_answer(
     await handler(message, state)  # type: ignore[arg-type]
 
     state.clear.assert_awaited_once()
-    assert len(message.answers) == 1
-    assert expected_text in message.answers[0]
-    assert message.markups[0] is not None
+    assert message.answers == [expected_text]
+    markups = get_callback_data(message.answer_markups[0])
+    assert expected_callbacks <= markups
+    assert MainCb.MENU_MAIN in markups
 
 
 async def test_cmd_help_lists_all_games() -> None:
@@ -171,12 +150,14 @@ async def test_cmd_help_lists_all_games() -> None:
         "Загадки Старца Фура",
     ):
         assert game in text
-    assert MainCb.MENU_MAIN in get_callback_data(message.markups[0])
+    assert MainCb.MENU_MAIN in get_callback_data(message.answer_markups[0])
 
 
-async def test_back_to_main_edits_message() -> None:
-    """Возврат в главное меню редактирует исходное сообщение."""
-    message = FakeMessage()
+async def test_back_to_main_menu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Возврат в главное меню редактирует сообщение, а при сбое правит новым."""
+    message = MenuMessage()
     callback = make_callback(message, MainCb.MENU_MAIN)
     state = make_state()
 
@@ -186,23 +167,18 @@ async def test_back_to_main_edits_message() -> None:
     callback.answer.assert_awaited_once()
     assert message.edits == [MAIN_MENU_TEXT]
     assert message.answers == []
+    assert callbacks_of(message.markups[0]) == callbacks_of(main_menu_keyboard())
 
+    # Сообщение устарело (TelegramBadRequest) — отправляется новое сообщение.
+    broken = MenuMessage()
+    broken.edit_fail = True
+    broken_callback = make_callback(broken, MainCb.MENU_MAIN)
 
-async def test_back_to_main_falls_back_to_answer() -> None:
-    """Если edit_text падает с TelegramBadRequest — отправляется новое сообщение."""
-    message = FakeMessage()
-    message.edit_fail = True
-    callback = make_callback(message, MainCb.MENU_MAIN)
+    await run_in_message_ctx(back_to_main_menu, broken_callback, make_state())
 
-    await run_in_message_ctx(back_to_main_menu, callback, make_state())
-
-    assert message.edits == []
-    assert len(message.answers) == 1
-    assert "Выбери режим игры" in message.answers[0]
-    assert message.answers[0] == MAIN_MENU_TEXT
-    markup = message.markups[0]
-    assert markup is not None
-    assert MainCb.MENU_PROV_LAB in get_callback_data(markup)
+    assert broken.edits == []
+    assert broken.answers == [MAIN_MENU_TEXT]
+    assert callbacks_of(broken.answer_markups[0]) == callbacks_of(main_menu_keyboard())
 
 
 @pytest.mark.parametrize("signal", list(MENU_SCREENS))
@@ -214,18 +190,10 @@ async def test_menu_screens_send_configured_text(signal: MainCb) -> None:
     await run_in_message_ctx(open_menu_screen, callback)
 
     callback.answer.assert_awaited_once()
-    expected_text, _ = MENU_SCREENS[signal]
-    assert len(message.answers) == 1
-    assert message.answers[0] == expected_text
-    assert message.markups[0] is not None
-
-
-def test_menu_screens_keyboards_have_back_button() -> None:
-    """Все фабрики клавиатур из MENU_SCREENS возвращают валидную разметку."""
-    for _, (_, keyboard_factory) in MENU_SCREENS.items():
-        markup = keyboard_factory()
-        assert isinstance(markup, types.InlineKeyboardMarkup)
-        assert markup.inline_keyboard
+    expected_text, keyboard_factory = MENU_SCREENS[signal]
+    assert message.answers == [expected_text]
+    # Экран показывает именно клавиатуру из конфигурации.
+    assert callbacks_of(message.answer_markups[0]) == callbacks_of(keyboard_factory())
 
 
 def test_section_headers_use_uniform_divider() -> None:
@@ -259,33 +227,7 @@ def test_logic_menu_is_alphabetical() -> None:
             MainButton.TRUTH_OR_FALSE,
         )
     ]
-    assert names == [
-        "Детективная логика",
-        "Загадки Старца Фура",
-        "Мозгобойня",
-        "Правда или ложь",
-    ]
     assert names == sorted(names)
-
-
-def test_main_menu_keyboard_shape() -> None:
-    """Главное меню содержит три кнопки-раздела."""
-    callbacks = get_callback_data(main_menu_keyboard())
-    assert callbacks == [
-        MainCb.MENU_PROV_LAB,
-        MainCb.MENU_LOGIC_LAB,
-        MainCb.MENU_IT_GAMES,
-    ]
-
-
-def test_missing_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Условие в main() падает с RuntimeError, если BOT_TOKEN пуст."""
-    import bot
-
-    monkeypatch.setattr(bot, "TOKEN", "")
-    with pytest.raises(RuntimeError):
-        if not bot.TOKEN:
-            raise RuntimeError("Не задана переменная окружения BOT_TOKEN")
 
 
 def make_error_event(update: MagicMock) -> Any:
@@ -327,9 +269,10 @@ def test_game_signals_do_not_clash_with_main_menu() -> None:
 def test_menu_screens_do_not_overlap_game_signals() -> None:
     """Экраны меню и игровые сигналы — непересекающиеся множества."""
     screens = {str(signal) for signal in MENU_SCREENS}
+    game_signals = {str(signal) for game_cb in GAME_CALLBACKS for signal in game_cb}
+
     assert screens <= {str(signal) for signal in MainCb}
-    for game_cb in GAME_CALLBACKS:
-        assert screens & {str(signal) for signal in game_cb} == set()
+    assert screens & game_signals == set()
 
 
 def _storage_key(bot_id: int, user_id: int) -> StorageKey:

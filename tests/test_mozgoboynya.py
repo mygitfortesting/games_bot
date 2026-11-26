@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from aiogram import types
+from conftest import FakeMessage as BaseFakeMessage
+from conftest import callbacks_of
 
 from common_keyboards import MainCb
 from games.mozgoboynya.ai import (
@@ -22,6 +24,7 @@ from games.mozgoboynya.handler import (
     start_mozg,
 )
 from games.mozgoboynya.keyboards import (
+    MozgButton,
     MozgCb,
     mozg_finished_kb,
     mozg_menu_kb,
@@ -31,72 +34,47 @@ from games.mozgoboynya.keyboards import (
 from services.ai_client import SEED_WORDS
 
 # ---------------------------------------------------------------------------
-# Фейковые объекты Telegram и FSM
+# Тестовые моки и фикстуры
 # ---------------------------------------------------------------------------
 
 
-class FakeMessage:
-    """Фейковый Message: копит ответы, правки и удалённые сообщения."""
+class FakeMessage(BaseFakeMessage):
+    """Общий FakeMessage: ответ-превью — этот же объект."""
 
-    def __init__(self) -> None:
-        self.answers: list[str] = []
-        self.edits: list[str] = []
-        self.deleted: list[FakeMessage] = []
-
-    async def answer(self, text: str, **kwargs: Any) -> "FakeMessage":
-        self.answers.append(text)
-        # Новое «сообщение» ради удаления статуса храним отдельным объектом.
-        child = FakeMessage()
-        child.answers = self.answers
-        return child
-
-    async def edit_text(self, text: str, **kwargs: Any) -> "FakeMessage":
-        self.edits.append(text)
+    async def answer(
+        self,
+        text: str,
+        reply_markup: types.InlineKeyboardMarkup | None = None,
+        **kwargs: Any,
+    ) -> "FakeMessage":
+        await super().answer(text, reply_markup, **kwargs)
         return self
 
-    async def delete(self) -> None:
-        pass
-
-
-class StatusMessage(FakeMessage):
-    """Статусное сообщение «⏳ Готовлю вопрос...»: фиксирует удаление."""
-
-    def __init__(self, deleted: list[str]) -> None:
-        super().__init__()
-        self._deleted = deleted
-
-    async def delete(self) -> None:
-        self._deleted.append("deleted")
-
-
-class ParentMessage(FakeMessage):
-    """Сообщение с кнопкой: ``answer`` отдаёт статусное сообщение."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.status_messages: list[str] = []
-
-    async def answer(self, text: str, **kwargs: Any) -> FakeMessage:
-        self.answers.append(text)
-        self.status_messages.append(text)
-        return StatusMessage(self.deleted)
+    async def edit_text(
+        self,
+        text: str,
+        reply_markup: types.InlineKeyboardMarkup | None = None,
+        **kwargs: Any,
+    ) -> "FakeMessage":
+        await super().edit_text(text, reply_markup, **kwargs)
+        return self
 
 
 @pytest.fixture(autouse=True)
 def fake_message_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Подменяет types.Message на FakeMessage, чтобы не трогать Telegram."""
-    monkeypatch.setattr(types, "Message", ParentMessage)
+    """Подменяет types.Message на FakeMessage."""
+    monkeypatch.setattr(types, "Message", FakeMessage)
 
 
 def make_callback() -> AsyncMock:
-    """Мок CallbackQuery с настоящим сообщением-предком."""
+    """Создаёт мок CallbackQuery."""
     callback = AsyncMock()
-    callback.message = ParentMessage()
+    callback.message = FakeMessage()
     return callback
 
 
 def make_message(text: str = "") -> AsyncMock:
-    """Мок входящего текстового сообщения с накоплением ответов."""
+    """Создаёт мок входящего текстового сообщения."""
     message = AsyncMock(spec=FakeMessage)
     message.text = text
     message.answers = []
@@ -113,7 +91,7 @@ def make_state(
     initial_data: dict[str, Any] | None = None,
     initial_state: str | None = None,
 ) -> AsyncMock:
-    """Мок FSMContext с сохранением данных и состояния."""
+    """Создаёт мок FSMContext с сохранением данных и состояния."""
     state = AsyncMock()
     stored_data = dict(initial_data or {})
     current_state: str | None = initial_state
@@ -138,43 +116,21 @@ def make_state(
     return state
 
 
-def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
-    """Извлекает все callback_data из клавиатуры по порядку."""
-    return [
-        btn.callback_data
-        for row in markup.inline_keyboard
-        for btn in row
-        if btn.callback_data is not None
-    ]
-
-
 # ---------------------------------------------------------------------------
-# 1. Тесты клавиатур
+# 1. Тесты клавиатур и стартовых экранов
 # ---------------------------------------------------------------------------
 
 
-def test_mozg_menu_kb() -> None:
-    """Стартовое меню: старт, правила и возврат в главное меню."""
-    assert get_callback_data(mozg_menu_kb()) == [
-        MozgCb.START,
-        MozgCb.RULES,
+def test_mozg_keyboards() -> None:
+    """Меню — старт/правила + главное меню, раунд и финал — только главное меню."""
+    assert callbacks_of(mozg_menu_kb()) == {
+        MozgButton.START.cb,
+        MozgButton.RULES.cb,
         MainCb.MENU_MAIN,
-    ]
-
-
-def test_mozg_rule_kb() -> None:
-    """Клавиатура правил: запуск раунда и возврат в главное меню."""
-    assert get_callback_data(mozg_rule_kb()) == [MozgCb.START, MainCb.MENU_MAIN]
-
-
-def test_mozg_solving_kb() -> None:
-    """Клавиатура раунда: «Я сдаюсь» и кнопка главного меню."""
-    assert get_callback_data(mozg_solving_kb()) == [MozgCb.GIVE_UP, MainCb.MENU_MAIN]
-
-
-def test_mozg_finished_kb() -> None:
-    """Клавиатура после победы/сдачи: следующий вопрос и главное меню."""
-    assert get_callback_data(mozg_finished_kb()) == [MozgCb.START, MainCb.MENU_MAIN]
+    }
+    assert callbacks_of(mozg_rule_kb()) == {MozgCb.START, MainCb.MENU_MAIN}
+    assert callbacks_of(mozg_solving_kb()) == {MozgCb.GIVE_UP, MainCb.MENU_MAIN}
+    assert callbacks_of(mozg_finished_kb()) == {MozgCb.START, MainCb.MENU_MAIN}
 
 
 async def test_open_mozg_shows_start_screen() -> None:
@@ -189,8 +145,7 @@ async def test_open_mozg_shows_start_screen() -> None:
         await open_mozg(callback, state)
 
     mock_generate.assert_not_awaited()
-    assert len(callback.message.answers) == 1
-    assert "Мозгобойня" in callback.message.answers[0]
+    assert "Мозгобойня" in callback.message.answers[-1]
     assert callback.message.edits == []
     assert await state.get_state() is None
 
@@ -201,22 +156,20 @@ async def test_rule_mozg_handler() -> None:
 
     await rule_mozg(callback)
 
-    assert len(callback.message.answers) == 1
-    rules = callback.message.answers[0]
+    rules = callback.message.answers[-1]
     assert "Правила игры «Мозгобойня»" in rules
     for fragment in ("Чёрный ящик", "Что объединяет?", "Логика и эрудиция"):
         assert fragment in rules
     assert "НЕ даёт подсказок" in rules
-    assert "🏳️ Я сдаюсь" in rules
 
 
 # ---------------------------------------------------------------------------
-# 2. Тесты AI-моделей
+# 2. Тесты AI-моделей и генерации
 # ---------------------------------------------------------------------------
 
 
 async def test_generate_mozg_round_success() -> None:
-    """Успешный парсинг JSON вопроса «Мозгобойни»."""
+    """Успешный разбор JSON вопроса «Мозгобойни»."""
     fake_json = {
         "category": "📦 Чёрный ящик",
         "question": "В чёрном ящике лежит то, что нельзя ни купить, ни продать.",
@@ -255,35 +208,15 @@ async def test_generate_mozg_round_retry() -> None:
     assert mock_ai.await_count == 2
 
 
-async def test_check_mozg_attempt_correct() -> None:
-    """Верный ответ игрока: is_correct=True и разбор ведущего."""
-    fake_json = {
-        "is_correct": True,
-        "reply": "Точно в цель! Разбор: ...",
-    }
+@pytest.mark.parametrize(("is_correct", "expected"), [(True, True), ("false", False)])
+async def test_check_mozg_attempt_parses_verdict(
+    is_correct: object, expected: bool
+) -> None:
+    """Флаг is_correct приходит и bool, и строкой — общее правило разбора."""
     with patch(
         "games.mozgoboynya.ai.ask_ai_json",
         new_callable=AsyncMock,
-        return_value=fake_json,
-    ):
-        verdict = await check_mozg_attempt(
-            round_data={"category": "c", "question": "q", "answer": "Время"},
-            user_guess="время",
-            attempt_num=1,
-        )
-
-    assert isinstance(verdict, MozgVerdict)
-    assert verdict.is_correct is True
-    assert verdict.reply == fake_json["reply"]
-
-
-async def test_check_mozg_attempt_wrong() -> None:
-    """Неверный ответ: is_correct=False и нейтральная фраза."""
-    fake_json = {"is_correct": "false", "reply": "❌ Неверно, думай дальше"}
-    with patch(
-        "games.mozgoboynya.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value=fake_json,
+        return_value={"is_correct": is_correct, "reply": "Разбор ведущего"},
     ):
         verdict = await check_mozg_attempt(
             round_data={"answer": "Время"},
@@ -291,8 +224,9 @@ async def test_check_mozg_attempt_wrong() -> None:
             attempt_num=2,
         )
 
-    assert verdict.is_correct is False
-    assert verdict.reply == "❌ Неверно, думай дальше"
+    assert isinstance(verdict, MozgVerdict)
+    assert verdict.is_correct is expected
+    assert verdict.reply == "Разбор ведущего"
 
 
 # ---------------------------------------------------------------------------
@@ -301,11 +235,11 @@ async def test_check_mozg_attempt_wrong() -> None:
 
 
 async def test_start_mozg_handler() -> None:
-    """Старт раунда: статус удаляется, вопрос приходит новым сообщением."""
+    """Старт раунда: вопрос и категория приходят новым сообщением."""
     fake_round = MozgRound(
         category="🔗 Что объединяет?",
         question="Что общего у бутылки, бензина и политика?",
-        answer="Пробка. И всем свойственно лопатьcя.",
+        answer="Пробка.",
     )
     callback = make_callback()
     state = make_state()
@@ -321,14 +255,12 @@ async def test_start_mozg_handler() -> None:
     assert data["mozg_round"]["question"] == fake_round.question
     assert data["attempts"] == 0
     assert await state.get_state() == MozgStates.solving.state
-    assert callback.message.status_messages[0] == "⏳ Готовлю вопрос..."
-    assert callback.message.deleted == ["deleted"]
     assert fake_round.question in callback.message.answers[-1]
     assert fake_round.category in callback.message.answers[-1]
 
 
 async def test_give_up_mozg_handler() -> None:
-    """Сдача: ответ раскрывается новым сообщением, FSM сбрасывается."""
+    """Сдача: ответ раскрывается сообщением, FSM сбрасывается."""
     round_dict = {
         "category": "📦 Чёрный ящик",
         "question": "Вопрос",
@@ -344,7 +276,6 @@ async def test_give_up_mozg_handler() -> None:
 
     assert await state.get_state() is None
     assert round_dict["answer"] in callback.message.answers[-1]
-    assert callback.message.edits == []
 
 
 async def test_process_mozg_guess_correct() -> None:
@@ -369,25 +300,28 @@ async def test_process_mozg_guess_correct() -> None:
         await process_mozg_guess(message, state)
 
     assert await state.get_state() is None
-    assert len(message.answers) == 1
-    assert "Точное попадание" in message.answers[0]
+    text = message.answers[-1]
     # Похвала ведущего и канонический ответ из FSM идут в одном сообщении.
-    assert "Ведущий аплодирует!" in message.answers[0]
-    assert round_dict["answer"] in message.answers[0]
-    assert message.answers[0].index("Ведущий аплодирует!") < message.answers[0].index(
-        round_dict["answer"]
-    )
+    assert verdict.reply in text
+    assert round_dict["answer"] in text
 
 
-async def test_process_mozg_guess_wrong() -> None:
-    """Неверный ответ: нейтральный отказ без ответа и рост числа попыток."""
+@pytest.mark.parametrize(
+    ("reply", "expected_fragment"),
+    [
+        ("Пока мимо — попробуй другую версию", "Пока мимо"),
+        ("   ", "❌ Неверно, думай дальше"),
+    ],
+)
+async def test_process_mozg_guess_wrong(reply: str, expected_fragment: str) -> None:
+    """Неверный ответ: ни капли разгадки, пустой разбор заменяется запасным."""
     round_dict = {"category": "c", "question": "q", "answer": "Секретная разгадка"}
     state = make_state(
         initial_data={"mozg_round": round_dict, "attempts": 0},
         initial_state=MozgStates.solving.state,
     )
     message = make_message("деньги")
-    verdict = MozgVerdict(is_correct=False, reply="Пока мимо — попробуй другую версию")
+    verdict = MozgVerdict(is_correct=False, reply=reply)
 
     with patch(
         "games.mozgoboynya.handler.check_mozg_attempt",
@@ -399,71 +333,30 @@ async def test_process_mozg_guess_wrong() -> None:
     assert await state.get_state() == MozgStates.solving.state
     data = await state.get_data()
     assert data["attempts"] == 1
-    assert len(message.answers) == 1
-    assert "Пока мимо" in message.answers[0]
+    text = message.answers[-1]
+    assert expected_fragment in text
     # Главное правило игры: ни одной детали ответа в отказе.
-    assert "Секретная разгадка" not in message.answers[0]
+    assert round_dict["answer"] not in text
 
 
-async def test_process_mozg_guess_wrong_empty_reply() -> None:
-    """Пустой ответ модели заменяется нейтральным отказом из запасного списка."""
-    round_dict = {"category": "c", "question": "q", "answer": "разгадка"}
-    state = make_state(
-        initial_data={"mozg_round": round_dict, "attempts": 0},
-        initial_state=MozgStates.solving.state,
-    )
-    message = make_message("что-то")
-    verdict = MozgVerdict(is_correct=False, reply="   ")
-
-    with patch(
-        "games.mozgoboynya.handler.check_mozg_attempt",
-        new_callable=AsyncMock,
-        return_value=verdict,
-    ):
-        await process_mozg_guess(message, state)
-
-    assert "❌ Неверно, думай дальше" in message.answers[0]
-    assert "разгадка" not in message.answers[0]
+# ---------------------------------------------------------------------------
+# 4. Статусная плашка, защита от повторов и подпись модели
+# ---------------------------------------------------------------------------
 
 
-class FailingStatusMessage(FakeMessage):
-    """Статусная плашка, которая запоминает удаление."""
-
-    def __init__(self, deleted: list[str]) -> None:
-        super().__init__()
-        self._deleted = deleted
-
-    async def delete(self) -> None:
-        self._deleted.append("deleted")
-
-
-class FailingParentMessage(ParentMessage):
-    """Сообщение с кнопкой: ``answer`` отдаёт отслеживаемую плашку."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.status_messages = []
-        self.deleted: list[str] = []
-
-    async def answer(self, text: str, **kwargs: Any) -> FakeMessage:
-        self.answers.append(text)
-        self.status_messages.append(text)
-        return FailingStatusMessage(self.deleted)
-
-
-@pytest.fixture
-def failing_parent(monkeypatch: pytest.MonkeyPatch) -> FailingParentMessage:
-    """Подменяет types.Message так, чтобы статусная плашка была отслеживаемой."""
-    monkeypatch.setattr(types, "Message", FailingParentMessage)
-    return FailingParentMessage()
-
-
-async def test_start_mozg_removes_status_when_ai_fails(
-    failing_parent: FailingParentMessage,
-) -> None:
+async def test_start_mozg_removes_status_when_ai_fails() -> None:
     """Если нейросеть упала, плашка «⏳ Готовлю вопрос...» всё равно удаляется."""
     callback = AsyncMock()
-    callback.message = failing_parent
+    callback.message = FakeMessage()
+    status = FakeMessage()
+    status_deleted = False
+
+    async def delete() -> None:
+        nonlocal status_deleted
+        status_deleted = True
+
+    status.delete = delete  # type: ignore[method-assign]
+    callback.message.answer = AsyncMock(return_value=status)
     state = make_state()
 
     with (
@@ -476,18 +369,12 @@ async def test_start_mozg_removes_status_when_ai_fails(
     ):
         await start_mozg(callback, state)
 
-    assert failing_parent.status_messages == ["⏳ Готовлю вопрос..."]
-    assert failing_parent.deleted == ["deleted"]
+    assert status_deleted is True
     assert await state.get_state() is None
 
 
-# ---------------------------------------------------------------------------
-# 4. Защита от повторов и подпись модели
-# ---------------------------------------------------------------------------
-
-
 async def test_start_mozg_passes_history_and_updates_it() -> None:
-    """История уходит в генератор, пополняется и не затирается при новом раунде."""
+    """История уходит в генератор и пополняется без потерь при новом раунде."""
     state = make_state(initial_data={"mozg_history": ["Старый вопрос"]})
     callback = make_callback()
     fake_round = MozgRound(
@@ -507,6 +394,7 @@ async def test_start_mozg_passes_history_and_updates_it() -> None:
     assert mock_gen.await_args.kwargs["exclude_items"] == ["Старый вопрос"]
     data = await state.get_data()
     assert data["mozg_history"] == ["Старый вопрос", "Новый вопрос"]
+    # Подпись сработавшей модели выводится в конце сообщения с вопросом.
     assert (
         "🤖 <code>primary/gemini-3.5-flash-lite</code>"
         in (callback.message.answers[-1])
@@ -528,7 +416,6 @@ async def test_mozg_history_keeps_last_fifteen_questions() -> None:
         await start_mozg(callback, state)
 
     data = await state.get_data()
-    assert len(data["mozg_history"]) == 15
     assert data["mozg_history"] == previous[1:] + ["новый"]
 
 

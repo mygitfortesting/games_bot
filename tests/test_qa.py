@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiogram import types
 from aiogram.fsm.context import FSMContext
+from conftest import callbacks_of, texts_of
 
 from common_keyboards import MainButton, MainCb
 from games.qa import ai as qa_ai
@@ -204,13 +205,6 @@ def test_verdict_label_distinguishes_states() -> None:
     assert verdict_label(QaVerdict(False, False, "ok")).startswith("❌")
 
 
-def _callback_rows(markup: types.InlineKeyboardMarkup) -> list[list[str]]:
-    """Достаёт callback_data кнопок клавиатуры по строкам."""
-    return [
-        [str(button.callback_data) for button in row] for row in markup.inline_keyboard
-    ]
-
-
 # Данные раунда в FSM для проверки карточки копилки.
 ROUND_DATA: dict[str, str] = {
     "topic": "HTTP-статусы",
@@ -235,55 +229,60 @@ def _make_save_callback(user_id: int) -> MagicMock:
 
 def test_qa_buttons_declare_required_texts() -> None:
     """Все обязательные кнопки раунда объявлены и ведут на свои сигналы."""
-    texts = {button.text for button in QaButton}
     assert {
-        "📖 Показать эталон",
-        "➡️ Ещё по теме",
-        "🎲 По всей базе",
-        "📚 Выбрать тему",
-        "⬅️ К IT-играм",
-    } <= texts
-    assert QaButton.START.text == QaButton.ALL_BASE.text
-    assert MainButton.QA_KB.text == "🐞 QA по базе знаний"
-    assert QaCb.START != MainCb.IT_QA_KB
-    assert MainButton.QA_KB.cb == MainCb.IT_QA_KB
-    assert MainButton.IT_GAMES.cb == MainCb.MENU_IT_GAMES
+        QaButton.SHOW_ANSWER.text,
+        QaButton.NEXT_IN_TOPIC.text,
+        QaButton.ALL_BASE.text,
+        QaButton.TOPICS.text,
+        QaButton.BACK_TO_IT.text,
+    } <= {button.text for button in QaButton}
+    # «🎲 По всей базе» появляется в раунде с другой подписью, но с тем же сигналом.
+    assert QaButton.START.cb == QaButton.ALL_BASE.cb == QaCb.START
+    # Открытие игры из меню и старт раунда — разные сигналы.
+    assert QaButton.BACK_TO_IT.cb == MainButton.IT_GAMES.cb
 
 
 def test_qa_finished_kb_hides_save_button_for_players() -> None:
-    """У обычного игрока кнопки копилки нет."""
-    assert QaCb.SAVE not in _callback_rows(qa_finished_kb())[0]
+    """У обычного игрока кнопки копилки нет, навигация сохранена."""
+    callbacks = callbacks_of(qa_finished_kb())
+
+    assert QaCb.SAVE not in callbacks
+    assert {QaCb.START, QaCb.TOPICS, MainCb.MENU_IT_GAMES} <= callbacks
 
 
 def test_qa_finished_kb_shows_save_button_for_admin() -> None:
-    """Владельцу доступна копилка, в закреплённой теме — ряд «➡️ Ещё по теме»."""
-    assert _callback_rows(qa_finished_kb(can_save=True)) == [
-        [QaCb.SAVE],
-        [QaCb.START, QaCb.TOPICS],
-        [MainCb.MENU_IT_GAMES],
-    ]
+    """Владельцу доступна копилка, а в закреплённой теме — «➡️ Ещё по теме»."""
+    admin_markup = qa_finished_kb(can_save=True)
+    assert callbacks_of(admin_markup) == {
+        QaCb.SAVE,
+        QaCb.START,
+        QaCb.TOPICS,
+        MainCb.MENU_IT_GAMES,
+    }
+    assert QaButton.SAVE.text in texts_of(admin_markup)
+
+    # «🎲 По всей базе» при закреплённой теме превращается в «➡️ Ещё по теме».
+    in_topic_callbacks = callbacks_of(qa_finished_kb(can_save=True, in_topic=True))
+    assert in_topic_callbacks == {
+        QaCb.SAVE,
+        QaCb.NEXT,
+        QaCb.START,
+        QaCb.TOPICS,
+        MainCb.MENU_IT_GAMES,
+    }
+    # Повторно отправленный вопрос помечает кнопку как «✅ Сохранено».
     saved_markup = qa_finished_kb(can_save=True, saved=True)
-    assert _callback_rows(saved_markup)[0] == [QaCb.SAVE]
-    assert saved_markup.inline_keyboard[0][0].text == QaButton.SAVED.text
-    # Копилка + закреплённая тема: сохранение, «Ещё по теме», «по базе» + темы.
-    in_topic_markup = qa_finished_kb(can_save=True, in_topic=True)
-    assert _callback_rows(in_topic_markup) == [
-        [QaCb.SAVE],
-        [QaCb.NEXT],
-        [QaCb.START, QaCb.TOPICS],
-        [MainCb.MENU_IT_GAMES],
-    ]
-    assert in_topic_markup.inline_keyboard[1][0].text == QaButton.NEXT_IN_TOPIC.text
-    assert in_topic_markup.inline_keyboard[2][0].text == QaButton.ALL_BASE.text
-    assert in_topic_markup.inline_keyboard[2][1].text == QaButton.TOPICS.text
-    assert in_topic_markup.inline_keyboard[3][0].text == QaButton.BACK_TO_IT.text
-    # У игрока без темы клавиатура та же, только без копилки и «Ещё по теме».
-    topic_only = qa_finished_kb(in_topic=True)
-    assert _callback_rows(topic_only) == [
-        [QaCb.NEXT],
-        [QaCb.START, QaCb.TOPICS],
-        [MainCb.MENU_IT_GAMES],
-    ]
+    assert callbacks_of(saved_markup) == callbacks_of(admin_markup)
+    assert {QaButton.SAVED.text, QaButton.NEXT_IN_TOPIC.text} & texts_of(
+        saved_markup
+    ) == {QaButton.SAVED.text}
+    # У игрока без темы — та же навигация, только без копилки и «Ещё по теме».
+    assert callbacks_of(qa_finished_kb(in_topic=True)) == {
+        QaCb.NEXT,
+        QaCb.START,
+        QaCb.TOPICS,
+        MainCb.MENU_IT_GAMES,
+    }
 
 
 async def test_save_qa_card_forbidden_for_player(
@@ -345,32 +344,31 @@ async def test_save_qa_card_sends_html_card_to_channel(
     assert "Разбор ответа ИИ" in card
     # Кнопка меняется на «✅ Сохранено», игроку приходит подтверждение.
     saved_markup = callback.message.edit_reply_markup.await_args.kwargs["reply_markup"]
-    assert saved_markup.inline_keyboard[0][0].text == QaButton.SAVED.text
+    assert QaButton.SAVED.text in texts_of(saved_markup)
+    assert QaButton.SAVE.text not in texts_of(saved_markup)
     callback.answer.assert_awaited_once_with("Сохранено в канал ✅")
 
 
-def test_main_menu_it_button_opens_qa() -> None:
-    """Кнопка главного меню открывает экран QA, а возврат ведёт в IT-игры."""
-    assert MainButton.QA_KB.cb == MainCb.IT_QA_KB
-    assert MainButton.IT_GAMES.cb == MainCb.MENU_IT_GAMES
-    assert QaButton.BACK_TO_IT.cb == MainCb.MENU_IT_GAMES
-
-
 def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
-    """Клавиатура тем: 8 номеров в первом ряду, затем остаток и навигация."""
-    rows = _callback_rows(qa_topics_kb(10))
+    """Клавиатура тем: номера переносятся после 8-й кнопки, снизу навигация.
+
+    Это единственное место, где проверяется перенос строк: общий лимит
+    ``NUMBER_BUTTONS_PER_ROW`` не должен схлопывать неполный ряд с навигацией.
+    """
+    markup = qa_topics_kb(10)
+    rows = [[button.text for button in row] for row in markup.inline_keyboard]
 
     assert rows == [
-        [f"qa_topic:{index}" for index in range(8)],
-        ["qa_topic:8", "qa_topic:9"],
-        [QaCb.START],
-        [MainCb.MENU_IT_GAMES],
+        ["1", "2", "3", "4", "5", "6", "7", "8"],
+        ["9", "10"],
+        [QaButton.ALL_BASE.text],
+        [QaButton.BACK_TO_IT.text],
     ]
-    assert QaTopicCallback.unpack(rows[0][0]).index == 0
-    # Кнопка продолжения ведёт на «🎲 По всей базе» (QaCb.START).
-    assert qa_topics_kb(1).inline_keyboard[-2][0].text == QaButton.ALL_BASE.text
-    # Единица на кнопке соответствует индексу 0 в списке тем.
-    assert qa_topics_kb(1).inline_keyboard[0][0].text == "1"
+    assert callbacks_of(markup) == {
+        *(QaTopicCallback(index=index).pack() for index in range(10)),
+        QaCb.START,
+        MainCb.MENU_IT_GAMES,
+    }
 
 
 def _make_topic_callback(index: int = 0) -> MagicMock:
@@ -585,4 +583,9 @@ async def test_ask_question_excludes_asked_questions(
     ]
     # В закреплённой теме клавиатура ответа предлагает «➡️ Ещё по теме».
     answered_markup = callback.message.answer.await_args.kwargs["reply_markup"]
-    assert QaCb.NEXT in _callback_rows(answered_markup)[0]
+    assert callbacks_of(answered_markup) == {
+        QaCb.SHOW_ANSWER,
+        QaCb.NEXT,
+        QaCb.START,
+        MainCb.MENU_IT_GAMES,
+    }

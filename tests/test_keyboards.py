@@ -1,10 +1,20 @@
-"""Тесты клавиатур: сборка меню и упаковка CallbackData."""
+"""Тесты общих клавиатур меню и кнопок-номеров «Эха»."""
 
-from aiogram.types import InlineKeyboardMarkup
+from conftest import callbacks_of
 
-from common_keyboards import MainCb, lab_menu_prov_keyboard, main_menu_keyboard
-from games.courage.keyboards import CourageCb, courage_menu_kb, courage_rule_kb
+from common_keyboards import (
+    MainButton,
+    MainCb,
+    lab_menu_prov_keyboard,
+    main_menu_keyboard,
+)
+from games.courage.keyboards import (
+    CourageButton,
+    courage_menu_kb,
+    courage_rule_kb,
+)
 from games.echo.keyboards import (
+    EchoButton,
     EchoCallback,
     EchoCb,
     echo_after_answer_keyboard,
@@ -13,68 +23,61 @@ from games.echo.keyboards import (
 )
 
 
-def get_callback_data(markup: InlineKeyboardMarkup) -> list[str]:
-    """Достаёт все callback_data из клавиатуры (callback_data обязана быть строкой)."""
-    return [
-        btn.callback_data
-        for row in markup.inline_keyboard
-        for btn in row
-        if btn.callback_data is not None
-    ]
-
-
 def test_main_menu_keyboard() -> None:
-    """Главное меню: три категории игр."""
-    assert get_callback_data(main_menu_keyboard()) == [
+    """Главное меню: ровно три категории игр."""
+    expected = {
+        MainButton.PROV_LAB.cb,
+        MainButton.LOGIC_LAB.cb,
+        MainButton.IT_GAMES.cb,
+    }
+    assert callbacks_of(main_menu_keyboard()) == expected
+    assert expected == {
         MainCb.MENU_PROV_LAB,
         MainCb.MENU_LOGIC_LAB,
         MainCb.MENU_IT_GAMES,
-    ]
+    }
 
 
-def test_lab_menu_prov_keyboard_layout() -> None:
-    """Меню лаборатории: две явные игры."""
-    markup = lab_menu_prov_keyboard()
-    assert get_callback_data(markup) == [
-        MainCb.LAB_ECHO,
-        MainCb.LAB_COURAGE,
+def test_lab_menu_prov_keyboard() -> None:
+    """Меню провокативной лаборатории: две игры и выход в главное меню."""
+    assert callbacks_of(lab_menu_prov_keyboard()) == {
+        MainButton.LAB_ECHO.cb,
+        MainButton.LAB_COURAGE.cb,
         MainCb.MENU_MAIN,
-    ]
+    }
 
 
-def test_echo_menu_keyboard() -> None:
-    """Стартовое меню «Эхо» содержит кнопку старта с сигналом lab:echo-start."""
-    markup = lab_eho_keyboard()
-    assert EchoCb.START in get_callback_data(markup)
+def test_echo_keyboards() -> None:
+    """Меню «Эхо» и клавиатура после разбора содержат нужные сигналы."""
+    assert callbacks_of(lab_eho_keyboard()) == {
+        EchoButton.RULES.cb,
+        EchoButton.START.cb,
+        MainCb.MENU_MAIN,
+    }
+    # «Следующий раунд» — тот же сигнал старта.
+    assert callbacks_of(echo_after_answer_keyboard()) == {
+        EchoCb.START,
+        MainCb.MENU_MAIN,
+    }
 
 
 def test_echo_answer_keyboard_numbers() -> None:
-    """Клавиатура ответов: по кнопке-цифре на каждый вариант + кнопки навигации."""
+    """Клавиатура ответов: кнопка-номер на каждый вариант + навигация."""
     options = ["a", "b", "c", "d"]
-    markup = lab_echo_answer_keyboard(options)
-    callbacks = get_callback_data(markup)
-    assert len(callbacks) == len(options) + 2  # 4 цифры + NEXT + назад
-    # Первые 4 кнопки распаковываются через фабрику EchoCallback.
-    packed = EchoCallback(choice=2).pack()
-    assert packed in callbacks
+    callbacks = callbacks_of(lab_echo_answer_keyboard(options))
+
+    numbers = {EchoCallback(choice=index).pack() for index in range(len(options))}
+    assert callbacks == numbers | {EchoCb.START, MainCb.MENU_MAIN}
 
 
-def test_echo_after_answer_keyboard() -> None:
-    """После разбора: кнопки «ещё раунд» (тот же сигнал старта) и «в меню»."""
-    markup = echo_after_answer_keyboard()
-    assert get_callback_data(markup) == [EchoCb.START, MainCb.MENU_MAIN]
-
-
-def test_courage_menu_keyboard() -> None:
-    """Меню «Тренажёра смелости»: старт, правила и возврат в главное меню."""
-    markup = courage_menu_kb()
-    assert len(get_callback_data(markup)) == 3
-
-
-def test_courage_rule_keyboard() -> None:
-    """Экран правил: только старт и возврат назад."""
-    markup = courage_rule_kb()
-    assert get_callback_data(markup) == [
-        CourageCb.START,
+def test_courage_keyboards() -> None:
+    """Меню и правила «Тренажёра смелости» предлагают старт и возврат в меню."""
+    assert callbacks_of(courage_menu_kb()) == {
+        CourageButton.START.cb,
+        CourageButton.RULES.cb,
         MainCb.MENU_MAIN,
-    ]
+    }
+    assert callbacks_of(courage_rule_kb()) == {
+        CourageButton.START.cb,
+        MainCb.MENU_MAIN,
+    }

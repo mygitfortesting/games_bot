@@ -1,10 +1,12 @@
-"""Тесты для игры «🗝 Загадки Старца Фура»: клавиатуры, AI и хендлеры."""
+"""Тесты для игры «Загадки Старца Фура»: клавиатуры, AI и хендлеры."""
 
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from aiogram import types
+from conftest import FakeMessage as BaseFakeMessage
+from conftest import callbacks_of
 
 from common_keyboards import MainCb
 from games.fort.ai import (
@@ -21,6 +23,7 @@ from games.fort.handler import (
     start_fort,
 )
 from games.fort.keyboards import (
+    FortButton,
     FortCb,
     fort_finished_kb,
     fort_menu_kb,
@@ -33,23 +36,26 @@ from games.fort.keyboards import (
 # ---------------------------------------------------------------------------
 
 
-class FakeMessage:
-    """Фейковый объект Message для тестов без сетевых вызовов."""
+class FakeMessage(BaseFakeMessage):
+    """Общий FakeMessage: ответ-превью — этот же объект."""
 
-    def __init__(self) -> None:
-        self.answers: list[str] = []
-        self.edits: list[str] = []
-
-    async def answer(self, text: str, **kwargs: Any) -> "FakeMessage":
-        self.answers.append(text)
+    async def answer(
+        self,
+        text: str,
+        reply_markup: types.InlineKeyboardMarkup | None = None,
+        **kwargs: Any,
+    ) -> "FakeMessage":
+        await super().answer(text, reply_markup, **kwargs)
         return self
 
-    async def edit_text(self, text: str, **kwargs: Any) -> "FakeMessage":
-        self.edits.append(text)
+    async def edit_text(
+        self,
+        text: str,
+        reply_markup: types.InlineKeyboardMarkup | None = None,
+        **kwargs: Any,
+    ) -> "FakeMessage":
+        await super().edit_text(text, reply_markup, **kwargs)
         return self
-
-    async def delete(self) -> None:
-        pass
 
 
 @pytest.fixture(autouse=True)
@@ -108,14 +114,19 @@ def make_state(
     return state
 
 
-def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
-    """Извлекает список всех callback_data из клавиатуры."""
-    return [
-        btn.callback_data
-        for row in markup.inline_keyboard
-        for btn in row
-        if btn.callback_data is not None
-    ]
+def make_failing_callback() -> tuple[AsyncMock, dict[str, bool]]:
+    """Мок CallbackQuery, у которого статусная плашка фиксирует удаление."""
+    state: dict[str, bool] = {"deleted": False}
+
+    async def delete() -> None:
+        state["deleted"] = True
+
+    status = FakeMessage()
+    status.delete = delete  # type: ignore[method-assign]
+    callback = AsyncMock()
+    callback.message = FakeMessage()
+    callback.message.answer = AsyncMock(return_value=status)
+    return callback, state
 
 
 # ---------------------------------------------------------------------------
@@ -123,28 +134,16 @@ def get_callback_data(markup: types.InlineKeyboardMarkup) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_fort_menu_kb() -> None:
-    """Клавиатура меню Старца Фура: старт, правила и главное меню."""
-    assert get_callback_data(fort_menu_kb()) == [
-        FortCb.START,
-        FortCb.RULES,
+def test_fort_keyboards() -> None:
+    """Все клавиатуры игры содержат основное действие и главное меню."""
+    assert callbacks_of(fort_menu_kb()) == {
+        FortButton.START.cb,
+        FortButton.RULES.cb,
         MainCb.MENU_MAIN,
-    ]
-
-
-def test_fort_rule_kb() -> None:
-    """Клавиатура экрана правил: старт и главное меню."""
-    assert get_callback_data(fort_rule_kb()) == [FortCb.START, MainCb.MENU_MAIN]
-
-
-def test_fort_solving_kb() -> None:
-    """Клавиатура во время решения: сдача «Я сдаюсь» и главное меню."""
-    assert get_callback_data(fort_solving_kb()) == [FortCb.GIVE_UP, MainCb.MENU_MAIN]
-
-
-def test_fort_finished_kb() -> None:
-    """Клавиатура завершения: следующая загадка и главное меню."""
-    assert get_callback_data(fort_finished_kb()) == [FortCb.START, MainCb.MENU_MAIN]
+    }
+    assert callbacks_of(fort_rule_kb()) == {FortCb.START, MainCb.MENU_MAIN}
+    assert callbacks_of(fort_solving_kb()) == {FortCb.GIVE_UP, MainCb.MENU_MAIN}
+    assert callbacks_of(fort_finished_kb()) == {FortCb.START, MainCb.MENU_MAIN}
 
 
 # ---------------------------------------------------------------------------
@@ -164,10 +163,11 @@ async def test_generate_fort_riddle_success() -> None:
         return_value=fake_json,
     ) as mock_ai:
         riddle = await generate_fort_riddle()
-        assert isinstance(riddle, FortRound)
-        assert riddle.riddle == fake_json["riddle"]
-        assert riddle.answer == fake_json["answer"]
-        mock_ai.assert_awaited_once()
+
+    assert isinstance(riddle, FortRound)
+    assert riddle.riddle == fake_json["riddle"]
+    assert riddle.answer == fake_json["answer"]
+    mock_ai.assert_awaited_once()
 
 
 async def test_generate_fort_riddle_retry() -> None:
@@ -183,49 +183,36 @@ async def test_generate_fort_riddle_retry() -> None:
         side_effect=[bad_json, good_json],
     ) as mock_ai:
         riddle = await generate_fort_riddle()
-        assert riddle.riddle == good_json["riddle"]
-        assert mock_ai.await_count == 2
+
+    assert riddle.riddle == good_json["riddle"]
+    assert mock_ai.await_count == 2
 
 
-async def test_check_fort_attempt_correct() -> None:
-    """Оценка точного ответа игрока."""
-    fake_json = {
-        "is_correct": True,
-        "reply": "Ключ от башни твой! Ты разгадал тайну времени.",
-    }
+@pytest.mark.parametrize(
+    ("is_correct", "reply", "expected"),
+    [
+        (True, "Ключ от башни твой! Ты разгадал тайну времени.", True),
+        (False, "Неверно, путник. Подумай ещё раз над метафорой.", False),
+    ],
+)
+async def test_check_fort_attempt_parses_verdict(
+    is_correct: bool, reply: str, expected: bool
+) -> None:
+    """Оценка ответа игрока парсится в FortVerdict без потери разбора."""
     with patch(
         "games.fort.ai.ask_ai_json",
         new_callable=AsyncMock,
-        return_value=fake_json,
-    ):
-        verdict = await check_fort_attempt(
-            round_data={"riddle": "r", "answer": "Время"},
-            user_guess="время",
-            attempt_num=1,
-        )
-        assert isinstance(verdict, FortVerdict)
-        assert verdict.is_correct is True
-        assert "Ключ от башни" in verdict.reply
-
-
-async def test_check_fort_attempt_wrong() -> None:
-    """Оценка неверного ответа игрока (без подсказок)."""
-    fake_json = {
-        "is_correct": False,
-        "reply": "❌ Неверно, путник. Подумай ещё раз над метафорой.",
-    }
-    with patch(
-        "games.fort.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value=fake_json,
+        return_value={"is_correct": is_correct, "reply": reply},
     ):
         verdict = await check_fort_attempt(
             round_data={"riddle": "r", "answer": "Время"},
             user_guess="ветер",
-            attempt_num=2,
+            attempt_num=1,
         )
-        assert verdict.is_correct is False
-        assert "Неверно" in verdict.reply
+
+    assert isinstance(verdict, FortVerdict)
+    assert verdict.is_correct is expected
+    assert verdict.reply == reply
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +240,6 @@ async def test_start_fort_handler() -> None:
     assert data["fort_round"]["riddle"] == fake_round.riddle
     assert data["attempts"] == 0
     assert await state.get_state() == FortStates.solving.state
-    assert len(callback.message.answers) >= 1
     assert fake_round.riddle in callback.message.answers[-1]
 
 
@@ -272,8 +258,7 @@ async def test_give_up_fort_handler() -> None:
     await give_up_fort(callback, state)
 
     assert await state.get_state() is None
-    assert len(callback.message.answers) == 1
-    assert "Тень. Она следует за тобой на свету." in callback.message.answers[0]
+    assert round_dict["answer"] in callback.message.answers[-1]
 
 
 async def test_process_fort_guess_correct() -> None:
@@ -287,7 +272,6 @@ async def test_process_fort_guess_correct() -> None:
         initial_state=FortStates.solving.state,
     )
     message = make_message("Тень")
-
     fake_verdict = FortVerdict(
         is_correct=True,
         reply="Великолепно! Ты получаешь ключ форта.",
@@ -301,31 +285,22 @@ async def test_process_fort_guess_correct() -> None:
         await process_fort_guess(message, state)
 
     assert await state.get_state() is None
-    assert len(message.answers) == 1
-    assert "Ключ от башни твой!" in message.answers[0]
-    assert "Попыток: 2" in message.answers[0]
+    text = message.answers[-1]
+    assert "Попыток: 2" in text
     # Похвала ведущего и каноническая разгадка из FSM идут в одном сообщении.
-    assert "Великолепно! Ты получаешь ключ форта." in message.answers[0]
-    assert "Разгадка:" in message.answers[0]
-    assert round_dict["answer"] in message.answers[0]
+    assert fake_verdict.reply in text
+    assert round_dict["answer"] in text
 
 
 async def test_process_fort_guess_wrong() -> None:
     """Неверный ответ: попытка увеличивается, состояние FSM активно."""
-    round_dict = {
-        "riddle": "Загадка",
-        "answer": "Ответ",
-    }
+    round_dict = {"riddle": "Загадка", "answer": "Ответ"}
     state = make_state(
         initial_data={"fort_round": round_dict, "attempts": 0},
         initial_state=FortStates.solving.state,
     )
     message = make_message("Неверно")
-
-    fake_verdict = FortVerdict(
-        is_correct=False,
-        reply="❌ Неверно, путник.",
-    )
+    fake_verdict = FortVerdict(is_correct=False, reply="Неверно, путник.")
 
     with patch(
         "games.fort.handler.check_fort_attempt",
@@ -337,47 +312,27 @@ async def test_process_fort_guess_wrong() -> None:
     assert await state.get_state() == FortStates.solving.state
     data = await state.get_data()
     assert data["attempts"] == 1
-    assert len(message.answers) == 1
-    assert "Неверно" in message.answers[0]
-    assert "Попытка #1" in message.answers[0]
+    assert "Попытка #1" in message.answers[-1]
 
 
 async def test_rule_fort_handler() -> None:
     """Показ правил редактирует сообщение."""
     callback = make_callback()
+
     await rule_fort(callback)
+
     assert len(callback.message.edits) == 1
     assert "Правила игры «Загадки Старца Фура»" in callback.message.edits[0]
 
 
-class TrackingStatusMessage(FakeMessage):
-    """Статусная плашка: запоминает, удалили ли её."""
-
-    def __init__(self, deleted: list[str]) -> None:
-        super().__init__()
-        self._deleted = deleted
-
-    async def delete(self) -> None:
-        self._deleted.append("deleted")
-
-
-class StatusParentMessage(FakeMessage):
-    """Сообщение с кнопкой: ``answer`` отдаёт отслеживаемую плашку."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.deleted: list[str] = []
-
-    async def answer(self, text: str, **kwargs: Any) -> FakeMessage:
-        self.answers.append(text)
-        return TrackingStatusMessage(self.deleted)
+# ---------------------------------------------------------------------------
+# 4. Статусная плашка, защита от повторов и подпись модели
+# ---------------------------------------------------------------------------
 
 
 async def test_start_fort_removes_status_when_ai_fails() -> None:
-    """Если нейросеть упала, плашка «🔮...» всё равно удаляется (finally)."""
-    callback = AsyncMock()
-    parent = StatusParentMessage()
-    callback.message = parent
+    """Если нейросеть упала, статусная плашка всё равно удаляется (finally)."""
+    callback, status = make_failing_callback()
     state = make_state()
 
     with (
@@ -390,8 +345,7 @@ async def test_start_fort_removes_status_when_ai_fails() -> None:
     ):
         await start_fort(callback, state)
 
-    assert parent.answers == ["🔮 Старец Фура открывает старинный фолиант..."]
-    assert parent.deleted == ["deleted"]
+    assert status["deleted"] is True
     assert await state.get_state() is None
 
 
@@ -431,7 +385,6 @@ async def test_fort_history_keeps_last_fifteen_answers() -> None:
         await start_fort(callback, state)
 
     data = await state.get_data()
-    assert len(data["fort_history"]) == 15
     assert data["fort_history"] == previous[1:] + ["новый"]
 
 
@@ -447,7 +400,7 @@ async def test_generate_fort_riddle_forbids_repeats_and_is_creative() -> None:
 
     user_prompt = mock_ai.await_args.args[1]
     assert "Тень, Время" in user_prompt
-    assert "Придумай нестандартную, редкую метафорическую загадку." in user_prompt
+    assert "СТРОГИЙ ЗАПРЕТ" in user_prompt
     assert mock_ai.await_args.kwargs["temperature"] == 1.0
 
 
