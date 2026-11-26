@@ -15,7 +15,6 @@ from games.courage.ai import (
 )
 from games.courage.keyboards import (
     CourageCb,
-    courage_menu_kb,
     courage_round_kb,
 )
 from services.ai_client import format_model_footer
@@ -112,6 +111,6 @@ async def check_courage_answer(message: types.Message, state: FSMContext) -> Non
         f"💡 <b>Разбор твоей реплики:</b>\n{feedback.review}\n\n"
         f"🎭 <b>Пример хода в духе Фарелли:</b>\n<i>«{feedback.example_reply}»</i>"
         f"{format_model_footer(feedback.model_name)}",
-        reply_markup=courage_menu_kb(),
+        reply_markup=courage_round_kb(),
         parse_mode="HTML",
     )

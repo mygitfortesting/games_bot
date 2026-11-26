@@ -21,7 +21,7 @@ from games.echo.keyboards import (
     EchoButton,
     EchoCallback,
     EchoCb,
-    echo_after_answer_keyboard,
+    echo_round_kb,
     lab_echo_answer_keyboard,
     lab_eho_keyboard,
 )
@@ -82,9 +82,9 @@ def test_echo_keyboards() -> None:
         MainCb.MENU_MAIN,
     }
     # «Следующий раунд» — тот же сигнал старта.
-    assert callbacks_of(echo_after_answer_keyboard()) == {
+    assert callbacks_of(echo_round_kb()) == {
         EchoCb.START,
-        MainCb.MENU_MAIN,
+        MainCb.LAB_ECHO,
     }
 
 
@@ -94,7 +94,7 @@ def test_echo_answer_keyboard_numbers() -> None:
     callbacks = callbacks_of(lab_echo_answer_keyboard(options))
 
     numbers = {EchoCallback(choice=index).pack() for index in range(len(options))}
-    assert callbacks == numbers | {EchoCb.START, MainCb.MENU_MAIN}
+    assert callbacks == numbers | {EchoCb.START, MainCb.LAB_ECHO}
 
 
 def test_courage_keyboards() -> None:

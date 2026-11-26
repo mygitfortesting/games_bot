@@ -10,9 +10,8 @@ from games.echo.ai import EchoRound, generate_echo_round
 from games.echo.keyboards import (
     EchoCallback,
     EchoCb,
-    echo_after_answer_keyboard,
+    echo_round_kb,
     lab_echo_answer_keyboard,
-    lab_echo_rule,
 )
 from services.ai_client import format_model_footer
 
@@ -35,7 +34,7 @@ async def rule_echo(callback: types.CallbackQuery) -> None:
         "(<b>1–4</b>), который точнее всего бьёт в корень сценария.\n"
         "4. <b>Супервизия:</b> после выбора бот откроет разбор — как этот механизм "
         "проявился в каждой реплике и почему остальные варианты были ловушками.",
-        reply_markup=lab_echo_rule(),
+        reply_markup=echo_round_kb(),
         parse_mode="HTML",
     )
 
@@ -88,7 +87,7 @@ async def check_echo_answer(
         # Раунд не найден: пользователь перезапустил бота или FSM был очищен.
         await callback.message.answer(
             "Раунд устарел. Нажми «Сгенерировать высказывания», чтобы начать заново.",
-            reply_markup=echo_after_answer_keyboard(),
+            reply_markup=echo_round_kb(),
         )
         return
 
@@ -108,6 +107,6 @@ async def check_echo_answer(
         f"Правильный ответ: <b>{correct_text}</b>\n\n"
         f"💡 <b>Разбор:</b>\n{round_data['explanation']}"
         f"{format_model_footer(str(round_data.get('model_name', '')))}",
-        reply_markup=echo_after_answer_keyboard(),
+        reply_markup=echo_round_kb(),
         parse_mode="HTML",
     )
