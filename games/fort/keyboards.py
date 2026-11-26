@@ -4,7 +4,7 @@ from enum import Enum, StrEnum
 
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import MainButton, build_menu
+from common_keyboards import RULES_BUTTON_TEXT, MainButton, build_menu
 
 
 class FortCb(StrEnum):
@@ -19,7 +19,7 @@ class FortButton(Enum):
     """Кнопки игры: кортеж (текст, callback_data, стиль)."""
 
     START = ("🗝 Войти в башню", FortCb.START, None)
-    RULES = ("Правила игры", FortCb.RULES, None)
+    RULES = (RULES_BUTTON_TEXT, FortCb.RULES, None)
     NEXT = ("➡️ Следующая загадка", FortCb.START, None)
     GIVE_UP = ("🏳️ Я сдаюсь", FortCb.GIVE_UP, "danger")
 

@@ -24,6 +24,7 @@ games/<game_name>/
 - **`common_keyboards.py`** — `MainCb`, `MainButton`, `BOT_COMMANDS`:
   - Общие кнопки возврата: `MainButton.BACK_TO_PROV`, `BACK_TO_LOGIC`, `BACK_TO_IT` (локальные дубли в играх запрещены; смешанные списки аннотировать как `list[ButtonSpec]`).
   - Сборка: `build_menu(*buttons, sizes=...)`, `add_button`, `add_number_buttons` (лимит `NUMBER_BUTTONS_PER_ROW = 8`, ряды через `number_rows`), `text_button(text, cb, style)`.
+  - Кнопка правил — **только** общая: константа `RULES_BUTTON_TEXT = "🧭 Правила"` и фабрика `rules_button(cb) -> TextButtonSpec` (= `text_button(RULES_BUTTON_TEXT, cb)`). В играх `RULES = (RULES_BUTTON_TEXT, <Name>Cb.RULES, None)`, а тексты `"Правила игры"` / `"📜 Правила игры"` хардкодить запрещено.
 - **`services/ai_client.py`** — единый AI-клиент (**Google AI Studio ➔ OpenRouter ➔ Cohere**):
   - `ask_ai_json(system_prompt, user_prompt, *, temperature=0.8) -> dict` (возвращает JSON + служебное поле `_model`). Обязателен только `AI_API_KEY` (`BACKUP_AI_API_KEY` и `BACKUP2_AI_API_KEY` опциональны).
   - Общие хелперы: `format_model_footer(model_name)`, `pick_seed_word()` (из `SEED_WORDS`), `parse_bool(value)`, `build_exclusion_hint(items, separator="; ")`, `user_pick_prompt(instruction, seed_word)`, `format_attempts_label(attempts)`.
@@ -35,6 +36,7 @@ games/<game_name>/
 
 ## Правила кода и кнопок
 - **Запрещено хардкодить** подписи кнопок, команды и `callback_data` в хендлерах — всё берётся из `MainButton`/`MainCb`, `<Name>Button`/`<Name>Cb` и `BOT_COMMANDS`.
+- Подпись кнопки правил во всех играх — `RULES_BUTTON_TEXT` (`"🧭 Правила"`) из `common_keyboards.py`; локальные варианты (`"Правила игры"`, `"📜 Правила игры"`) не пишем.
 - Сигналы `*Cb` внутри игры **не должны пересекаться** с пунктами открытия игр в `MainCb`.
 - Внутри игры **нельзя вызывать `state.clear()`** — обновляйте только нужные ключи через `state.update_data(...)`, сохраняя историю раундов (`*_history`) и закреплённую тему.
 - Стиль: Python 3.12+ (`X | None`, `list[str]`), Ruff (`line-length = 88`), строгая типизация (`mypy`), комментарии и docstrings на русском языке.
@@ -42,6 +44,6 @@ games/<game_name>/
 ## Чеклист: добавить новую игру
 1. Создай пакет `games/<name>/` (`__init__.py`, `ai.py`, `keyboards.py`, `handler.py`).
 2. В `ai.py`: frozen-dataclass с `model_name: str = ""`, генерация поверх `ask_ai_json` с `pick_seed_word()` и `build_exclusion_hint()`.
-3. В `keyboards.py` и `handler.py`: кнопки без дублей из `common_keyboards.py`, вызовы ИИ через `run_with_status`, вывод текста LLM через `safe_html_with_code`, история через `load_history`/`append_history`.
+3. В `keyboards.py` и `handler.py`: кнопки без дублей из `common_keyboards.py` (правила — `RULES_BUTTON_TEXT`, возврат в раздел — `MainButton.BACK_TO_*`), вызовы ИИ через `run_with_status`, вывод текста LLM через `safe_html_with_code`, история через `load_history`/`append_history`.
 4. Зарегистрируй пункт меню в `common_keyboards.py` (`MainCb`, `MainButton`) и роутер/экран в `bot.py`.
 5. Напиши тесты в `tests/` (плоские проверки сигналов `set`, парсинг JSON, сценарии FSM) и прогони `python -m ruff check .`, `mypy --exclude tests .` и `pytest`.

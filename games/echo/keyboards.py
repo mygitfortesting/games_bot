@@ -5,6 +5,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from common_keyboards import (
+    RULES_BUTTON_TEXT,
     MainButton,
     add_button,
     add_number_buttons,
@@ -23,7 +24,7 @@ class EchoCb(StrEnum):
 class EchoButton(Enum):
     """Кнопки игры: значение — кортеж (текст, callback_data, стиль)."""
 
-    RULES = ("Правила игры", EchoCb.RULES, None)
+    RULES = (RULES_BUTTON_TEXT, EchoCb.RULES, None)
     START = ("Сгенерировать высказывания", EchoCb.START, None)
     NEXT = ("➡️ Следующий кейс", EchoCb.START, "success")
 

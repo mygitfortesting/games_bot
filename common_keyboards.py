@@ -38,6 +38,16 @@ def text_button(text: str, cb: str, style: str | None = None) -> TextButtonSpec:
     return TextButtonSpec(text=text, cb=cb, style=style)
 
 
+# Единая подпись кнопки правил для ВСЕХ игр: локальные варианты
+# («Правила игры», «📜 Правила игры») в games/*/keyboards.py запрещены.
+RULES_BUTTON_TEXT = "🧭 Правила"
+
+
+def rules_button(cb: str) -> TextButtonSpec:
+    """Кнопка правил с общим текстом ``RULES_BUTTON_TEXT`` и сигналом игры."""
+    return text_button(RULES_BUTTON_TEXT, cb)
+
+
 # Все callback_data главного меню в одном месте.
 class MainCb(StrEnum):
     MENU_MAIN = "menu:main"

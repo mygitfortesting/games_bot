@@ -1,16 +1,19 @@
 """Тесты общих клавиатур меню и кнопок-номеров «Эха»."""
 
-from conftest import callbacks_of
+from conftest import callbacks_of, texts_of
 
 from common_keyboards import (
+    RULES_BUTTON_TEXT,
     MainButton,
     MainCb,
     it_menu_keyboard,
     lab_menu_prov_keyboard,
     main_menu_keyboard,
+    rules_button,
 )
 from games.courage.keyboards import (
     CourageButton,
+    CourageCb,
     courage_menu_kb,
     courage_round_kb,
 )
@@ -22,6 +25,9 @@ from games.echo.keyboards import (
     lab_echo_answer_keyboard,
     lab_eho_keyboard,
 )
+from games.fort.keyboards import FortButton, FortCb, fort_menu_kb
+from games.mozgoboynya.keyboards import MozgButton, MozgCb, mozg_menu_kb
+from games.riddle.keyboards import RiddleButton, RiddleCb, riddle_menu_kb
 
 
 def test_main_menu_keyboard() -> None:
@@ -102,3 +108,39 @@ def test_courage_keyboards() -> None:
         CourageButton.START.cb,
         CourageButton.BACK.cb,
     }
+
+
+# Кнопка правил объявлена в каждом модуле игры через общий RULES_BUTTON_TEXT.
+RULES_BUTTONS: tuple[tuple[object, str], ...] = (
+    (CourageButton.RULES, CourageCb.RULES),
+    (EchoButton.RULES, EchoCb.RULES),
+    (FortButton.RULES, FortCb.RULES),
+    (MozgButton.RULES, MozgCb.RULES),
+    (RiddleButton.RULES, RiddleCb.RULES),
+)
+
+
+def test_rules_button_uses_shared_text() -> None:
+    """Все игры берут подпись правил из RULES_BUTTON_TEXT, а не хардкодят её."""
+    assert RULES_BUTTON_TEXT == "🧭 Правила"
+    for button, signal in RULES_BUTTONS:
+        assert button.text == RULES_BUTTON_TEXT
+        assert button.cb == signal
+    # Фабрика обёртки возвращает ту же подпись и сигнал.
+    spec = rules_button(EchoCb.RULES)
+    assert (spec.text, spec.cb, spec.style) == (RULES_BUTTON_TEXT, EchoCb.RULES, None)
+
+
+def test_rules_buttons_have_no_local_text_variants() -> None:
+    """Старые локальные подписи («Правила игры», «📜 Правила игры») не вернулись."""
+    for markup in (
+        courage_menu_kb(),
+        lab_eho_keyboard(),
+        fort_menu_kb(),
+        mozg_menu_kb(),
+        riddle_menu_kb(),
+    ):
+        labels = texts_of(markup)
+        assert RULES_BUTTON_TEXT in labels
+        assert "Правила игры" not in labels
+        assert "📜 Правила игры" not in labels

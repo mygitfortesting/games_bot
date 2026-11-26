@@ -4,7 +4,7 @@ from enum import Enum, StrEnum
 
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import MainButton, build_menu
+from common_keyboards import RULES_BUTTON_TEXT, MainButton, build_menu
 
 
 class MozgCb(StrEnum):
@@ -19,7 +19,7 @@ class MozgButton(Enum):
     """Кнопки игры: кортеж (текст, callback_data, стиль)."""
 
     START = ("🎲 Запустить раунд", MozgCb.START, None)
-    RULES = ("📜 Правила игры", MozgCb.RULES, None)
+    RULES = (RULES_BUTTON_TEXT, MozgCb.RULES, None)
     GIVE_UP = ("🏳️ Я сдаюсь", MozgCb.GIVE_UP, "danger")
     NEXT = ("➡️ Следующий вопрос", MozgCb.START, None)
 

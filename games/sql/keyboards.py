@@ -7,6 +7,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from common_keyboards import (
+    RULES_BUTTON_TEXT,
     ButtonSpec,
     MainButton,
     MainCb,
@@ -44,7 +45,7 @@ class SqlButton(Enum):
 
     START = ("🎲 Случайная задача", SqlCb.START, None)
     TOPICS = ("📚 Выбрать тему", SqlCb.TOPICS, None)
-    RULES = ("📜 Правила игры", SqlCb.RULES, None)
+    RULES = (RULES_BUTTON_TEXT, SqlCb.RULES, None)
     SHOW_ANSWER = ("📖 Показать ответ", SqlCb.SHOW_ANSWER, "primary")
     SAVE = ("💾 В копилку", SqlCb.SAVE, "success")
     SAVED = ("✅ Сохранено", SqlCb.SAVE, None)

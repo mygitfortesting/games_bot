@@ -7,6 +7,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from common_keyboards import (
+    RULES_BUTTON_TEXT,
     ButtonSpec,
     MainButton,
     MainCb,
@@ -39,7 +40,7 @@ class QaButton(Enum):
 
     START = ("🎲 По всей базе", QaCb.START, None)
     TOPICS = ("📚 Выбрать тему", QaCb.TOPICS, None)
-    RULES = ("📜 Правила игры", QaCb.RULES, None)
+    RULES = (RULES_BUTTON_TEXT, QaCb.RULES, None)
     SHOW_ANSWER = ("📖 Показать ответ", QaCb.SHOW_ANSWER, "primary")
     SAVE = ("💾 В копилку", QaCb.SAVE, "success")
     SAVED = ("✅ Сохранено", QaCb.SAVE, None)
