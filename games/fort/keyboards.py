@@ -40,15 +40,6 @@ def fort_menu_kb() -> InlineKeyboardMarkup:
     )
 
 
-def fort_rule_kb() -> InlineKeyboardMarkup:
-    """Клавиатура на экране правил Старца Фура."""
-    return build_menu(
-        FortButton.START,
-        FortButton.BACK,
-        sizes=(2,),
-    )
-
-
 def fort_solving_kb() -> InlineKeyboardMarkup:
     """Клавиатура во время решения загадки: сдаться или в меню игры."""
     return build_menu(
@@ -58,8 +49,8 @@ def fort_solving_kb() -> InlineKeyboardMarkup:
     )
 
 
-def fort_finished_kb() -> InlineKeyboardMarkup:
-    """Клавиатура после победы или сдачи: новая загадка или меню игры."""
+def fort_round_kb() -> InlineKeyboardMarkup:
+    """Единая клавиатура для правил, ...."""
     return build_menu(
         FortButton.START,
         FortButton.BACK,

@@ -10,9 +10,8 @@ from games.common import append_history, load_history, run_with_status
 from games.fort.ai import FortRound, check_fort_attempt, generate_fort_riddle
 from games.fort.keyboards import (
     FortCb,
-    fort_finished_kb,
     fort_menu_kb,
-    fort_rule_kb,
+    fort_round_kb,
     fort_solving_kb,
 )
 from services.ai_client import format_attempts_label, format_model_footer
@@ -42,7 +41,7 @@ async def rule_fort(callback: types.CallbackQuery) -> None:
         "При ошибке он лишь скажет, что ответ мимо.\n"
         "4. <b>Победа или сдача:</b> разгадка откроется, если ты точно угадаешь "
         "загаданное слово или нажмёшь «🏳️ Я сдаюсь».",
-        reply_markup=fort_rule_kb(),
+        reply_markup=fort_round_kb(),
         parse_mode="HTML",
     )
 
@@ -99,7 +98,7 @@ async def give_up_fort(callback: types.CallbackQuery, state: FSMContext) -> None
     if not fort_data:
         await callback.message.edit_text(
             "Загадка не найдена. Начни новую игру:",
-            reply_markup=fort_finished_kb(),
+            reply_markup=fort_round_kb(),
         )
         return
 
@@ -108,7 +107,7 @@ async def give_up_fort(callback: types.CallbackQuery, state: FSMContext) -> None
     await callback.message.answer(
         f"🏳️ <b>Старец Фура закрывает сундук с ключом</b>\n\n"
         f"💡 <b>Разгадка:</b>\n{answer}",
-        reply_markup=fort_finished_kb(),
+        reply_markup=fort_round_kb(),
         parse_mode="HTML",
     )
 
@@ -144,7 +143,7 @@ async def process_fort_guess(message: types.Message, state: FSMContext) -> None:
             f"🎉 <b>Ключ от башни твой!</b> ({format_attempts_label(next_attempts)})\n\n"
             f"{verdict.reply}\n\n"
             f"💡 <b>Разгадка:</b>\n{fort_data.get('answer', '')}",
-            reply_markup=fort_finished_kb(),
+            reply_markup=fort_round_kb(),
             parse_mode="HTML",
         )
     else:

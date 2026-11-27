@@ -25,9 +25,8 @@ from games.fort.handler import (
 from games.fort.keyboards import (
     FortButton,
     FortCb,
-    fort_finished_kb,
     fort_menu_kb,
-    fort_rule_kb,
+    fort_round_kb,
     fort_solving_kb,
 )
 
@@ -141,9 +140,9 @@ def test_fort_keyboards() -> None:
         FortButton.RULES.cb,
         MainCb.MENU_LOGIC_LAB,
     }
-    assert callbacks_of(fort_rule_kb()) == {FortCb.START, MainCb.LAB_FORT}
+    assert callbacks_of(fort_round_kb()) == {FortCb.START, MainCb.LAB_FORT}
     assert callbacks_of(fort_solving_kb()) == {FortCb.GIVE_UP, MainCb.LAB_FORT}
-    assert callbacks_of(fort_finished_kb()) == {FortCb.START, MainCb.LAB_FORT}
+    assert callbacks_of(fort_round_kb()) == {FortCb.START, MainCb.LAB_FORT}
 
 
 def test_fort_button_has_no_duplicate_start_signal() -> None:
