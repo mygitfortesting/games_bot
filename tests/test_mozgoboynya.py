@@ -26,9 +26,8 @@ from games.mozgoboynya.handler import (
 from games.mozgoboynya.keyboards import (
     MozgButton,
     MozgCb,
-    mozg_finished_kb,
     mozg_menu_kb,
-    mozg_rule_kb,
+    mozg_round_kb,
     mozg_solving_kb,
 )
 from services.ai_client import SEED_WORDS
@@ -128,9 +127,9 @@ def test_mozg_keyboards() -> None:
         MozgButton.RULES.cb,
         MainCb.MENU_LOGIC_LAB,
     }
-    assert callbacks_of(mozg_rule_kb()) == {MozgCb.START, MainCb.LAB_MOZG}
+    assert callbacks_of(mozg_round_kb()) == {MozgCb.START, MainCb.LAB_MOZG}
     assert callbacks_of(mozg_solving_kb()) == {MozgCb.GIVE_UP, MainCb.LAB_MOZG}
-    assert callbacks_of(mozg_finished_kb()) == {MozgCb.START, MainCb.LAB_MOZG}
+    assert callbacks_of(mozg_round_kb()) == {MozgCb.START, MainCb.LAB_MOZG}
 
 
 def test_mozg_button_has_no_duplicate_start_signal() -> None:

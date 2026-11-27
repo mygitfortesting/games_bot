@@ -11,9 +11,8 @@ from games.common import append_history, load_history, run_with_status
 from games.mozgoboynya.ai import MozgRound, check_mozg_attempt, generate_mozg_round
 from games.mozgoboynya.keyboards import (
     MozgCb,
-    mozg_finished_kb,
     mozg_menu_kb,
-    mozg_rule_kb,
+    mozg_round_kb,
     mozg_solving_kb,
 )
 from services.ai_client import format_attempts_label, format_model_footer
@@ -128,7 +127,7 @@ async def rule_mozg(callback: types.CallbackQuery) -> None:
         "При ошибке он лишь скажет, что версия мимо.\n"
         "4. <b>Победа или сдача:</b> точный ответ и интересный разбор откроются, "
         "если ты угадаешь суть ответа или нажмёшь «🏳️ Я сдаюсь».",
-        reply_markup=mozg_rule_kb(),
+        reply_markup=mozg_round_kb(),
         parse_mode="HTML",
     )
 
@@ -155,7 +154,7 @@ async def give_up_mozg(callback: types.CallbackQuery, state: FSMContext) -> None
     if not round_data:
         await callback.message.answer(
             "Вопрос не найден. Начни новый раунд:",
-            reply_markup=mozg_finished_kb(),
+            reply_markup=mozg_round_kb(),
         )
         return
 
@@ -163,7 +162,7 @@ async def give_up_mozg(callback: types.CallbackQuery, state: FSMContext) -> None
         f"🏳️ <b>Сдаёшься!</b> Ведущий открывает карточку с ответом.\n\n"
         f"✅ <b>Ответ:</b>\n{round_data.get('answer', '')}\n\n"
         f"<i>Версий потрачено: {attempts}</i>",
-        reply_markup=mozg_finished_kb(),
+        reply_markup=mozg_round_kb(),
         parse_mode="HTML",
     )
 
@@ -180,7 +179,7 @@ async def process_mozg_guess(message: types.Message, state: FSMContext) -> None:
         await state.set_state(None)
         await message.answer(
             "Вопрос устарел или не найден. Запусти раунд заново:",
-            reply_markup=mozg_finished_kb(),
+            reply_markup=mozg_round_kb(),
         )
         return
 
@@ -200,7 +199,7 @@ async def process_mozg_guess(message: types.Message, state: FSMContext) -> None:
             f"🎉 <b>Точное попадание!</b> ({format_attempts_label(next_attempts)})\n\n"
             f"<i>{verdict.reply}</i>\n\n"
             f"✅ <b>Ответ:</b>\n{round_data.get('answer', '')}",
-            reply_markup=mozg_finished_kb(),
+            reply_markup=mozg_round_kb(),
             parse_mode="HTML",
         )
         return
