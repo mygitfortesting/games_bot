@@ -45,7 +45,7 @@ def fort_rule_kb() -> InlineKeyboardMarkup:
     return build_menu(
         FortButton.START,
         FortButton.BACK,
-        sizes=(1, 1),
+        sizes=(2,),
     )
 
 
@@ -54,7 +54,7 @@ def fort_solving_kb() -> InlineKeyboardMarkup:
     return build_menu(
         FortButton.GIVE_UP,
         FortButton.BACK,
-        sizes=(1, 1),
+        sizes=(2,),
     )
 
 
@@ -63,5 +63,5 @@ def fort_finished_kb() -> InlineKeyboardMarkup:
     return build_menu(
         FortButton.START,
         FortButton.BACK,
-        sizes=(1, 1),
+        sizes=(2,),
     )
