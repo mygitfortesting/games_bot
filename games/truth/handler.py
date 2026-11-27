@@ -6,7 +6,12 @@ from dataclasses import asdict
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 
-from games.common import append_history, load_history, run_with_status
+from games.common import (
+    append_history,
+    load_history,
+    run_with_status,
+    safe_html_with_code,
+)
 from games.truth.ai import TruthRound, generate_truth_round
 from games.truth.keyboards import (
     TRUTH_TOPICS,
@@ -27,10 +32,11 @@ SPECIFIC_TOPICS = [t for k, t in TRUTH_TOPICS.items() if k != "random"]
 
 def _round_text(topic_title: str, round_data: TruthRound) -> str:
     """Собирает текст сообщения с утверждением текущего раунда."""
+    statement = safe_html_with_code(round_data.statement)
     return (
-        f"<b>Тема:</b> {topic_title}\n\n"
+        f"<b>Тема:</b> {safe_html_with_code(topic_title)}\n\n"
         f"❓ <b>Правда или ложь?</b>\n\n"
-        f"«{round_data.statement}»"
+        f"«{statement}»"
         f"{format_model_footer(round_data.model_name)}"
     )
 
@@ -124,9 +130,9 @@ async def check_truth_answer(
 
     result_text = (
         f"{header}\n\n"
-        f"Утверждение: «{statement}»\n"
+        f"Утверждение: «{safe_html_with_code(str(statement))}»\n"
         f"Вердикт: {verdict}\n\n"
-        f"💡 <b>Пояснение:</b>\n{explanation}"
+        f"💡 <b>Пояснение:</b>\n{safe_html_with_code(str(explanation))}"
     )
 
     await callback.message.answer(

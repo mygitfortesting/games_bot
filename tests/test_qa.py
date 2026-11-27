@@ -31,6 +31,7 @@ from games.qa.keyboards import (
     QaTopicCallback,
     qa_finished_kb,
     qa_topics_kb,
+    saved_button,
 )
 
 # Пример документа в том же стиле, что и data/qa_kb.md: оглавление, блок кода
@@ -232,12 +233,12 @@ def test_qa_buttons_declare_required_texts() -> None:
     assert {
         QaButton.SHOW_ANSWER.text,
         QaButton.NEXT_IN_TOPIC.text,
-        QaButton.ALL_BASE.text,
+        QaButton.START.text,
         QaButton.TOPICS.text,
         MainButton.BACK_TO_IT.text,
     } <= {button.text for button in QaButton} | {button.text for button in MainButton}
-    # «🎲 По всей базе» появляется в раунде с другой подписью, но с тем же сигналом.
-    assert QaButton.START.cb == QaButton.ALL_BASE.cb == QaCb.START
+    # У кнопки стартового раунда один сигнал и один стиль в любом контексте.
+    assert QaButton.START.cb == QaCb.START
     # Открытие игры из меню и старт раунда — разные сигналы.
     assert MainButton.BACK_TO_IT.cb == MainCb.MENU_IT_GAMES
 
@@ -273,9 +274,9 @@ def test_qa_finished_kb_shows_save_button_for_admin() -> None:
     # Повторно отправленный вопрос помечает кнопку как «✅ Сохранено».
     saved_markup = qa_finished_kb(can_save=True, saved=True)
     assert callbacks_of(saved_markup) == callbacks_of(admin_markup)
-    assert {QaButton.SAVED.text, QaButton.NEXT_IN_TOPIC.text} & texts_of(
+    assert {saved_button(QaCb.SAVE).text, QaButton.NEXT_IN_TOPIC.text} & texts_of(
         saved_markup
-    ) == {QaButton.SAVED.text}
+    ) == {saved_button(QaCb.SAVE).text}
     # У игрока без темы — та же навигация, только без копилки и «Ещё по теме».
     assert callbacks_of(qa_finished_kb(in_topic=True)) == {
         QaCb.NEXT,
@@ -344,7 +345,7 @@ async def test_save_qa_card_sends_html_card_to_channel(
     assert "Разбор ответа ИИ" in card
     # Кнопка меняется на «✅ Сохранено», игроку приходит подтверждение.
     saved_markup = callback.message.edit_reply_markup.await_args.kwargs["reply_markup"]
-    assert QaButton.SAVED.text in texts_of(saved_markup)
+    assert saved_button(QaCb.SAVE).text in texts_of(saved_markup)
     assert QaButton.SAVE.text not in texts_of(saved_markup)
     callback.answer.assert_awaited_once_with("Сохранено в канал ✅")
 
@@ -402,7 +403,7 @@ def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
     assert rows == [
         ["1", "2", "3", "4", "5", "6", "7", "8"],
         ["9", "10"],
-        [QaButton.ALL_BASE.text],
+        [QaButton.START.text],
         [QaButton.BACK_TO_QA_MENU.text],
     ]
     assert callbacks_of(markup) == {

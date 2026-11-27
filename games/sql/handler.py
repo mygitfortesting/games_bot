@@ -1,8 +1,6 @@
 """Хендлеры игры «🗄 SQL-тренажёр» — задачи по PostgreSQL с проверкой ответа."""
 
 import contextlib
-import html
-import os
 from dataclasses import asdict
 
 from aiogram import F, Router, types
@@ -12,10 +10,15 @@ from aiogram.fsm.state import State, StatesGroup
 
 from common_keyboards import MainCb
 from games.common import (
+    NO_SAVE_CHAT_TEXT,
     append_history,
+    is_admin,
     load_history,
+    numbered_topics_text,
     run_with_status,
     safe_html_with_code,
+    save_card_body,
+    save_chat_id,
 )
 from games.sql.ai import (
     SQL_TOPICS,
@@ -54,23 +57,18 @@ PINNED_TOPIC_KEY = "sql_pinned_topic"
 # История условий задач: не даёт повторяться задачам.
 TASKS_HISTORY_KEY = "sql_task_history"
 
-# Отказ, если не задан канал для сохранения карточек.
-NO_SAVE_CHAT_TEXT = (
-    "Не задан QA_SAVE_CHAT_ID или LOG_CHAT_ID — сохранять карточки некуда"
-)
 # Тег первой строки карточки: по нему удобно искать задачи копилки в канале.
 SAVE_CARD_TAG = "#sql_база"
 
 
 def _is_admin(user_id: int | None) -> bool:
     """Правда ли, что нажал владелец бота (сравнение с ``ADMIN_ID``)."""
-    admin_id = os.getenv("ADMIN_ID", "").strip()
-    return bool(admin_id) and user_id is not None and str(user_id) == admin_id
+    return is_admin(user_id)
 
 
 def _save_chat_id() -> str:
     """ID канала для копилки: отдельный ``QA_SAVE_CHAT_ID`` или ``LOG_CHAT_ID``."""
-    return (os.getenv("QA_SAVE_CHAT_ID") or os.getenv("LOG_CHAT_ID") or "").strip()
+    return save_chat_id()
 
 
 def _save_card(round_data: dict, last_review: str) -> str:
@@ -79,16 +77,18 @@ def _save_card(round_data: dict, last_review: str) -> str:
     Все тексты от LLM проходят через ``safe_html_with_code``: символы ``<`` и ``>``
     в SQL (``age > 18``, ``id <> 0``) не должны ломать HTML-разметку карточки.
     """
-    card = (
-        f"{SAVE_CARD_TAG}\n"
-        f"🗄 <b>Тема:</b> {safe_html_with_code(str(round_data.get('topic', '')))}\n"
-        f"🎯 <b>Формат:</b> {safe_html_with_code(str(round_data.get('task_type', '')))}\n\n"
-        f"❓ <b>Задача:</b>\n{safe_html_with_code(str(round_data.get('prompt_text', '')))}\n\n"
-        f"📖 <b>Эталон:</b>\n{safe_html_with_code(str(round_data.get('answer', '')))}"
+    lines = (
+        f"🗄 <b>Тема:</b> {safe_html_with_code(str(round_data.get('topic', '')))}",
+        f"🎯 <b>Формат:</b> "
+        f"{safe_html_with_code(str(round_data.get('task_type', '')))}",
+        "",
+        "❓ <b>Задача:</b>",
+        safe_html_with_code(str(round_data.get("prompt_text", ""))),
+        "",
+        "📖 <b>Эталон:</b>",
+        safe_html_with_code(str(round_data.get("answer", ""))),
     )
-    if last_review:
-        card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{safe_html_with_code(last_review)}"
-    return card
+    return save_card_body(SAVE_CARD_TAG, lines, last_review)
 
 
 class SqlStates(StatesGroup):
@@ -149,8 +149,10 @@ async def _send_reference(
     await state.set_state(None)
     await state.update_data({ANSWER_SHOWN_KEY: True})
     pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
+    answer = safe_html_with_code(str(round_data.get("answer", "")))
+    model_name = str(round_data.get("model_name", ""))
     await message.answer(
-        f"📖 <b>Эталон</b>\n\n{safe_html_with_code(str(round_data.get('answer', '')))}",
+        f"📖 <b>Эталон</b>\n\n{answer}{format_model_footer(model_name)}",
         reply_markup=sql_finished_kb(
             can_save=_is_admin(user_id),
             in_topic=bool(pinned_topic),
@@ -201,7 +203,8 @@ async def rule_sql(callback: types.CallbackQuery) -> None:
         "4. <b>Оценка:</b> ИИ примет любой эквивалентный PostgreSQL-запрос "
         "(CTE, подзапрос, JOIN) и укажет на краевые случаи: NULL, дубликаты, "
         "ограничения, индексы.\n"
-        "5. <b>Эталон:</b> «📖 Показать эталон» открывает разбор, "
+        "5. <b>Эталон:</b> "
+        f"«{SqlButton.SHOW_ANSWER.text}» открывает разбор, "
         "а «➡️ Ещё по теме» продолжает ту же тему.",
         reply_markup=sql_rule_kb(),
         parse_mode="HTML",
@@ -230,10 +233,9 @@ async def next_sql_task(callback: types.CallbackQuery, state: FSMContext) -> Non
 
 def _topics_text(titles: list[str]) -> str:
     """Нумерованный список тем (HTML-экранирование названий сохранено)."""
-    lines = [
-        f"{index}. {html.escape(title)}" for index, title in enumerate(titles, start=1)
-    ]
-    return "📚 <b>Темы тренажёра</b>\n\n" + "\n".join(lines)
+    return numbered_topics_text(
+        "📚 <b>Темы тренажёра</b>", titles, escape=safe_html_with_code
+    )
 
 
 @sql_router.callback_query(F.data == SqlCb.TOPICS)

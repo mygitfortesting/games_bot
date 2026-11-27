@@ -23,6 +23,7 @@ from games.sql.keyboards import (
     SqlButton,
     SqlCb,
     SqlTopicCallback,
+    saved_button,
     sql_finished_kb,
     sql_solving_kb,
     sql_topics_kb,
@@ -223,7 +224,7 @@ def test_sql_finished_kb_shows_save_button_for_admin() -> None:
     # Повторно отправленная задача помечает кнопку как «✅ Сохранено».
     saved_markup = sql_finished_kb(can_save=True, saved=True)
     assert callbacks_of(saved_markup) == callbacks_of(admin_markup)
-    assert SqlButton.SAVED.text in texts_of(saved_markup)
+    assert saved_button(SqlCb.SAVE).text in texts_of(saved_markup)
     assert SqlButton.SAVE.text not in texts_of(saved_markup)
 
 
@@ -518,7 +519,7 @@ async def test_save_sql_card_sends_html_card_to_channel(
     assert ROUND_DATA["answer"] in card
     assert "Разбор ответа ИИ" in card
     saved_markup = callback.message.edit_reply_markup.await_args.kwargs["reply_markup"]
-    assert SqlButton.SAVED.text in texts_of(saved_markup)
+    assert saved_button(SqlCb.SAVE).text in texts_of(saved_markup)
     assert SqlButton.SAVE.text not in texts_of(saved_markup)
     callback.answer.assert_awaited_once_with("Сохранено в канал ✅")
 

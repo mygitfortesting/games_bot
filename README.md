@@ -60,7 +60,8 @@ study_bot/
 │   ├── ai_client.py        # единый AI-клиент: ask_ai_json() + общие хелперы промптов/разбора
 │   └── analytics.py        # TelegramLogMiddleware: тихая лента событий в приватный канал
 ├── games/
-│   ├── common.py           # run_with_status, load_history/append_history, HISTORY_LIMIT
+│   ├── common.py           # run_with_status, load/append_history, safe_html_with_code,
+│   │                       # is_admin/save_chat_id, save_card_body, numbered_topics_text
 │   ├── echo/               # игра «🪞 Эхо-механизм»
 │   │   ├── ai.py           # модель EchoRound, промпт, генерация раунда
 │   │   ├── keyboards.py    # сигналы, кнопки и клавиатуры игры
@@ -96,7 +97,8 @@ study_bot/
 │       └── handler.py      # Router с хендлерами SQL-тренажёра и копилкой (FSM)
 ├── data/
 │   └── qa_kb.md            # база знаний QA (Markdown-конспект для игры «QA по базе знаний»)
-├── tests/                  # pytest-тесты (клавиатуры, парсинг JSON, хендлеры команд)
+├── tests/                  # pytest-тесты (клавиатуры, парсинг JSON, хендлеры команд,
+│                           # HTML-безопасность текстов LLM — test_html_safety.py)
 └── pyproject.toml          # настройки Ruff, Mypy и Pytest
 ```
 

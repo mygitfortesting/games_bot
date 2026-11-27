@@ -6,7 +6,7 @@ from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
-from games.common import run_with_status
+from games.common import run_with_status, safe_html_with_code
 from games.courage.ai import (
     CourageFeedback,
     CourageRound,
@@ -66,9 +66,9 @@ async def start_courage(callback: types.CallbackQuery, state: FSMContext) -> Non
 
     await callback.message.answer(
         f"🥷 <b>Тренажёр смелости</b>\n\n"
-        f"🗣 <b>Клиент говорит:</b>\n«{round_data.client_phrase}»\n\n"
-        f"⛔ <b>Ограничение:</b> {round_data.constraint}\n"
-        f"🎯 <b>Задание:</b> {round_data.task}\n\n"
+        f"🗣 <b>Клиент говорит:</b>\n«{safe_html_with_code(round_data.client_phrase)}»\n\n"
+        f"⛔ <b>Ограничение:</b> {safe_html_with_code(round_data.constraint)}\n"
+        f"🎯 <b>Задание:</b> {safe_html_with_code(round_data.task)}\n\n"
         f"<i>Напиши свой провокативный ответ сообщением в чат:</i>"
         f"{format_model_footer(round_data.model_name)}",
         reply_markup=courage_round_kb(),
@@ -107,9 +107,11 @@ async def check_courage_answer(message: types.Message, state: FSMContext) -> Non
         f"• Неожиданность: <b>{feedback.unexpectedness}/10</b>\n"
         f"• Попадание в противоречие: <b>{feedback.contradiction_hit}/10</b>\n"
         f"• Контакт и дозировка: <b>{feedback.contact_dosage}/10</b>\n\n"
-        f"🔍 <b>Скрытое противоречие клиента:</b>\n{round_data['hidden_contradiction']}\n\n"
-        f"💡 <b>Разбор твоей реплики:</b>\n{feedback.review}\n\n"
-        f"🎭 <b>Пример хода в духе Фарелли:</b>\n<i>«{feedback.example_reply}»</i>"
+        f"🔍 <b>Скрытое противоречие клиента:</b>\n"
+        f"{safe_html_with_code(str(round_data['hidden_contradiction']))}\n\n"
+        f"💡 <b>Разбор твоей реплики:</b>\n{safe_html_with_code(feedback.review)}\n\n"
+        f"🎭 <b>Пример хода в духе Фарелли:</b>\n"
+        f"<i>«{safe_html_with_code(feedback.example_reply)}»</i>"
         f"{format_model_footer(feedback.model_name)}",
         reply_markup=courage_round_kb(),
         parse_mode="HTML",

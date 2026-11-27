@@ -5,7 +5,7 @@ from dataclasses import asdict
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 
-from games.common import run_with_status
+from games.common import run_with_status, safe_html_with_code
 from games.echo.ai import EchoRound, generate_echo_round
 from games.echo.keyboards import (
     EchoCallback,
@@ -53,10 +53,11 @@ async def start_echo(callback: types.CallbackQuery, state: FSMContext) -> None:
     await state.update_data(echo_round=asdict(round_data))
 
     phrases_text = "\n".join(
-        f"{num}. «{phrase}»" for num, phrase in enumerate(round_data.phrases, start=1)
+        f"{num}. «{safe_html_with_code(phrase)}»"
+        for num, phrase in enumerate(round_data.phrases, start=1)
     )
     options_text = "\n".join(
-        f"<b>{num}.</b> {option}"
+        f"<b>{num}.</b> {safe_html_with_code(option)}"
         for num, option in enumerate(round_data.options, start=1)
     )
     await callback.message.answer(
@@ -103,9 +104,9 @@ async def check_echo_answer(
 
     await callback.message.answer(
         f"{header}\n\n"
-        f"Твой выбор: <i>{chosen_text}</i>\n"
-        f"Правильный ответ: <b>{correct_text}</b>\n\n"
-        f"💡 <b>Разбор:</b>\n{round_data['explanation']}"
+        f"Твой выбор: <i>{safe_html_with_code(chosen_text)}</i>\n"
+        f"Правильный ответ: <b>{safe_html_with_code(correct_text)}</b>\n\n"
+        f"💡 <b>Разбор:</b>\n{safe_html_with_code(round_data['explanation'])}"
         f"{format_model_footer(str(round_data.get('model_name', '')))}",
         reply_markup=echo_round_kb(),
         parse_mode="HTML",

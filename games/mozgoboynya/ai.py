@@ -83,11 +83,6 @@ SYSTEM_MOZG_CHECK_PROMPT = """
 """.strip()
 
 
-def _parse_bool(value: object) -> bool:
-    """Совместимый алиас общей :func:`services.ai_client.parse_bool`."""
-    return parse_bool(value)
-
-
 async def generate_mozg_round(exclude_items: list[str] | None = None) -> MozgRound:
     """Запрашивает у языковой модели новый вопрос «Мозгобойни» с ретраем.
 
@@ -139,7 +134,7 @@ async def check_mozg_attempt(
         try:
             is_true_val = data.get("is_correct", data.get("is_true"))
             return MozgVerdict(
-                is_correct=_parse_bool(is_true_val),
+                is_correct=parse_bool(is_true_val),
                 reply=str(data["reply"]),
             )
         except (KeyError, ValueError, TypeError):

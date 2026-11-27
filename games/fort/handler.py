@@ -6,7 +6,12 @@ from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
-from games.common import append_history, load_history, run_with_status
+from games.common import (
+    append_history,
+    load_history,
+    run_with_status,
+    safe_html_with_code,
+)
 from games.fort.ai import FortRound, check_fort_attempt, generate_fort_riddle
 from games.fort.keyboards import (
     FortCb,
@@ -76,7 +81,7 @@ async def start_fort(callback: types.CallbackQuery, state: FSMContext) -> None:
 
     await callback.message.answer(
         f"🗝 <b>Загадка Старца Фура:</b>\n\n"
-        f"<i>«{round_data.riddle}»</i>\n\n"
+        f"<i>«{safe_html_with_code(round_data.riddle)}»</i>\n\n"
         f"Напиши свою отгадку в чат сообщением:"
         f"{format_model_footer(round_data.model_name)}",
         reply_markup=fort_solving_kb(),
@@ -102,7 +107,7 @@ async def give_up_fort(callback: types.CallbackQuery, state: FSMContext) -> None
         )
         return
 
-    answer = fort_data.get("answer", "")
+    answer = safe_html_with_code(str(fort_data.get("answer", "")))
 
     await callback.message.answer(
         f"🏳️ <b>Старец Фура закрывает сундук с ключом</b>\n\n"
@@ -139,17 +144,18 @@ async def process_fort_guess(message: types.Message, state: FSMContext) -> None:
 
     if verdict.is_correct:
         await state.set_state(None)
+        answer = safe_html_with_code(str(fort_data.get("answer", "")))
         await message.answer(
             f"🎉 <b>Ключ от башни твой!</b> ({format_attempts_label(next_attempts)})\n\n"
-            f"{verdict.reply}\n\n"
-            f"💡 <b>Разгадка:</b>\n{fort_data.get('answer', '')}",
+            f"{safe_html_with_code(verdict.reply)}\n\n"
+            f"💡 <b>Разгадка:</b>\n{answer}",
             reply_markup=fort_round_kb(),
             parse_mode="HTML",
         )
     else:
         await state.update_data(attempts=next_attempts)
         await message.answer(
-            f"{verdict.reply}\n\n"
+            f"{safe_html_with_code(verdict.reply)}\n\n"
             f"<i>Попытка #{next_attempts}. Попробуй другую версию:</i>",
             reply_markup=fort_solving_kb(),
             parse_mode="HTML",

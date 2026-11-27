@@ -27,7 +27,7 @@ class EchoButton(Enum):
 
     RULES = (RULES_BUTTON_TEXT, EchoCb.RULES, None)
     START = ("Сгенерировать высказывания", EchoCb.START, None)
-    BACK = ("⬅️ К меню тренажера", MainCb.LAB_ECHO, None)
+    BACK = ("⬅️ К меню игры", MainCb.LAB_ECHO, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -42,11 +42,11 @@ class EchoCallback(CallbackData, prefix="echo"):
 
 
 def lab_eho_keyboard() -> InlineKeyboardMarkup:
-    """Стартовое меню игры «Эхо-механизм»."""
+    """Стартовое меню игры «Эхо-механизм»: возврат в раздел провокативных игр."""
     return build_menu(
         EchoButton.START,
         EchoButton.RULES,
-        MainButton.BACK_TO_MAIN,
+        MainButton.BACK_TO_PROV,
         sizes=(2, 1),
     )
 

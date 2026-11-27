@@ -11,10 +11,12 @@ from common_keyboards import (
     ButtonSpec,
     MainButton,
     MainCb,
+    TextButtonSpec,
     add_button,
     add_number_buttons,
     build_menu,
     number_rows,
+    text_button,
 )
 
 
@@ -40,15 +42,23 @@ class SqlTopicCallback(CallbackData, prefix="sql_topic"):
     index: int
 
 
+def saved_button(cb: str) -> TextButtonSpec:
+    """Кнопка «✅ Сохранено»: тот же сигнал копилки, но без повторной отправки.
+
+    Живёт фабрикой, а не членом Enum: `callback_data` совпадает с «💾 В копилку»,
+    а такой дубль внутри одного `*Button` запрещён.
+    """
+    return text_button("✅ Сохранено", cb)
+
+
 class SqlButton(Enum):
     """Кнопки игры: кортеж (текст, callback_data, стиль)."""
 
     START = ("🎲 Случайная задача", SqlCb.START, None)
     TOPICS = ("📚 Выбрать тему", SqlCb.TOPICS, None)
     RULES = (RULES_BUTTON_TEXT, SqlCb.RULES, None)
-    SHOW_ANSWER = ("📖 Показать ответ", SqlCb.SHOW_ANSWER, "primary")
+    SHOW_ANSWER = ("📖 Показать эталон", SqlCb.SHOW_ANSWER, "primary")
     SAVE = ("💾 В копилку", SqlCb.SAVE, "success")
-    SAVED = ("✅ Сохранено", SqlCb.SAVE, None)
     # Следующая задача внутри закреплённой темы.
     NEXT_IN_TOPIC = ("➡️ Ещё по теме", SqlCb.NEXT, None)
     # Возврат на стартовый экран самой игры (открывается сигналом MainCb.IT_SQL).
@@ -63,7 +73,11 @@ class SqlButton(Enum):
 
 
 def sql_menu_kb() -> InlineKeyboardMarkup:
-    """Стартовое меню игры: случайная задача, выбор темы, правила и возврат."""
+    """Стартовое меню игры: случайная задача, выбор темы, правила и возврат.
+
+    Это меню игры, поэтому возврат ведёт в раздел «💻 IT-игры»
+    (``MainButton.BACK_TO_IT``), а не в саму игру.
+    """
     return build_menu(
         SqlButton.START,
         SqlButton.TOPICS,
@@ -89,11 +103,11 @@ def sql_topics_kb(total: int) -> InlineKeyboardMarkup:
 
 
 def sql_rule_kb() -> InlineKeyboardMarkup:
-    """Клавиатура на экране правил: случайная задача, темы и возврат в IT."""
+    """Клавиатура на экране правил: случайная задача, темы и возврат в меню игры."""
     return build_menu(
         SqlButton.START,
         SqlButton.TOPICS,
-        MainButton.BACK_TO_IT,
+        SqlButton.BACK_TO_SQL_MENU,
         sizes=(2, 1),
     )
 
@@ -120,7 +134,10 @@ def sql_finished_kb(
     """
     builder = InlineKeyboardBuilder()
     if can_save:
-        add_button(builder, SqlButton.SAVED if saved else SqlButton.SAVE)
+        add_button(
+            builder,
+            saved_button(SqlCb.SAVE) if saved else SqlButton.SAVE,
+        )
     if in_topic:
         add_button(builder, SqlButton.NEXT_IN_TOPIC)
     add_button(builder, SqlButton.START)

@@ -61,7 +61,6 @@ class TruthButton(Enum):
     CHANGE_TOPIC = ("🔄 Сменить тему", TruthCb.CHOOSE_TOPIC, None)
     TRUE = ("✅ Правда", None, "success")
     FALSE = ("❌ Ложь", None, "danger")
-    # Внутренние окна игры ведут в меню самой игры, а не в главное меню.
     BACK = ("⬅️ К меню игры", MainCb.MENU_TRUTH, None)
 
     def __init__(self, text: str, cb: str | None, style: str | None) -> None:

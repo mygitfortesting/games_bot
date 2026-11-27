@@ -1,8 +1,13 @@
-"""Общие хелперы хендлеров игр: статусная плашка, история и HTML-экранирование."""
+"""Общие хелперы хендлеров игр.
+
+Здесь живут статусная плашка, история раундов, HTML-экранирование текста LLM,
+проверка владельца бота и карточка копилки IT-игр (``#qa_база`` / ``#sql_база``).
+"""
 
 import contextlib
 import html
-from collections.abc import Awaitable, Callable
+import os
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from aiogram import types
@@ -10,6 +15,11 @@ from aiogram.exceptions import TelegramBadRequest
 
 # Сколько последних раундов держим в истории: их игры не повторяют.
 HISTORY_LIMIT = 15
+
+# Отказ, если не задан канал для сохранения карточек копилки.
+NO_SAVE_CHAT_TEXT = (
+    "Не задан QA_SAVE_CHAT_ID или LOG_CHAT_ID — сохранять карточки некуда"
+)
 
 
 async def run_with_status[RoundT](
@@ -60,3 +70,43 @@ def safe_html_with_code(text: str) -> str:
             "&lt;/code&gt;", "</code>"
         )
     return escaped
+
+
+def is_admin(user_id: int | None) -> bool:
+    """Правда ли, что действие выполняет владелец бота (``ADMIN_ID``)."""
+    admin_id = os.getenv("ADMIN_ID", "").strip()
+    return bool(admin_id) and user_id is not None and str(user_id) == admin_id
+
+
+def save_chat_id() -> str:
+    """ID канала для копилки: отдельный ``QA_SAVE_CHAT_ID`` или ``LOG_CHAT_ID``."""
+    return (os.getenv("QA_SAVE_CHAT_ID") or os.getenv("LOG_CHAT_ID") or "").strip()
+
+
+def numbered_topics_text(
+    title: str,
+    titles: Sequence[str],
+    *,
+    escape: Callable[[str], str] = html.escape,
+) -> str:
+    """Заголовок и нумерованный список тем для экрана выбора темы.
+
+    ``escape`` по умолчанию — обычное HTML-экранирование; IT-игры передают
+    :func:`safe_html_with_code`, чтобы ``<code>`` в заголовке конспекта остался
+    моноширинным, а одиночные ``<`` / ``>`` не ломали разметку.
+    """
+    lines = [f"{index}. {escape(item)}" for index, item in enumerate(titles, start=1)]
+    return f"{title}\n\n" + "\n".join(lines)
+
+
+def save_card_body(tag: str, lines: Sequence[str], last_review: str = "") -> str:
+    """HTML-карточка копилки: тег ``#*_база``, строки раунда и разбор ответа ИИ.
+
+    Каждая строка уже собрана игрой через :func:`safe_html_with_code`: текст
+    LLM с ``<`` / ``>`` (SQL-условия, листинги) не должен ломать разметку.
+    """
+    card = "\n".join((tag, *lines))
+    if last_review:
+        review = safe_html_with_code(last_review)
+        card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{review}"
+    return card

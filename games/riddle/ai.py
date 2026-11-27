@@ -77,11 +77,6 @@ SYSTEM_RIDDLE_CHECK_PROMPT = """
 """.strip()
 
 
-def _parse_bool(value: object) -> bool:
-    """Совместимый алиас общей :func:`services.ai_client.parse_bool`."""
-    return parse_bool(value)
-
-
 async def generate_riddle(exclude_items: list[str] | None = None) -> RiddleRound:
     """Запрашивает у языковой модели новую логическую загадку с ретраем.
 
@@ -134,7 +129,7 @@ async def check_riddle_attempt(
         )
         try:
             return RiddleVerdict(
-                is_correct=_parse_bool(
+                is_correct=parse_bool(
                     data["is_true"] if "is_true" in data else data["is_correct"]
                 ),
                 reply=str(data["reply"]),

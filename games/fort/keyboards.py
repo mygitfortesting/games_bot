@@ -49,7 +49,7 @@ def fort_solving_kb() -> InlineKeyboardMarkup:
 
 
 def fort_round_kb() -> InlineKeyboardMarkup:
-    """Единая клавиатура для правил, ...."""
+    """Единая клавиатура для правил и экрана после ответа: меню игры и старт."""
     return build_menu(
         FortButton.BACK,
         FortButton.START,

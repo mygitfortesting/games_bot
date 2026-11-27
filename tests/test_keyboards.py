@@ -27,7 +27,50 @@ from games.echo.keyboards import (
 )
 from games.fort.keyboards import FortButton, FortCb, fort_menu_kb
 from games.mozgoboynya.keyboards import MozgButton, MozgCb, mozg_menu_kb
+from games.qa.keyboards import QaButton, QaCb, qa_menu_kb
 from games.riddle.keyboards import RiddleButton, RiddleCb, riddle_menu_kb
+from games.sql.keyboards import SqlButton, SqlCb, sql_menu_kb
+from games.truth.keyboards import TruthButton
+
+# Все Enum-кнопки игр: внутри каждого нет двух кнопок с одним callback_data.
+GAME_BUTTON_ENUMS = (
+    EchoButton,
+    CourageButton,
+    RiddleButton,
+    FortButton,
+    MozgButton,
+    TruthButton,
+    QaButton,
+    SqlButton,
+)
+
+
+def test_game_button_enums_have_no_duplicate_callbacks() -> None:
+    """Внутри одного `*Button` нет двух кнопок с одинаковым `callback_data`."""
+    for button_enum in GAME_BUTTON_ENUMS:
+        callbacks = [button.cb for button in button_enum]
+        assert len(callbacks) == len(set(callbacks)), button_enum.__name__
+
+
+# Меню каждой игры — возврат в свой раздел, а не в главное меню.
+MENU_BACK_TO_SECTION: tuple[tuple[object, object, str], ...] = (
+    (lab_eho_keyboard(), EchoCb.START, MainCb.MENU_PROV_LAB),
+    (courage_menu_kb(), CourageCb.START, MainCb.MENU_PROV_LAB),
+    (riddle_menu_kb(), RiddleCb.START, MainCb.MENU_LOGIC_LAB),
+    (fort_menu_kb(), FortCb.START, MainCb.MENU_LOGIC_LAB),
+    (mozg_menu_kb(), MozgCb.START, MainCb.MENU_LOGIC_LAB),
+    (qa_menu_kb(), QaCb.START, MainCb.MENU_IT_GAMES),
+    (sql_menu_kb(), SqlCb.START, MainCb.MENU_IT_GAMES),
+)
+
+
+def test_menu_return_goes_to_own_section() -> None:
+    """Стартовые меню игр возвращают в свой раздел (ЛОГИКА/PROV/IT)."""
+    for markup, start_signal, section_signal in MENU_BACK_TO_SECTION:
+        callbacks = callbacks_of(markup)
+        assert start_signal in callbacks
+        assert section_signal in callbacks
+        assert MainCb.MENU_MAIN not in callbacks
 
 
 def test_main_menu_keyboard() -> None:
@@ -75,11 +118,11 @@ def test_it_menu_keyboard() -> None:
 
 
 def test_echo_keyboards() -> None:
-    """Меню «Эхо» и клавиатура после разбора содержат нужные сигналы."""
+    """Меню «Эхо» ведёт в раздел провакативных игр, разбор — в меню игры."""
     assert callbacks_of(lab_eho_keyboard()) == {
         EchoButton.RULES.cb,
         EchoButton.START.cb,
-        MainCb.MENU_MAIN,
+        MainCb.MENU_PROV_LAB,
     }
     # «Следующий раунд» — тот же сигнал старта.
     assert callbacks_of(echo_round_kb()) == {
@@ -98,11 +141,11 @@ def test_echo_answer_keyboard_numbers() -> None:
 
 
 def test_courage_keyboards() -> None:
-    """Меню и правила «Тренажёра смелости» предлагают старт и возврат в меню."""
+    """Меню «Тренажёра смелости» ведёт в раздел, раунд — в меню игры."""
     assert callbacks_of(courage_menu_kb()) == {
         CourageButton.START.cb,
         CourageButton.RULES.cb,
-        MainCb.MENU_MAIN,
+        MainCb.MENU_PROV_LAB,
     }
     assert callbacks_of(courage_round_kb()) == {
         CourageButton.START.cb,
@@ -117,6 +160,8 @@ RULES_BUTTONS: tuple[tuple[object, str], ...] = (
     (FortButton.RULES, FortCb.RULES),
     (MozgButton.RULES, MozgCb.RULES),
     (RiddleButton.RULES, RiddleCb.RULES),
+    (QaButton.RULES, QaCb.RULES),
+    (SqlButton.RULES, SqlCb.RULES),
 )
 
 
@@ -139,6 +184,8 @@ def test_rules_buttons_have_no_local_text_variants() -> None:
         fort_menu_kb(),
         mozg_menu_kb(),
         riddle_menu_kb(),
+        qa_menu_kb(),
+        sql_menu_kb(),
     ):
         labels = texts_of(markup)
         assert RULES_BUTTON_TEXT in labels

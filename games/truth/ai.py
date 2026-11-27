@@ -48,11 +48,6 @@ SYSTEM_TRUTH_PROMPT = """
 """.strip()
 
 
-def _parse_bool(value: object) -> bool:
-    """Совместимый алиас общей :func:`services.ai_client.parse_bool`."""
-    return parse_bool(value)
-
-
 # Уточнения для отдельных тем: что именно брать за основу фактов и выдумок.
 TOPIC_FOCUS: dict[str, str] = {
     "🏕 Выживание в дикой природе": (
@@ -104,7 +99,7 @@ async def generate_truth_round(
             return TruthRound(
                 topic=topic,
                 statement=str(data["statement"]),
-                is_true=_parse_bool(data["is_true"]),
+                is_true=parse_bool(data["is_true"]),
                 explanation=str(data["explanation"]),
                 model_name=str(data.get("_model", "")),
             )

@@ -1,8 +1,6 @@
 """Хендлеры игры «🐞 QA по базе знаний» — вопросы по конспекту для QA."""
 
 import contextlib
-import html
-import os
 import random
 from dataclasses import asdict
 
@@ -13,10 +11,15 @@ from aiogram.fsm.state import State, StatesGroup
 
 from common_keyboards import MainCb
 from games.common import (
+    NO_SAVE_CHAT_TEXT,
     append_history,
+    is_admin,
     load_history,
+    numbered_topics_text,
     run_with_status,
     safe_html_with_code,
+    save_card_body,
+    save_chat_id,
 )
 from games.qa.ai import (
     QaQuestion,
@@ -27,6 +30,7 @@ from games.qa.ai import (
 )
 from games.qa.kb_loader import EMPTY_KB_MESSAGE, KbSection, load_kb_sections
 from games.qa.keyboards import (
+    QaButton,
     QaCb,
     QaTopicCallback,
     qa_finished_kb,
@@ -54,23 +58,18 @@ PINNED_TOPIC_KEY = "qa_pinned_topic"
 # История заданных вопросов: не даёт повторяться внутри закреплённой темы.
 QUESTIONS_HISTORY_KEY = "qa_question_history"
 
-# Отказ, если не задан канал для сохранения карточек.
-NO_SAVE_CHAT_TEXT = (
-    "Не задан QA_SAVE_CHAT_ID или LOG_CHAT_ID — сохранять карточки некуда"
-)
 # Тег первой строки карточки: по нему удобно искать вопросы копилки в канале.
 SAVE_CARD_TAG = "#qa_база"
 
 
 def _is_admin(user_id: int | None) -> bool:
     """Правда ли, что нажал владелец бота (сравнение с ``ADMIN_ID``)."""
-    admin_id = os.getenv("ADMIN_ID", "").strip()
-    return bool(admin_id) and user_id is not None and str(user_id) == admin_id
+    return is_admin(user_id)
 
 
 def _save_chat_id() -> str:
     """ID канала для копилки: отдельный ``QA_SAVE_CHAT_ID`` или ``LOG_CHAT_ID``."""
-    return (os.getenv("QA_SAVE_CHAT_ID") or os.getenv("LOG_CHAT_ID") or "").strip()
+    return save_chat_id()
 
 
 def _save_card(round_data: dict, last_review: str) -> str:
@@ -79,15 +78,16 @@ def _save_card(round_data: dict, last_review: str) -> str:
     Все тексты от LLM проходят через ``safe_html_with_code``: символы ``<`` и ``>``
     (SQL-условия, листинги) не должны ломать HTML-разметку карточки.
     """
-    card = (
-        f"{SAVE_CARD_TAG}\n"
-        f"🐞 <b>Тема:</b> {safe_html_with_code(str(round_data.get('topic', '')))}\n\n"
-        f"❓ <b>Вопрос:</b>\n{safe_html_with_code(str(round_data.get('question', '')))}\n\n"
-        f"📖 <b>Эталонный разбор:</b>\n{safe_html_with_code(str(round_data.get('answer', '')))}"
+    lines = (
+        f"🐞 <b>Тема:</b> {safe_html_with_code(str(round_data.get('topic', '')))}",
+        "",
+        "❓ <b>Вопрос:</b>",
+        safe_html_with_code(str(round_data.get("question", ""))),
+        "",
+        "📖 <b>Эталонный разбор:</b>",
+        safe_html_with_code(str(round_data.get("answer", ""))),
     )
-    if last_review:
-        card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{safe_html_with_code(last_review)}"
-    return card
+    return save_card_body(SAVE_CARD_TAG, lines, last_review)
 
 
 class QaStates(StatesGroup):
@@ -182,8 +182,10 @@ async def _send_reference(
     await state.set_state(None)
     await state.update_data({ANSWER_SHOWN_KEY: True})
     pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
+    answer = safe_html_with_code(str(round_data.get("answer", "")))
+    model_name = str(round_data.get("model_name", ""))
     await message.answer(
-        f"📖 <b>Эталонный разбор</b>\n\n{safe_html_with_code(str(round_data.get('answer', '')))}",
+        f"📖 <b>Эталонный разбор</b>\n\n{answer}{format_model_footer(model_name)}",
         reply_markup=qa_finished_kb(
             can_save=_is_admin(user_id),
             in_topic=bool(pinned_topic),
@@ -229,7 +231,8 @@ async def rule_qa(callback: types.CallbackQuery) -> None:
         "2. <b>Твой ответ:</b> пиши его в чат обычным сообщением, своими словами.\n"
         "3. <b>Оценка:</b> ИИ скажет, верный ответ, частично верный или неверный, "
         "похвалит за точные мысли и дополнит, чего не хватило до Senior QA.\n"
-        "4. <b>Эталон (ответ):</b> в любой момент можно нажать\n«📖 Показать эталон», "
+        "4. <b>Эталон (ответ):</b> в любой момент можно нажать\n"
+        f"«{QaButton.SHOW_ANSWER.text}», "
         "а потом взять\n«➡️ Ещё по теме», чтобы продолжить в той же теме, "
         "или\n«🎲 По всей базе» — для новой случайной темы.",
         reply_markup=qa_rule_kb(),
@@ -259,10 +262,9 @@ async def next_qa_question(callback: types.CallbackQuery, state: FSMContext) -> 
 
 def _topics_text(titles: list[str]) -> str:
     """Нумерованный список тем (HTML-экранирование названий сохранено)."""
-    lines = [
-        f"{index}. {html.escape(title)}" for index, title in enumerate(titles, start=1)
-    ]
-    return "📚 <b>Темы базы знаний</b>\n\n" + "\n".join(lines)
+    return numbered_topics_text(
+        "📚 <b>Темы базы знаний</b>", titles, escape=safe_html_with_code
+    )
 
 
 @qa_router.callback_query(F.data == QaCb.TOPICS)

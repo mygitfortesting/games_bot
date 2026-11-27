@@ -77,11 +77,6 @@ SYSTEM_FORT_CHECK_PROMPT = """
 """.strip()
 
 
-def _parse_bool(value: object) -> bool:
-    """Совместимый алиас общей :func:`services.ai_client.parse_bool`."""
-    return parse_bool(value)
-
-
 async def generate_fort_riddle(
     exclude_items: list[str] | None = None,
 ) -> FortRound:
@@ -134,7 +129,7 @@ async def check_fort_attempt(
         data = await ask_ai_json(SYSTEM_FORT_CHECK_PROMPT, user_prompt, temperature=0.2)
         try:
             return FortVerdict(
-                is_correct=_parse_bool(
+                is_correct=parse_bool(
                     data["is_true"] if "is_true" in data else data["is_correct"]
                 ),
                 reply=str(data["reply"]),

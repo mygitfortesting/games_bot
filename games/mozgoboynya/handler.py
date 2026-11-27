@@ -7,7 +7,12 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
 from common_keyboards import MainCb
-from games.common import append_history, load_history, run_with_status
+from games.common import (
+    append_history,
+    load_history,
+    run_with_status,
+    safe_html_with_code,
+)
 from games.mozgoboynya.ai import MozgRound, check_mozg_attempt, generate_mozg_round
 from games.mozgoboynya.keyboards import (
     MozgCb,
@@ -47,8 +52,8 @@ def _wrong_reply(reply: str, attempt_num: int) -> str:
 def _round_text(round_data: MozgRound) -> str:
     """Собирает текст сообщения с вопросом текущего раунда."""
     return (
-        f"{round_data.category}\n\n"
-        f"<b>Вопрос:</b>\n{round_data.question}\n\n"
+        f"{safe_html_with_code(round_data.category)}\n\n"
+        f"<b>Вопрос:</b>\n{safe_html_with_code(round_data.question)}\n\n"
         "Напиши свою версию ответа в чат. Подсказок не будет — только чистая логика!"
         f"{format_model_footer(round_data.model_name)}"
     )
@@ -160,7 +165,7 @@ async def give_up_mozg(callback: types.CallbackQuery, state: FSMContext) -> None
 
     await callback.message.answer(
         f"🏳️ <b>Сдаёшься!</b> Ведущий открывает карточку с ответом.\n\n"
-        f"✅ <b>Ответ:</b>\n{round_data.get('answer', '')}\n\n"
+        f"✅ <b>Ответ:</b>\n{safe_html_with_code(str(round_data.get('answer', '')))}\n\n"
         f"<i>Версий потрачено: {attempts}</i>",
         reply_markup=mozg_round_kb(),
         parse_mode="HTML",
@@ -197,8 +202,9 @@ async def process_mozg_guess(message: types.Message, state: FSMContext) -> None:
         await state.set_state(None)
         await message.answer(
             f"🎉 <b>Точное попадание!</b> ({format_attempts_label(next_attempts)})\n\n"
-            f"<i>{verdict.reply}</i>\n\n"
-            f"✅ <b>Ответ:</b>\n{round_data.get('answer', '')}",
+            f"<i>{safe_html_with_code(verdict.reply)}</i>\n\n"
+            f"✅ <b>Ответ:</b>\n"
+            f"{safe_html_with_code(str(round_data.get('answer', '')))}",
             reply_markup=mozg_round_kb(),
             parse_mode="HTML",
         )
@@ -207,7 +213,7 @@ async def process_mozg_guess(message: types.Message, state: FSMContext) -> None:
     # Неверно: только нейтральный отказ, ни единой детали ответа.
     await state.update_data(attempts=next_attempts)
     await message.answer(
-        f"{_wrong_reply(verdict.reply, next_attempts)}\n\n"
+        f"{safe_html_with_code(_wrong_reply(verdict.reply, next_attempts))}\n\n"
         f"<i>Попытка #{next_attempts}.</i>",
         reply_markup=mozg_solving_kb(),
         parse_mode="HTML",

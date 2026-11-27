@@ -17,7 +17,7 @@ class CourageButton(Enum):
 
     RULES = (RULES_BUTTON_TEXT, CourageCb.RULES, None)
     START = ("Сгенерировать случай", CourageCb.START, None)
-    BACK = ("⬅️ К меню тренажера", MainCb.LAB_COURAGE, None)
+    BACK = ("⬅️ К меню игры", MainCb.LAB_COURAGE, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -26,11 +26,11 @@ class CourageButton(Enum):
 
 
 def courage_menu_kb() -> InlineKeyboardMarkup:
-    """Стартовое меню игры «Тренажёр смелости»."""
+    """Стартовое меню игры «Тренажёр смелости»: возврат в раздел провокативных игр."""
     return build_menu(
         CourageButton.START,
         CourageButton.RULES,
-        MainButton.BACK_TO_MAIN,
+        MainButton.BACK_TO_PROV,
         sizes=(2, 1),
     )
 
