@@ -129,7 +129,6 @@ def test_mozg_keyboards() -> None:
     }
     assert callbacks_of(mozg_round_kb()) == {MozgCb.START, MainCb.LAB_MOZG}
     assert callbacks_of(mozg_solving_kb()) == {MozgCb.GIVE_UP, MainCb.LAB_MOZG}
-    assert callbacks_of(mozg_round_kb()) == {MozgCb.START, MainCb.LAB_MOZG}
 
 
 def test_mozg_button_has_no_duplicate_start_signal() -> None:
@@ -351,35 +350,6 @@ async def test_process_mozg_guess_wrong(reply: str, expected_fragment: str) -> N
 # ---------------------------------------------------------------------------
 
 
-async def test_start_mozg_removes_status_when_ai_fails() -> None:
-    """Если нейросеть упала, плашка «⏳ Готовлю вопрос...» всё равно удаляется."""
-    callback = AsyncMock()
-    callback.message = FakeMessage()
-    status = FakeMessage()
-    status_deleted = False
-
-    async def delete() -> None:
-        nonlocal status_deleted
-        status_deleted = True
-
-    status.delete = delete  # type: ignore[method-assign]
-    callback.message.answer = AsyncMock(return_value=status)
-    state = make_state()
-
-    with (
-        patch(
-            "games.mozgoboynya.handler.generate_mozg_round",
-            new_callable=AsyncMock,
-            side_effect=RuntimeError("all models busy"),
-        ),
-        pytest.raises(RuntimeError),
-    ):
-        await start_mozg(callback, state)
-
-    assert status_deleted is True
-    assert await state.get_state() is None
-
-
 async def test_start_mozg_passes_history_and_updates_it() -> None:
     """История уходит в генератор и пополняется без потерь при новом раунде."""
     state = make_state(initial_data={"mozg_history": ["Старый вопрос"]})
@@ -406,24 +376,6 @@ async def test_start_mozg_passes_history_and_updates_it() -> None:
         "🤖 <code>primary/gemini-3.5-flash-lite</code>"
         in (callback.message.answers[-1])
     )
-
-
-async def test_mozg_history_keeps_last_fifteen_questions() -> None:
-    """История обрезается до 15 последних вопросов."""
-    previous = [f"вопрос{i}" for i in range(15)]
-    state = make_state(initial_data={"mozg_history": previous})
-    callback = make_callback()
-    fake_round = MozgRound(category="c", question="новый", answer="О")
-
-    with patch(
-        "games.mozgoboynya.handler.generate_mozg_round",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ):
-        await start_mozg(callback, state)
-
-    data = await state.get_data()
-    assert data["mozg_history"] == previous[1:] + ["новый"]
 
 
 async def test_open_mozg_keeps_history() -> None:

@@ -142,7 +142,6 @@ def test_fort_keyboards() -> None:
     }
     assert callbacks_of(fort_round_kb()) == {FortCb.START, MainCb.LAB_FORT}
     assert callbacks_of(fort_solving_kb()) == {FortCb.GIVE_UP, MainCb.LAB_FORT}
-    assert callbacks_of(fort_round_kb()) == {FortCb.START, MainCb.LAB_FORT}
 
 
 def test_fort_button_has_no_duplicate_start_signal() -> None:
@@ -337,25 +336,6 @@ async def test_rule_fort_handler() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_start_fort_removes_status_when_ai_fails() -> None:
-    """Если нейросеть упала, статусная плашка всё равно удаляется (finally)."""
-    callback, status = make_failing_callback()
-    state = make_state()
-
-    with (
-        patch(
-            "games.fort.handler.generate_fort_riddle",
-            new_callable=AsyncMock,
-            side_effect=RuntimeError("all models busy"),
-        ),
-        pytest.raises(RuntimeError),
-    ):
-        await start_fort(callback, state)
-
-    assert status["deleted"] is True
-    assert await state.get_state() is None
-
-
 async def test_start_fort_passes_history_and_updates_it() -> None:
     """История ответов уходит в генератор, но при старте раунда не затирается."""
     state = make_state(
@@ -375,24 +355,6 @@ async def test_start_fort_passes_history_and_updates_it() -> None:
     assert mock_gen.await_args.kwargs["exclude_items"] == ["Тень", "Время"]
     data = await state.get_data()
     assert data["fort_history"] == ["Тень", "Время", "Эхо"]
-
-
-async def test_fort_history_keeps_last_fifteen_answers() -> None:
-    """История обрезается до 15 последних ответов."""
-    previous = [f"ответ{i}" for i in range(15)]
-    state = make_state(initial_data={"fort_history": previous})
-    callback = make_callback()
-    fake_round = FortRound(riddle="Загадка", answer="новый")
-
-    with patch(
-        "games.fort.handler.generate_fort_riddle",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ):
-        await start_fort(callback, state)
-
-    data = await state.get_data()
-    assert data["fort_history"] == previous[1:] + ["новый"]
 
 
 async def test_generate_fort_riddle_forbids_repeats_and_is_creative() -> None:

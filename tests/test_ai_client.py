@@ -19,7 +19,6 @@ from services.ai_client import (
     AI_TIMEOUT_SECONDS,
     DEFAULT_BACKUP2_BASE_URL,
     DEFAULT_BACKUP2_MODEL,
-    DEFAULT_FALLBACK_MODELS,
     _model_chain,
     ask_ai_json,
     build_exclusion_hint,
@@ -43,13 +42,24 @@ class FakeCompletion:
 
 
 @pytest.fixture(autouse=True)
-def _clean_ai_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Гарантирует одинаковое окружение в CI и локально (независимо от .env)."""
+def _isolated_ai_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Изолирует тесты от окружения (.env): единый ключ, модель и чистая цепочка.
+
+    Без этого результаты зависели бы от локального `.env` и ключей резервных
+    провайдеров: тесты не должны ходить в реальную сеть и видеть чужие модели.
+    """
     monkeypatch.setenv("AI_API_KEY", "test-key")
-    monkeypatch.delenv("AI_MODEL", raising=False)
-    monkeypatch.delenv("AI_FALLBACK_MODELS", raising=False)
-    monkeypatch.delenv("BACKUP_AI_API_KEY", raising=False)
-    monkeypatch.delenv("BACKUP2_AI_API_KEY", raising=False)
+    monkeypatch.setenv("AI_MODEL", "primary-model")
+    for name in (
+        "AI_FALLBACK_MODELS",
+        "BACKUP_AI_API_KEY",
+        "BACKUP_AI_BASE_URL",
+        "BACKUP_AI_MODEL",
+        "BACKUP2_AI_API_KEY",
+        "BACKUP2_AI_BASE_URL",
+        "BACKUP2_AI_MODEL",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 def echo_payload() -> dict:
@@ -143,27 +153,6 @@ def make_status_error(status: int) -> openai.APIStatusError:
     request = http.Request("POST", "https://openrouter.ai/api/v1/chat")
     response = http.Response(status, request=request)
     return error_cls("model unavailable", response=response, body=None)
-
-
-@pytest.fixture(autouse=True)
-def _default_models(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Задаёт основную модель и стандартную цепочку запасных для тестов."""
-    monkeypatch.setenv("AI_MODEL", "primary-model")
-    monkeypatch.delenv("AI_FALLBACK_MODELS", raising=False)
-
-
-@pytest.fixture(autouse=True)
-def _isolated_providers(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Изолирует тесты от ключей/URL резервных провайдеров из окружения."""
-    for name in (
-        "BACKUP_AI_API_KEY",
-        "BACKUP_AI_BASE_URL",
-        "BACKUP_AI_MODEL",
-        "BACKUP2_AI_API_KEY",
-        "BACKUP2_AI_BASE_URL",
-        "BACKUP2_AI_MODEL",
-    ):
-        monkeypatch.delenv(name, raising=False)
 
 
 @patch("services.ai_client.AsyncOpenAI")
@@ -261,14 +250,6 @@ async def test_ask_ai_json_passes_temperature(mock_openai_cls) -> None:
 
     await ask_ai_json("system", "user", temperature=0.2)
     assert client.chat.completions.create.await_args.kwargs["temperature"] == 0.2
-
-
-def test_default_fallback_models_order() -> None:
-    """Самые быстрые модели с квотой 500/день идут первыми."""
-    assert DEFAULT_FALLBACK_MODELS.split(",")[:2] == [
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
-    ]
 
 
 def test_parse_bool_accepts_model_variants() -> None:

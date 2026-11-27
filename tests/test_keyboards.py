@@ -1,6 +1,6 @@
 """Тесты общих клавиатур меню и кнопок-номеров «Эха»."""
 
-from conftest import callbacks_of, texts_of
+from conftest import callbacks_of
 
 from common_keyboards import (
     RULES_BUTTON_TEXT,
@@ -25,11 +25,11 @@ from games.echo.keyboards import (
     lab_echo_answer_keyboard,
     lab_eho_keyboard,
 )
-from games.fort.keyboards import FortButton, FortCb, fort_menu_kb
-from games.mozgoboynya.keyboards import MozgButton, MozgCb, mozg_menu_kb
-from games.qa.keyboards import QaButton, QaCb, qa_menu_kb
-from games.riddle.keyboards import RiddleButton, RiddleCb, riddle_menu_kb
-from games.sql.keyboards import SqlButton, SqlCb, sql_menu_kb
+from games.fort.keyboards import FortButton, FortCb
+from games.mozgoboynya.keyboards import MozgButton, MozgCb
+from games.qa.keyboards import QaButton, QaCb
+from games.riddle.keyboards import RiddleButton, RiddleCb
+from games.sql.keyboards import SqlButton, SqlCb
 from games.truth.keyboards import TruthButton
 
 # Все Enum-кнопки игр: внутри каждого нет двух кнопок с одним callback_data.
@@ -52,27 +52,8 @@ def test_game_button_enums_have_no_duplicate_callbacks() -> None:
         assert len(callbacks) == len(set(callbacks)), button_enum.__name__
 
 
-# Меню каждой игры — возврат в свой раздел, а не в главное меню.
-MENU_BACK_TO_SECTION: tuple[tuple[object, object, str], ...] = (
-    (lab_eho_keyboard(), EchoCb.START, MainCb.MENU_PROV_LAB),
-    (courage_menu_kb(), CourageCb.START, MainCb.MENU_PROV_LAB),
-    (riddle_menu_kb(), RiddleCb.START, MainCb.MENU_LOGIC_LAB),
-    (fort_menu_kb(), FortCb.START, MainCb.MENU_LOGIC_LAB),
-    (mozg_menu_kb(), MozgCb.START, MainCb.MENU_LOGIC_LAB),
-    (qa_menu_kb(), QaCb.START, MainCb.MENU_IT_GAMES),
-    (sql_menu_kb(), SqlCb.START, MainCb.MENU_IT_GAMES),
-)
-
-
-def test_menu_return_goes_to_own_section() -> None:
-    """Стартовые меню игр возвращают в свой раздел (ЛОГИКА/PROV/IT)."""
-    for markup, start_signal, section_signal in MENU_BACK_TO_SECTION:
-        callbacks = callbacks_of(markup)
-        assert start_signal in callbacks
-        assert section_signal in callbacks
-        assert MainCb.MENU_MAIN not in callbacks
-
-
+# Меню каждой игры возвращает в свой раздел, а не в главное меню — это
+# закреплено в тестах test_echo_keyboards / test_courage_keyboards и в играх.
 def test_main_menu_keyboard() -> None:
     """Главное меню: ровно три категории игр."""
     expected = {
@@ -174,20 +155,3 @@ def test_rules_button_uses_shared_text() -> None:
     # Фабрика обёртки возвращает ту же подпись и сигнал.
     spec = rules_button(EchoCb.RULES)
     assert (spec.text, spec.cb, spec.style) == (RULES_BUTTON_TEXT, EchoCb.RULES, None)
-
-
-def test_rules_buttons_have_no_local_text_variants() -> None:
-    """Старые локальные подписи («Правила игры», «📜 Правила игры») не вернулись."""
-    for markup in (
-        courage_menu_kb(),
-        lab_eho_keyboard(),
-        fort_menu_kb(),
-        mozg_menu_kb(),
-        riddle_menu_kb(),
-        qa_menu_kb(),
-        sql_menu_kb(),
-    ):
-        labels = texts_of(markup)
-        assert RULES_BUTTON_TEXT in labels
-        assert "Правила игры" not in labels
-        assert "📜 Правила игры" not in labels

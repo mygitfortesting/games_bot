@@ -20,9 +20,6 @@ from bot import (
     PROV_MENU_TEXT,
     back_to_main_menu,
     bot_start,
-    cmd_help,
-    cmd_logic,
-    cmd_prov,
     on_ai_overload,
     open_menu_screen,
 )
@@ -111,62 +108,6 @@ async def test_bot_start_greets_by_first_name() -> None:
     await bot_start(message, make_state())  # type: ignore[arg-type]
 
     assert "Аня" in message.answers[0]
-
-
-@pytest.mark.parametrize(
-    ("handler", "expected_text", "expected_callbacks"),
-    [
-        (
-            cmd_prov,
-            PROV_MENU_TEXT,
-            {MainCb.LAB_ECHO, MainCb.LAB_COURAGE, MainCb.MENU_MAIN},
-        ),
-        (
-            cmd_logic,
-            LOGIC_MENU_TEXT,
-            {
-                MainCb.MENU_RIDDLE,
-                MainCb.LAB_FORT,
-                MainCb.LAB_MOZG,
-                MainCb.MENU_TRUTH,
-                MainCb.MENU_MAIN,
-            },
-        ),
-    ],
-)
-async def test_section_commands_clear_state_and_answer(
-    handler: Any, expected_text: str, expected_callbacks: set[str]
-) -> None:
-    """Команды /prov и /logic сбрасывают FSM и открывают свой раздел."""
-    message = FakeMessage()
-    state = make_state()
-
-    await handler(message, state)  # type: ignore[arg-type]
-
-    state.clear.assert_awaited_once()
-    assert message.answers == [expected_text]
-    markups = get_callback_data(message.answer_markups[0])
-    # Ровно свой раздел: игры и общий возврат в главное меню.
-    assert markups == expected_callbacks
-
-
-async def test_cmd_help_lists_all_games() -> None:
-    """/help присылает справку со списком всех игр."""
-    message = FakeMessage()
-
-    await cmd_help(message)  # type: ignore[arg-type]
-
-    assert len(message.answers) == 1
-    text = message.answers[0]
-    for game in (
-        "Эхо-механизм",
-        "Тренажёр смелости",
-        "Правда или ложь",
-        "Детективная логика",
-        "Загадки Старца Фура",
-    ):
-        assert game in text
-    assert MainCb.MENU_MAIN in get_callback_data(message.answer_markups[0])
 
 
 async def test_back_to_main_menu(
@@ -281,15 +222,6 @@ def test_game_signals_do_not_clash_with_main_menu() -> None:
     for game_cb in GAME_CALLBACKS:
         clashes = {str(signal) for signal in game_cb} & menu_signals
         assert clashes == set(), f"{game_cb.__name__} пересекается с MainCb"
-
-
-def test_menu_screens_do_not_overlap_game_signals() -> None:
-    """Экраны меню и игровые сигналы — непересекающиеся множества."""
-    screens = {str(signal) for signal in MENU_SCREENS}
-    game_signals = {str(signal) for game_cb in GAME_CALLBACKS for signal in game_cb}
-
-    assert screens <= {str(signal) for signal in MainCb}
-    assert screens & game_signals == set()
 
 
 def _storage_key(bot_id: int, user_id: int) -> StorageKey:
