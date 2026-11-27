@@ -43,8 +43,8 @@ def fort_menu_kb() -> InlineKeyboardMarkup:
 def fort_solving_kb() -> InlineKeyboardMarkup:
     """Клавиатура во время решения загадки: сдаться или в меню игры."""
     return build_menu(
-        FortButton.GIVE_UP,
         FortButton.BACK,
+        FortButton.GIVE_UP,
         sizes=(2,),
     )
 
@@ -52,7 +52,7 @@ def fort_solving_kb() -> InlineKeyboardMarkup:
 def fort_round_kb() -> InlineKeyboardMarkup:
     """Единая клавиатура для правил, ...."""
     return build_menu(
-        FortButton.START,
         FortButton.BACK,
+        FortButton.START,
         sizes=(2,),
     )
