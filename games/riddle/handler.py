@@ -10,9 +10,8 @@ from games.common import append_history, load_history, run_with_status
 from games.riddle.ai import RiddleRound, check_riddle_attempt, generate_riddle
 from games.riddle.keyboards import (
     RiddleCb,
-    riddle_finished_kb,
     riddle_menu_kb,
-    riddle_rule_kb,
+    riddle_round_kb,
     riddle_solving_kb,
 )
 from services.ai_client import format_attempts_label, format_model_footer
@@ -34,15 +33,15 @@ async def rule_riddle(callback: types.CallbackQuery) -> None:
         return
 
     await callback.message.edit_text(
-        "📜 <b>Правила игры «QA по базе знаний»</b>\n\n"
-        "1. <b>Старт:</b> жми «🐞 Запустить раунд» для случайного раздела из конспекта "
-        "или «📚 Выбрать тему» — откроется нумерованный список тем с кнопками-цифрами.\n"
-        "2. <b>Твой ответ:</b> пиши его в чат обычным сообщением, своими словами.\n"
-        "3. <b>Оценка:</b> ИИ скажет, верный ответ, частично верный или неверный, "
-        "похвалит за точные мысли и дополнит, чего не хватило до Senior QA.\n"
-        "4. <b>Эталон и смена темы:</b> в любой момент можно нажать «📖 Показать эталон», "
-        "взять «➡️ Следующий вопрос» или переключиться на другую тему.",
-        reply_markup=riddle_rule_kb(),
+        "🕵️ <b>Правила игры «Детективная логика»</b>\n\n"
+        "1. <b>Загадка:</b> детектив описывает странную ситуацию или происшествие "
+        "с неочевидной развязкой.\n"
+        "2. <b>Твоя версия:</b> напиши в чат объяснение, что произошло на самом деле.\n"
+        "3. <b>Проверка версии:</b> судья сопоставит твою версию с разгадкой, "
+        "подскажет, если ты близко, или засчитает раскрытое дело.\n"
+        "4. <b>Разгадка:</b> в любой момент можно сдаться и посмотреть ответ "
+        "или сразу начать новое расследование.",
+        reply_markup=riddle_round_kb(),
         parse_mode="HTML",
     )
 
@@ -97,7 +96,7 @@ async def give_up_riddle(callback: types.CallbackQuery, state: FSMContext) -> No
     if not riddle_data:
         await callback.message.edit_text(
             "Дело уже закрыто. Начни новое расследование!",
-            reply_markup=riddle_finished_kb(),
+            reply_markup=riddle_round_kb(),
         )
         return
 
@@ -107,7 +106,7 @@ async def give_up_riddle(callback: types.CallbackQuery, state: FSMContext) -> No
     await callback.message.edit_text(
         f"🏳️ <b>Дело «{title}» отправлено в архив</b>\n\n"
         f"💡 <b>Каноническая разгадка:</b>\n{answer}",
-        reply_markup=riddle_finished_kb(),
+        reply_markup=riddle_round_kb(),
         parse_mode="HTML",
     )
 
@@ -143,7 +142,7 @@ async def process_riddle_guess(message: types.Message, state: FSMContext) -> Non
             f"🎉 <b>Дело раскрыто!</b> ({format_attempts_label(next_attempts)})\n\n"
             f"{verdict.reply}\n\n"
             f"💡 <b>Каноническая разгадка:</b>\n{riddle_data.get('answer', '')}",
-            reply_markup=riddle_finished_kb(),
+            reply_markup=riddle_round_kb(),
             parse_mode="HTML",
         )
     else:

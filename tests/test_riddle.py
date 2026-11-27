@@ -25,9 +25,8 @@ from games.riddle.handler import (
 from games.riddle.keyboards import (
     RiddleButton,
     RiddleCb,
-    riddle_finished_kb,
     riddle_menu_kb,
-    riddle_rule_kb,
+    riddle_round_kb,
     riddle_solving_kb,
 )
 from services.ai_client import SEED_WORDS
@@ -142,9 +141,9 @@ def test_riddle_keyboards() -> None:
         RiddleButton.RULES.cb,
         MainCb.MENU_LOGIC_LAB,
     }
-    assert callbacks_of(riddle_rule_kb()) == {RiddleCb.START, MainCb.MENU_RIDDLE}
+    assert callbacks_of(riddle_round_kb()) == {RiddleCb.START, MainCb.MENU_RIDDLE}
     assert callbacks_of(riddle_solving_kb()) == {RiddleCb.GIVE_UP, MainCb.MENU_RIDDLE}
-    assert callbacks_of(riddle_finished_kb()) == {RiddleCb.START, MainCb.MENU_RIDDLE}
+    assert callbacks_of(riddle_round_kb()) == {RiddleCb.START, MainCb.MENU_RIDDLE}
 
 
 def test_riddle_button_has_no_duplicate_start_signal() -> None:

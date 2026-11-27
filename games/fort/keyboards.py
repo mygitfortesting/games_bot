@@ -21,7 +21,6 @@ class FortButton(Enum):
     START = ("🗝 Войти в башню", FortCb.START, None)
     RULES = (RULES_BUTTON_TEXT, FortCb.RULES, None)
     GIVE_UP = ("🏳️ Я сдаюсь", FortCb.GIVE_UP, "danger")
-    # Внутренние окна игры ведут в меню самой игры, а не в главное меню.
     BACK = ("⬅️ К меню игры", MainCb.LAB_FORT, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
