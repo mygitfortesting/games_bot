@@ -44,7 +44,15 @@ async def test_set_main_menu_registers_all_commands() -> None:
 @pytest.mark.parametrize(
     ("handler", "expected_callbacks"),
     [
-        (cmd_prov, {MainCb.LAB_ECHO, MainCb.LAB_COURAGE, MainCb.MENU_MAIN}),
+        (
+            cmd_prov,
+            {
+                MainCb.LAB_MANIPULATION,
+                MainCb.LAB_COURAGE,
+                MainCb.LAB_ECHO,
+                MainCb.MENU_MAIN,
+            },
+        ),
         (
             cmd_logic,
             {
@@ -84,6 +92,7 @@ async def test_cmd_help() -> None:
     text = message.answers[0]
     assert "Эхо-механизм" in text
     assert "Тренажёр смелости" in text
+    assert "Детектор манипуляций" in text
     assert "Правда или ложь" in text
     assert "Детективная логика" in text
     assert "Загадки Старца Фура" in text
@@ -100,7 +109,8 @@ def test_section_keyboards_contain_their_games_and_back_button() -> None:
         MainCb.MENU_MAIN,
     }
     assert callbacks_of(lab_menu_prov_keyboard()) == {
-        MainCb.LAB_ECHO,
+        MainCb.LAB_MANIPULATION,
         MainCb.LAB_COURAGE,
+        MainCb.LAB_ECHO,
         MainCb.MENU_MAIN,
     }

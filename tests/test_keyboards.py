@@ -26,6 +26,7 @@ from games.echo.keyboards import (
     lab_eho_keyboard,
 )
 from games.fort.keyboards import FortButton, FortCb
+from games.manipulation.keyboards import ManipulationButton, ManipulationCb
 from games.mozgoboynya.keyboards import MozgButton, MozgCb
 from games.qa.keyboards import QaButton, QaCb
 from games.riddle.keyboards import RiddleButton, RiddleCb
@@ -36,6 +37,7 @@ from games.truth.keyboards import TruthButton
 GAME_BUTTON_ENUMS = (
     EchoButton,
     CourageButton,
+    ManipulationButton,
     RiddleButton,
     FortButton,
     MozgButton,
@@ -72,10 +74,21 @@ def test_main_menu_keyboard() -> None:
 def test_lab_menu_prov_keyboard() -> None:
     """Меню провокативной лаборатории: выход в игры раздела и главное меню."""
     assert callbacks_of(lab_menu_prov_keyboard()) == {
-        MainButton.LAB_ECHO.cb,
+        MainButton.LAB_MANIPULATION.cb,
         MainButton.LAB_COURAGE.cb,
+        MainButton.LAB_ECHO.cb,
         MainCb.MENU_MAIN,
     }
+    rows = [
+        [button.text for button in row]
+        for row in lab_menu_prov_keyboard().inline_keyboard
+    ]
+    # Игры раздела идут по русскому алфавиту названий, по две в ряд.
+    assert rows == [
+        [MainButton.LAB_MANIPULATION.text, MainButton.LAB_COURAGE.text],
+        [MainButton.LAB_ECHO.text],
+        [MainButton.BACK_TO_MAIN.text],
+    ]
     # Кнопки игр возвращают в свой раздел, а не в главное меню.
     assert MainButton.BACK_TO_PROV.cb == MainCb.MENU_PROV_LAB
     assert MainButton.BACK_TO_LOGIC.cb == MainCb.MENU_LOGIC_LAB
@@ -153,5 +166,6 @@ def test_rules_button_uses_shared_text() -> None:
         assert button.text == RULES_BUTTON_TEXT
         assert button.cb == signal
     # Фабрика обёртки возвращает ту же подпись и сигнал.
-    spec = rules_button(EchoCb.RULES)
-    assert (spec.text, spec.cb, spec.style) == (RULES_BUTTON_TEXT, EchoCb.RULES, None)
+    spec = rules_button(ManipulationCb.RULES)
+    expected = (RULES_BUTTON_TEXT, ManipulationCb.RULES, None)
+    assert (spec.text, spec.cb, spec.style) == expected

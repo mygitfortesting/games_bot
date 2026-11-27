@@ -27,6 +27,7 @@ from common_keyboards import MainButton, MainCb, main_menu_keyboard
 from games.courage.keyboards import CourageCb
 from games.echo.keyboards import EchoCb
 from games.fort.keyboards import FortCb
+from games.manipulation.keyboards import ManipulationCb
 from games.mozgoboynya.keyboards import MozgCb
 from games.qa.ai import QaQuestion
 from games.qa.keyboards import QaCb
@@ -209,6 +210,7 @@ GAME_CALLBACKS: tuple[object, ...] = (
     MozgCb,
     EchoCb,
     CourageCb,
+    ManipulationCb,
 )
 
 

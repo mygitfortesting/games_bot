@@ -29,6 +29,8 @@ from games.echo.handler import echo_router
 from games.echo.keyboards import lab_eho_keyboard
 from games.fort.handler import fort_router
 from games.fort.keyboards import fort_menu_kb
+from games.manipulation.handler import manipulation_router
+from games.manipulation.keyboards import manipulation_menu_kb
 from games.mozgoboynya.handler import mozg_router
 from games.qa.handler import qa_router
 from games.riddle.handler import riddle_router
@@ -94,6 +96,7 @@ async def on_ai_overload(event: types.ErrorEvent) -> bool:
 # Роутеры игр подключаем ДО хендлеров ниже: порядок регистрации = порядок фильтрации.
 dp.include_router(echo_router)
 dp.include_router(courage_router)
+dp.include_router(manipulation_router)
 dp.include_router(truth_router)
 dp.include_router(riddle_router)
 dp.include_router(fort_router)
@@ -119,6 +122,12 @@ MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]]
     MainCb.LAB_COURAGE: (
         "🥷 Игра <b>Тренажёр смелости</b>:",
         courage_menu_kb,
+    ),
+    MainCb.LAB_MANIPULATION: (
+        "🧊 Игра <b>Детектор манипуляций</b>:\n\n"
+        "Узнай приём манипулятора и потренируй экологичный ответ "
+        "без вины, оправданий и агрессии.",
+        manipulation_menu_kb,
     ),
     MainCb.MENU_TRUTH: (
         "✅❌ <b>Правда или ложь</b>\n\nВыбери тему викторины:",
@@ -220,6 +229,8 @@ async def cmd_help(message: types.Message) -> None:
         "в 4 репликах персонажа.\n\n"
         "🥷 <b>Тренажёр смелости</b> — ответь клиенту провокативной фразой "
         "с учётом ограничения и получи разбор супервизора.\n\n"
+        "🧊 <b>Детектор манипуляций</b> — распознай приём манипулятора "
+        "и потренируй ответ, удерживающий границы.\n\n"
         "✅❌ <b>Правда или ложь</b> — блиц-викторина с фактами и мифами "
         "по 18 темам.\n\n"
         "🕵️ <b>Детективная логика</b> — логические загадки без подсказок "

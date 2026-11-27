@@ -6,7 +6,7 @@
 
 Учебный Telegram-бот на **Python 3.12+** и **aiogram 3** («Игровая лаборатория»).
 Разделы и игры:
-- **Провокативные:** «🪞 Эхо-механизм» (`echo`), «🥷 Тренажёр смелости» (`courage`).
+- **Провокативные:** «🪞 Эхо-механизм» (`echo`), «🥷 Тренажёр смелости» (`courage`), «🧊 Детектор манипуляций» (`manipulation`).
 - **Логические:** «🕵️ Детективная логика» (`riddle`), «🗝 Загадки Старца Фура» (`fort`), «🧠 Мозгобойня» (`mozgoboynya`), «✅❌ Правда или ложь» (`truth`).
 - **IT-игры:** «🐞 QA по базе знаний» (`qa`, конспект `data/qa_kb.md`), «🗄 SQL-тренажёр» (`sql`, PostgreSQL).
 
@@ -19,6 +19,11 @@ games/<game_name>/
 └── handler.py    # Router с хендлерами aiogram
 ```
 
+Двухшаговая провокативная игра (`manipulation`): шаг 1 — выбор номера приёма через
+`ManipulationCallback(choice)` (`add_number_buttons`), шаг 2 — текстовый ответ в
+`ManipulationStates.replying` (или пропуск кнопкой «📖 Пример ответа»); модель ответа
+и история живут в FSM (`*_round`, `*_history`).
+
 ### Общие модули (не дублировать в играх!)
 - **`bot.py`** — точка входа: `Dispatcher`, `MemoryStorage`, `MENU_SCREENS`, глобальный `@dp.errors()` и healthcheck `aiohttp` на `PORT`. Вызов `state.clear()` допустим **только здесь** (команды и возврат в меню).
 - **`common_keyboards.py`** — `MainCb`, `MainButton`, `BOT_COMMANDS`:
@@ -26,7 +31,7 @@ games/<game_name>/
   - Сборка: `build_menu(*buttons, sizes=...)`, `add_button`, `add_number_buttons` (лимит `NUMBER_BUTTONS_PER_ROW = 8`, ряды через `number_rows`), `text_button(text, cb, style)`.
   - Кнопка правил — **только** общая: константа `RULES_BUTTON_TEXT = "🧭 Правила"` и фабрика `rules_button(cb) -> TextButtonSpec` (= `text_button(RULES_BUTTON_TEXT, cb)`). В играх `RULES = (RULES_BUTTON_TEXT, <Name>Cb.RULES, None)`, а тексты `"Правила игры"` / `"📜 Правила игры"` хардкодить запрещено.
   - Внутри одного `*Button` **запрещены дубли по `callback_data`**: одна стартовая кнопка `START` (на экране итога она же заменяет бывший `NEXT`), разные подписи допустимы только если они ведут в реально разные режимы (например, выбор темы и «Дальше» в `truth`). Кнопку-близнец с тем же сигналом (например, «✅ Сохранено» вместо «💾 В копилку») собираем фабрикой `saved_button(cb)` в `keyboards.py` игры, а не вторым членом Enum.
-  - Навигация игры: в **меню игры** (`*_menu_kb` / экран выбора темы) возврат — в свой раздел (`MainButton.BACK_TO_LOGIC` / `BACK_TO_PROV` / `BACK_TO_IT`), а во **внутренних окнах** (правила, активный раунд, экран после ответа) — локальная кнопка `BACK = ("⬅️ К меню игры", MainCb.<пункт игры>, None)` (`echo`/`courage` — `"⬅️ К меню игры"` с `MainCb.LAB_ECHO` / `LAB_COURAGE`; `qa`/`sql` — `"⬅️ К QA меню"` / `"⬅️ К SQL меню"`).
+  - Навигация игры: в **меню игры** (`*_menu_kb` / экран выбора темы) возврат — в свой раздел (`MainButton.BACK_TO_LOGIC` / `BACK_TO_PROV` / `BACK_TO_IT`; игры раздела провокативных игр идут в меню по русскому алфавиту названий — закреплено тестом `lab_menu_prov_keyboard`), а во **внутренних окнах** (правила, активный раунд, экран после ответа) — локальная кнопка `BACK = ("⬅️ К меню игры", MainCb.<пункт игры>, None)` (`echo`/`courage`/`manipulation` — `"⬅️ К меню игры"` с `MainCb.LAB_ECHO` / `LAB_COURAGE` / `LAB_MANIPULATION`; `qa`/`sql` — `"⬅️ К QA меню"` / `"⬅️ К SQL меню"`).
   - Подпись кнопки в правилах и раундах — только из `*Button` (например, `QaButton.SHOW_ANSWER.text`); хардкодить `«📖 Показать эталон»` в тексте правил запрещено.
 - **`services/ai_client.py`** — единый AI-клиент (**Google AI Studio ➔ OpenRouter ➔ Cohere**):
   - `ask_ai_json(system_prompt, user_prompt, *, temperature=0.8) -> dict` (возвращает JSON + служебное поле `_model`). Обязателен только `AI_API_KEY` (`BACKUP_AI_API_KEY` и `BACKUP2_AI_API_KEY` опциональны).
