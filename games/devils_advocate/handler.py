@@ -4,6 +4,7 @@ from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
+from common_keyboards import MainCb
 from games.common import run_with_status, safe_html_with_code
 from games.devils_advocate.ai import (
     MAX_ROUNDS,
@@ -73,6 +74,60 @@ def _append_exchange(history: list[str], speaker: str, text: str) -> list[str]:
     return [*history, f"{speaker}: {text}"][-15:]
 
 
+WELCOME_TEXT = (
+    "🎭 <b>Игра «Адвокат дьявола»</b>.\n\n"
+    "Напиши свой тезис в чат — или возьми «🎲 Случайный тезис»."
+)
+
+
+async def _send_welcome(
+    callback: types.CallbackQuery,
+    state: FSMContext,
+) -> None:
+    """Сбрасывает прошлый спор и ждёт от игрока новый тезис."""
+    await state.clear()
+    await state.set_state(DevilsAdvocateStates.waiting_for_thesis)
+    if isinstance(callback.message, types.Message):
+        await callback.message.answer(WELCOME_TEXT, reply_markup=devil_menu_kb())
+
+
+@devils_advocate_router.callback_query(F.data == MainCb.LAB_DEVIL)
+async def start_devil(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Вход в игру: короткое приветствие и ожидание тезиса игрока."""
+    await callback.answer()
+    await _send_welcome(callback, state)
+
+
+@devils_advocate_router.callback_query(F.data == DevilCb.NEW_THESIS)
+async def new_thesis(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """«🔄 Новый тезис»: начинаем новый спор с чистым FSM."""
+    await callback.answer()
+    await _send_welcome(callback, state)
+
+
+@devils_advocate_router.callback_query(F.data == DevilCb.RULES)
+async def rule_devil(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Показ правил игры: сохраняем ожидание тезиса, чтобы игрок мог писать."""
+    await callback.answer()
+    await state.set_state(DevilsAdvocateStates.waiting_for_thesis)
+    if not isinstance(callback.message, types.Message):
+        return
+    await callback.message.edit_text(
+        "🎭 <b>Правила и механика игры «Адвокат дьявола»</b>\n\n"
+        "1. <b>Тезис:</b> напиши своё убеждение в чат — или возьми случайный "
+        f"кнопкой «{DevilButton.RANDOM_THESIS.text}».\n"
+        "2. <b>Три раунда атаки:</b> ИИ-провокатор каждый раунд ищет слабое место "
+        "в твоей позиции и бьёт туда холодным контр-аргументом.\n"
+        "3. <b>Держи позицию:</b> отвечай текстом, сохраняя убеждение — без "
+        "оправданий, извинений и резких уступок.\n"
+        "4. <b>Разбор стойкости:</b> после третьего раунда ИИ подведёт итог — где "
+        "ты звучал твёрдо, где проскочили оправдания и как ответить сильнее.\n\n"
+        f"Спор можно прервать досрочно кнопкой «{DevilButton.FINISH.text}».",
+        reply_markup=devil_menu_kb(),
+        parse_mode="HTML",
+    )
+
+
 async def _start_debate(
     thesis: str,
     history: list[str],
@@ -99,28 +154,6 @@ async def _start_debate(
     await message.answer(
         _debating_text(thesis, counter, round_number=1, model_name=counter.model_name),
         reply_markup=devil_debating_kb(),
-        parse_mode="HTML",
-    )
-
-
-@devils_advocate_router.callback_query(F.data == DevilCb.RULES)
-async def rule_devil(callback: types.CallbackQuery) -> None:
-    """Показ правил игры: редактируем текущее сообщение, а не шлём новое."""
-    await callback.answer()
-    if not isinstance(callback.message, types.Message):
-        return
-    await callback.message.edit_text(
-        "🎭 <b>Правила и механика игры «Адвокат дьявола»</b>\n\n"
-        "1. <b>Тезис:</b> напиши своё убеждение в чат — или возьми случайный "
-        f"кнопкой «{DevilButton.RANDOM_THESIS.text}».\n"
-        "2. <b>Три раунда атаки:</b> ИИ-провокатор каждый раунд ищет слабое место "
-        "в твоей позиции и бьёт туда холодным контр-аргументом.\n"
-        "3. <b>Держи позицию:</b> отвечай текстом, сохраняя убеждение — без "
-        "оправданий, извинений и резких уступок.\n"
-        "4. <b>Разбор стойкости:</b> после третьего раунда ИИ подведёт итог — где "
-        "ты звучал твёрдо, где проскочили оправдания и как ответить сильнее.\n\n"
-        f"Спор можно прервать досрочно кнопкой «{DevilButton.FINISH.text}».",
-        reply_markup=devil_menu_kb(),
         parse_mode="HTML",
     )
 
