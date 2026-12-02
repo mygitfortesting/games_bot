@@ -242,14 +242,14 @@ async def test_generate_devil_verdict_parses_model(
 
 
 async def test_start_devil_sends_welcome() -> None:
-    """Вход в игру: чистый FSM, ожидание тезиса и короткое приветствие."""
+    """Вход в игру: чистый FSM (без waiting) и короткое приветствие."""
     callback = make_callback()
     state = make_state(initial_data={"devil_thesis": "старый тезис"})
 
     await start_devil(callback, state)
 
     state.clear.assert_awaited_once()
-    assert await state.get_state() == DevilsAdvocateStates.waiting_for_thesis.state
+    assert await state.get_state() is None
     text = callback.message.answers[-1]
     assert "Адвокат дьявола" in text
     assert callbacks_of(callback.message.answer_markups[-1]) == callbacks_of(
@@ -271,14 +271,14 @@ async def test_start_round_asks_for_thesis() -> None:
     )
 
 
-async def test_rules_keep_waiting_for_thesis() -> None:
-    """Правила редактируют сообщение и сохраняют ожидание тезиса."""
+async def test_rules_clear_state() -> None:
+    """Правила редактируют сообщение и очищают состояние (start ставит его сам)."""
     callback = make_callback()
     state = make_state()
 
     await rule_devil(callback, state)
 
-    assert await state.get_state() == DevilsAdvocateStates.waiting_for_thesis.state
+    assert await state.get_state() is None
     text = callback.message.edits[-1]
     assert "Правила" in text
     assert "случайный" not in text

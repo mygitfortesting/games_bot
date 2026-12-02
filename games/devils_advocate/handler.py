@@ -74,30 +74,19 @@ def _append_exchange(history: list[str], speaker: str, text: str) -> list[str]:
     return [*history, f"{speaker}: {text}"][-15:]
 
 
-WELCOME_TEXT = (
-    "🎭 <b>Адвокат дьявола</b>\n\nНапиши своё убеждение в чат или нажми «▶️ Начать»"
-)
+WELCOME_TEXT = "🎭 <b>Игра «Адвокат дьявола»</b>\n\nДля начала нажми «▶️ Начать»."
 THESIS_PROMPT_TEXT = (
     "✍️ Напиши свой тезис (убеждение или решение) в чат — и я начну атаку"
 )
 
 
-async def _send_welcome(
-    callback: types.CallbackQuery,
-    state: FSMContext,
-) -> None:
-    """Сбрасывает прошлый спор и ждёт от игрока новый тезис."""
-    await state.clear()
-    await state.set_state(DevilsAdvocateStates.waiting_for_thesis)
-    if isinstance(callback.message, types.Message):
-        await callback.message.answer(WELCOME_TEXT, reply_markup=devil_menu_kb())
-
-
 @devils_advocate_router.callback_query(F.data == MainCb.LAB_DEVIL)
 async def start_devil(callback: types.CallbackQuery, state: FSMContext) -> None:
-    """Вход в игру: короткое приветствие и ожидание тезиса игрока."""
+    """Вход в игру: короткое приветствие, состояние ставится после «Начать»."""
     await callback.answer()
-    await _send_welcome(callback, state)
+    await state.clear()
+    if isinstance(callback.message, types.Message):
+        await callback.message.answer(WELCOME_TEXT, reply_markup=devil_menu_kb())
 
 
 @devils_advocate_router.callback_query(F.data == DevilCb.START)
@@ -112,9 +101,9 @@ async def start_round(callback: types.CallbackQuery, state: FSMContext) -> None:
 
 @devils_advocate_router.callback_query(F.data == DevilCb.RULES)
 async def rule_devil(callback: types.CallbackQuery, state: FSMContext) -> None:
-    """Показ правил игры: сохраняем ожидание тезиса, чтобы игрок мог писать."""
+    """Показ правил игры: состояние ставится строго после «▶️ Начать»."""
     await callback.answer()
-    await state.set_state(DevilsAdvocateStates.waiting_for_thesis)
+    await state.clear()
     if not isinstance(callback.message, types.Message):
         return
     await callback.message.edit_text(

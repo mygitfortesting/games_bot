@@ -122,8 +122,7 @@ MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]]
         it_menu_keyboard,
     ),
     MainCb.LAB_DEVIL: (
-        "🎭 Игра <b>Адвокат дьявола</b>.\n\n"
-        "Напиши свой тезис в чат — или возьми «🎲 Случайный тезис».",
+        "🎭 Игра <b>Адвокат дьявола</b>.\n\nДля начала нажми «▶️ Начать».",
         devil_menu_kb,
     ),
     MainCb.LAB_ECHO: ("🪞 Игра <b>Эхо</b>:", lab_eho_keyboard),
