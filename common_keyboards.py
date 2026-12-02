@@ -95,7 +95,7 @@ class MainButton(Enum):
     LAB_MOZG = ("🧠 Мозгобойня", MainCb.LAB_MOZG, None)
     TRUTH_OR_FALSE = ("✅❌ Правда или ложь", MainCb.MENU_TRUTH, None)
 
-    QA_KB = ("🐞 QA по базе знаний", MainCb.IT_QA_KB, None)
+    IT_QA = ("🐞 QA по базе знаний", MainCb.IT_QA_KB, None)
     IT_SQL = ("🗄 SQL-тренажёр", MainCb.IT_SQL, None)
 
     # Общие кнопки возврата в свой раздел: их используют все игры вместо
@@ -228,7 +228,7 @@ def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
 def it_menu_keyboard() -> InlineKeyboardMarkup:
     """Меню раздела «💻 IT-игры»: тренажёры по русскому алфавиту названий."""
     return build_menu(
-        MainButton.QA_KB,
+        MainButton.IT_QA,
         MainButton.IT_SQL,
         MainButton.BACK_TO_MAIN,
         sizes=(2, 1),

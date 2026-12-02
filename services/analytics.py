@@ -120,7 +120,7 @@ GAME_LAUNCHES: dict[str, str] = {
         MainButton.RIDDLE,
         MainButton.LAB_FORT,
         MainButton.LAB_MOZG,
-        MainButton.QA_KB,
+        MainButton.IT_QA,
         MainButton.IT_SQL,
     )
 }

@@ -109,7 +109,7 @@ def test_it_menu_keyboard() -> None:
         [button.text for button in row] for row in it_menu_keyboard().inline_keyboard
     ]
     assert rows == [
-        [MainButton.QA_KB.text, MainButton.IT_SQL.text],
+        [MainButton.IT_QA.text, MainButton.IT_SQL.text],
         [MainButton.BACK_TO_MAIN.text],
     ]
 

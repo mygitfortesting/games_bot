@@ -184,7 +184,7 @@ def test_it_menu_lists_qa_then_sql() -> None:
     ]
 
     assert rows == [
-        [MainButton.QA_KB.text, MainButton.IT_SQL.text],
+        [MainButton.IT_QA.text, MainButton.IT_SQL.text],
         [MainButton.BACK_TO_MAIN.text],
     ]
     assert callbacks_of(it_menu_keyboard()) == {
