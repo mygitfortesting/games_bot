@@ -51,22 +51,6 @@ SYSTEM_DEVIL_FINAL_PROMPT = """
 }
 """.strip()
 
-SYSTEM_DEVIL_THESIS_PROMPT = """
-Ты придумываешь случайные жизненные и рабочие тезисы для спора в игре
-«Адвокат дьявола». Тезис — короткое личное убеждение игрока (одно предложение):
-про работу, границы, деньги, отношения, страх ошибиться и похожие темы.
-
-Правила:
-- Тезис сформулирован от первого лица, как убеждение конкретного человека.
-- Одно предложение, без объяснений и без кавычек.
-- Язык: русский.
-
-Верни ответ СТРОГО в формате JSON:
-{
-  "thesis": "текст тезиса"
-}
-""".strip()
-
 
 @dataclass(frozen=True)
 class DevilCounter:
@@ -132,11 +116,3 @@ async def generate_devil_verdict(thesis: str, history: list[str]) -> DevilVerdic
             if attempt == 1:
                 raise
     raise RuntimeError("Некорректная структура JSON для финального разбора")
-
-
-async def generate_random_thesis() -> str:
-    """Случайный жизненный или рабочий тезис для кнопки «🎲 Случайный тезис»."""
-    data: dict[str, Any] = await ask_ai_json(
-        SYSTEM_DEVIL_THESIS_PROMPT, "Придумай один случайный тезис для спора."
-    )
-    return str(data["thesis"])

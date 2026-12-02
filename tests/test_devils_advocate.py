@@ -15,14 +15,15 @@ from games.devils_advocate.ai import (
     DevilVerdict,
     generate_devil_counter,
     generate_devil_verdict,
-    generate_random_thesis,
 )
 from games.devils_advocate.handler import (
     DevilsAdvocateStates,
     finish_debate,
-    random_thesis,
     receive_reply,
     receive_thesis,
+    rule_devil,
+    start_devil,
+    start_round,
 )
 from games.devils_advocate.keyboards import (
     DevilButton,
@@ -30,6 +31,7 @@ from games.devils_advocate.keyboards import (
     devil_debating_kb,
     devil_finished_kb,
     devil_menu_kb,
+    devil_rules_kb,
 )
 
 # ---------------------------------------------------------------------------
@@ -127,17 +129,15 @@ VERDICT_PAYLOAD: dict[str, Any] = {
 
 
 def test_devils_advocate_keyboards() -> None:
-    """Меню ведёт в раздел, спор — в меню игры, финал — на новый тезис."""
+    """Меню ведёт в раздел, спор — в меню игры, финал — на «Начать»."""
     assert callbacks_of(devil_menu_kb()) == {
-        DevilButton.RANDOM_THESIS.cb,
+        DevilButton.START.cb,
         DevilButton.RULES.cb,
         MainCb.MENU_PROV_LAB,
     }
+    assert callbacks_of(devil_rules_kb()) == {DevilButton.BACK.cb, DevilCb.START}
     assert callbacks_of(devil_debating_kb()) == {DevilCb.FINISH, MainCb.LAB_DEVIL}
-    assert callbacks_of(devil_finished_kb()) == {
-        DevilCb.NEW_THESIS,
-        MainCb.LAB_DEVIL,
-    }
+    assert callbacks_of(devil_finished_kb()) == callbacks_of(devil_rules_kb())
 
 
 def test_devils_advocate_buttons_have_no_duplicate_callbacks() -> None:
@@ -155,9 +155,8 @@ def test_devils_advocate_signals_do_not_clash_with_main_menu() -> None:
 
 def test_devil_button_texts() -> None:
     """Подписи кнопок процесса закреплены в Enum, а не хардкодятся."""
-    assert DevilButton.RANDOM_THESIS.text == "🎲 Случайный тезис"
+    assert DevilButton.START.text == "▶️ Начать"
     assert DevilButton.FINISH.text == "🏁 Завершить спор"
-    assert DevilButton.NEW_THESIS.text == "🔄 Новый тезис"
     assert DevilButton.BACK.text == "🔙 В начало"
     assert DevilButton.BACK.cb == MainCb.LAB_DEVIL
     assert texts_of(devil_debating_kb()) >= {
@@ -242,49 +241,53 @@ async def test_generate_devil_verdict_parses_model(
     assert THESIS in ask.await_args.args[1]
 
 
-async def test_generate_random_thesis(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Случайный тезис возвращается строкой из JSON модели."""
-    ask = AsyncMock(return_value={"thesis": THESIS})
-    monkeypatch.setattr("games.devils_advocate.ai.ask_ai_json", ask)
+async def test_start_devil_sends_welcome() -> None:
+    """Вход в игру: чистый FSM, ожидание тезиса и короткое приветствие."""
+    callback = make_callback()
+    state = make_state(initial_data={"devil_thesis": "старый тезис"})
 
-    assert await generate_random_thesis() == THESIS
+    await start_devil(callback, state)
+
+    state.clear.assert_awaited_once()
+    assert await state.get_state() == DevilsAdvocateStates.waiting_for_thesis.state
+    text = callback.message.answers[-1]
+    assert "Адвокат дьявола" in text
+    assert callbacks_of(callback.message.answer_markups[-1]) == callbacks_of(
+        devil_menu_kb()
+    )
+
+
+async def test_start_round_asks_for_thesis() -> None:
+    """«▶️ Начать»: чистый FSM, ожидание тезиса и короткий запрос тезиса."""
+    callback = make_callback()
+    state = make_state(initial_data={"devil_thesis": "старый тезис"})
+
+    await start_round(callback, state)
+
+    state.clear.assert_awaited_once()
+    assert await state.get_state() == DevilsAdvocateStates.waiting_for_thesis.state
+    assert callback.message.answers[-1] == (
+        "✍️ Напиши свой тезис (убеждение или решение) в чат — и я начну атаку"
+    )
+
+
+async def test_rules_keep_waiting_for_thesis() -> None:
+    """Правила редактируют сообщение и сохраняют ожидание тезиса."""
+    callback = make_callback()
+    state = make_state()
+
+    await rule_devil(callback, state)
+
+    assert await state.get_state() == DevilsAdvocateStates.waiting_for_thesis.state
+    text = callback.message.edits[-1]
+    assert "Правила" in text
+    assert "случайный" not in text
+    assert callbacks_of(callback.message.markups[-1]) == callbacks_of(devil_rules_kb())
 
 
 # ---------------------------------------------------------------------------
 # 3. FSM-сценарий: старт, три раунда, финал
 # ---------------------------------------------------------------------------
-
-
-async def test_random_thesis_starts_round_one() -> None:
-    """Случайный тезис сразу запускает раунд 1 спора."""
-    callback = make_callback()
-    state = make_state()
-
-    with (
-        patch(
-            "games.devils_advocate.handler.generate_random_thesis",
-            new_callable=AsyncMock,
-            return_value=THESIS,
-        ) as mock_thesis,
-        patch(
-            "games.devils_advocate.handler.generate_devil_counter",
-            new_callable=AsyncMock,
-            return_value=DevilCounter(**COUNTER_PAYLOAD, model_name="primary/m"),
-        ) as mock_counter,
-    ):
-        await random_thesis(callback, state)
-
-    mock_thesis.assert_awaited_once()
-    mock_counter.assert_awaited_once()
-    data = await state.get_data()
-    assert data["devil_thesis"] == THESIS
-    assert data["devil_round_number"] == 1
-    assert await state.get_state() == DevilsAdvocateStates.debating.state
-    text = callback.message.answers[-1]
-    assert THESIS in text and "Раунд 1/3" in text
-    assert callbacks_of(callback.message.answer_markups[-1]) == callbacks_of(
-        devil_debating_kb()
-    )
 
 
 async def test_receive_thesis_starts_debate() -> None:

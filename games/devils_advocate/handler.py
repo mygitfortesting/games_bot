@@ -12,7 +12,6 @@ from games.devils_advocate.ai import (
     DevilVerdict,
     generate_devil_counter,
     generate_devil_verdict,
-    generate_random_thesis,
 )
 from games.devils_advocate.keyboards import (
     DevilButton,
@@ -20,6 +19,7 @@ from games.devils_advocate.keyboards import (
     devil_debating_kb,
     devil_finished_kb,
     devil_menu_kb,
+    devil_rules_kb,
 )
 from services.ai_client import format_model_footer
 
@@ -75,8 +75,10 @@ def _append_exchange(history: list[str], speaker: str, text: str) -> list[str]:
 
 
 WELCOME_TEXT = (
-    "🎭 <b>Игра «Адвокат дьявола»</b>.\n\n"
-    "Напиши свой тезис в чат — или возьми «🎲 Случайный тезис»."
+    "🎭 <b>Адвокат дьявола</b>\n\nНапиши своё убеждение в чат или нажми «▶️ Начать»"
+)
+THESIS_PROMPT_TEXT = (
+    "✍️ Напиши свой тезис (убеждение или решение) в чат — и я начну атаку"
 )
 
 
@@ -98,11 +100,14 @@ async def start_devil(callback: types.CallbackQuery, state: FSMContext) -> None:
     await _send_welcome(callback, state)
 
 
-@devils_advocate_router.callback_query(F.data == DevilCb.NEW_THESIS)
-async def new_thesis(callback: types.CallbackQuery, state: FSMContext) -> None:
-    """«🔄 Новый тезис»: начинаем новый спор с чистым FSM."""
+@devils_advocate_router.callback_query(F.data == DevilCb.START)
+async def start_round(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """«▶️ Начать»: сбрасываем FSM и просим написать тезис текстом."""
     await callback.answer()
-    await _send_welcome(callback, state)
+    await state.clear()
+    await state.set_state(DevilsAdvocateStates.waiting_for_thesis)
+    if isinstance(callback.message, types.Message):
+        await callback.message.answer(THESIS_PROMPT_TEXT)
 
 
 @devils_advocate_router.callback_query(F.data == DevilCb.RULES)
@@ -114,8 +119,7 @@ async def rule_devil(callback: types.CallbackQuery, state: FSMContext) -> None:
         return
     await callback.message.edit_text(
         "🎭 <b>Правила и механика игры «Адвокат дьявола»</b>\n\n"
-        "1. <b>Тезис:</b> напиши своё убеждение в чат — или возьми случайный "
-        f"кнопкой «{DevilButton.RANDOM_THESIS.text}».\n"
+        "1. <b>Тезис:</b> напиши своё убеждение или решение в чат.\n"
         "2. <b>Три раунда атаки:</b> ИИ-провокатор каждый раунд ищет слабое место "
         "в твоей позиции и бьёт туда холодным контр-аргументом.\n"
         "3. <b>Держи позицию:</b> отвечай текстом, сохраняя убеждение — без "
@@ -123,7 +127,7 @@ async def rule_devil(callback: types.CallbackQuery, state: FSMContext) -> None:
         "4. <b>Разбор стойкости:</b> после третьего раунда ИИ подведёт итог — где "
         "ты звучал твёрдо, где проскочили оправдания и как ответить сильнее.\n\n"
         f"Спор можно прервать досрочно кнопкой «{DevilButton.FINISH.text}».",
-        reply_markup=devil_menu_kb(),
+        reply_markup=devil_rules_kb(),
         parse_mode="HTML",
     )
 
@@ -156,18 +160,6 @@ async def _start_debate(
         reply_markup=devil_debating_kb(),
         parse_mode="HTML",
     )
-
-
-@devils_advocate_router.callback_query(F.data == DevilCb.RANDOM_THESIS)
-async def random_thesis(callback: types.CallbackQuery, state: FSMContext) -> None:
-    """«🎲 Случайный тезис»: модель придумывает тезис, спор стартует сразу."""
-    await callback.answer()
-    if not isinstance(callback.message, types.Message):
-        return
-
-    status_message = await callback.message.answer("⏳ Подбираю случайный тезис...")
-    thesis: str = await run_with_status(status_message, generate_random_thesis)
-    await _start_debate(thesis, [], callback.message, state)
 
 
 @devils_advocate_router.message(DevilsAdvocateStates.waiting_for_thesis, F.text)
