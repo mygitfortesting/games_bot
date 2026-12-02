@@ -25,10 +25,22 @@ from services.ai_client import format_model_footer
 
 devils_advocate_router = Router(name="devils_advocate")
 
-# Ключи FSM: тезис игрока, номер раунда и история реплик спора.
+# Ключи FSM: тезис игрока, номер раунда, ответы игрока и история реплик спора.
 THESIS_KEY = "devil_thesis"
 ROUND_NUMBER_KEY = "devil_round_number"
 HISTORY_KEY = "devil_history"
+REPLIES_KEY = "devil_user_replies"
+
+
+def _replies_block(user_replies: list[str]) -> str:
+    """Блок «Твои ответы» с нумерацией; пустой список — пустая строка."""
+    if not user_replies:
+        return ""
+    lines = [
+        f"{num}. {safe_html_with_code(reply)}"
+        for num, reply in enumerate(user_replies, start=1)
+    ]
+    return "💬 <b>Твои ответы:</b>\n" + "\n".join(lines) + "\n\n"
 
 
 class DevilsAdvocateStates(StatesGroup):
@@ -42,25 +54,38 @@ def _debating_text(
     thesis: str,
     counter: DevilCounter,
     round_number: int,
+    user_replies: list[str],
     model_name: str,
 ) -> str:
-    """Текст раунда: слабая точка, контр-аргумент и прогресс спора."""
+    """Текст раунда: тезис, ответы игрока, слабая точка и контр-аргумент."""
+    if round_number >= MAX_ROUNDS:
+        hint = "<i>Ответь текстом на финальный удар — и я сразу подведу итог спора.</i>"
+    else:
+        hint = (
+            "<i>Ответь текстом — следующий раунд. Спор можно прервать кнопкой "
+            f"«{DevilButton.FINISH.text}»</i>"
+        )
     return (
         f"🎭 <b>Адвокат дьявола</b> — <b>Раунд {round_number}/{MAX_ROUNDS}</b>\n\n"
         f"🧭 <b>Твой тезис:</b>\n<i>«{safe_html_with_code(thesis)}»</i>\n\n"
+        f"{_replies_block(user_replies)}"
         f"🎯 <b>Слабая точка:</b> {safe_html_with_code(counter.weak_point)}\n\n"
         f"😈 <b>Адвокат дьявола:</b>\n{safe_html_with_code(counter.counter)}\n\n"
-        f"<i>Ответь текстом — следующий раунд. Спор можно прервать кнопкой "
-        f"«{DevilButton.FINISH.text}»</i>"
+        f"{hint}"
         f"{format_model_footer(model_name)}"
     )
 
 
-def _verdict_text(thesis: str, verdict: DevilVerdict) -> str:
-    """Финальный разбор стойкости позиции игрока."""
+def _verdict_text(
+    thesis: str,
+    verdict: DevilVerdict,
+    user_replies: list[str],
+) -> str:
+    """Финальный разбор стойкости позиции игрока со всеми его ответами."""
     return (
         f"🏁 <b>Спор окончен — разбор стойкости.</b>\n\n"
         f"🧭 <b>Твой тезис:</b>\n<i>«{safe_html_with_code(thesis)}»</i>\n\n"
+        f"{_replies_block(user_replies)}"
         f"💪 <b>Где звучало твёрдо:</b> {safe_html_with_code(verdict.strong)}\n\n"
         f"⚠️ <b>Где проскочили оправдания:</b> {safe_html_with_code(verdict.weak)}\n\n"
         f"🌿 <b>Сильный, спокойный ответ:</b>\n"
@@ -139,13 +164,20 @@ async def _start_debate(
         {
             THESIS_KEY: thesis,
             ROUND_NUMBER_KEY: 1,
+            REPLIES_KEY: [],
             HISTORY_KEY: _append_exchange(history, "Адвокат", counter.counter),
         }
     )
     await state.set_state(DevilsAdvocateStates.debating)
 
     await message.answer(
-        _debating_text(thesis, counter, round_number=1, model_name=counter.model_name),
+        _debating_text(
+            thesis,
+            counter,
+            round_number=1,
+            user_replies=[],
+            model_name=counter.model_name,
+        ),
         reply_markup=devil_debating_kb(),
         parse_mode="HTML",
     )
@@ -168,6 +200,7 @@ async def receive_reply(message: types.Message, state: FSMContext) -> None:
     data = await state.get_data()
     thesis = str(data.get(THESIS_KEY, ""))
     history: list[str] = list(data.get(HISTORY_KEY) or [])
+    user_replies: list[str] = list(data.get(REPLIES_KEY) or [])
     if not thesis:
         await state.set_state(None)
         await message.answer(
@@ -177,6 +210,7 @@ async def receive_reply(message: types.Message, state: FSMContext) -> None:
         return
 
     history = _append_exchange(history, "Игрок", message.text)
+    user_replies = [*user_replies, message.text]
     round_number = int(data.get(ROUND_NUMBER_KEY, 1))
     finished = round_number >= MAX_ROUNDS
 
@@ -187,9 +221,9 @@ async def receive_reply(message: types.Message, state: FSMContext) -> None:
             lambda: generate_devil_verdict(thesis=thesis, history=history),
         )
         await state.set_state(None)
-        await state.update_data({HISTORY_KEY: history})
+        await state.update_data({HISTORY_KEY: history, REPLIES_KEY: user_replies})
         await message.answer(
-            _verdict_text(thesis, verdict),
+            _verdict_text(thesis, verdict, user_replies),
             reply_markup=devil_finished_kb(),
             parse_mode="HTML",
         )
@@ -203,6 +237,7 @@ async def receive_reply(message: types.Message, state: FSMContext) -> None:
     await state.update_data(
         {
             ROUND_NUMBER_KEY: round_number + 1,
+            REPLIES_KEY: user_replies,
             HISTORY_KEY: _append_exchange(history, "Адвокат", counter.counter),
         }
     )
@@ -211,6 +246,7 @@ async def receive_reply(message: types.Message, state: FSMContext) -> None:
             thesis,
             counter,
             round_number=round_number + 1,
+            user_replies=user_replies,
             model_name=counter.model_name,
         ),
         reply_markup=devil_debating_kb(),
@@ -228,6 +264,7 @@ async def finish_debate(callback: types.CallbackQuery, state: FSMContext) -> Non
     data = await state.get_data()
     thesis = str(data.get(THESIS_KEY, ""))
     history: list[str] = list(data.get(HISTORY_KEY) or [])
+    user_replies: list[str] = list(data.get(REPLIES_KEY) or [])
     await state.set_state(None)
     if not thesis:
         await callback.message.answer(
@@ -241,9 +278,15 @@ async def finish_debate(callback: types.CallbackQuery, state: FSMContext) -> Non
         status_message,
         lambda: generate_devil_verdict(thesis=thesis, history=history),
     )
-    await state.update_data({HISTORY_KEY: history, ROUND_NUMBER_KEY: MAX_ROUNDS})
+    await state.update_data(
+        {
+            HISTORY_KEY: history,
+            REPLIES_KEY: user_replies,
+            ROUND_NUMBER_KEY: MAX_ROUNDS,
+        }
+    )
     await callback.message.answer(
-        _verdict_text(thesis, verdict),
+        _verdict_text(thesis, verdict, user_replies),
         reply_markup=devil_finished_kb(),
         parse_mode="HTML",
     )
