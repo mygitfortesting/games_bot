@@ -209,13 +209,14 @@ def test_lab_menu_prov_keyboard_is_alphabetical() -> None:
     rows = [[button.text for button in row] for row in markup.inline_keyboard]
 
     assert rows == [
-        [MainButton.LAB_MANIPULATION.text, MainButton.LAB_COURAGE.text],
-        [MainButton.LAB_ECHO.text],
+        [MainButton.LAB_DEVIL.text, MainButton.LAB_MANIPULATION.text],
+        [MainButton.LAB_COURAGE.text, MainButton.LAB_ECHO.text],
         [MainButton.BACK_TO_MAIN.text],
     ]
     names = [text.split(" ", 1)[1] for text in rows[0] + rows[1]]
     assert names == sorted(names)
     assert callbacks_of(markup) == {
+        MainCb.LAB_DEVIL,
         MainCb.LAB_MANIPULATION,
         MainCb.LAB_COURAGE,
         MainCb.LAB_ECHO,

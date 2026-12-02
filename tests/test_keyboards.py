@@ -17,6 +17,7 @@ from games.courage.keyboards import (
     courage_menu_kb,
     courage_round_kb,
 )
+from games.devils_advocate.keyboards import DevilButton
 from games.echo.keyboards import (
     EchoButton,
     EchoCallback,
@@ -38,6 +39,7 @@ GAME_BUTTON_ENUMS = (
     EchoButton,
     CourageButton,
     ManipulationButton,
+    DevilButton,
     RiddleButton,
     FortButton,
     MozgButton,
@@ -74,6 +76,7 @@ def test_main_menu_keyboard() -> None:
 def test_lab_menu_prov_keyboard() -> None:
     """Меню провокативной лаборатории: выход в игры раздела и главное меню."""
     assert callbacks_of(lab_menu_prov_keyboard()) == {
+        MainButton.LAB_DEVIL.cb,
         MainButton.LAB_MANIPULATION.cb,
         MainButton.LAB_COURAGE.cb,
         MainButton.LAB_ECHO.cb,
@@ -85,8 +88,8 @@ def test_lab_menu_prov_keyboard() -> None:
     ]
     # Игры раздела идут по русскому алфавиту названий, по две в ряд.
     assert rows == [
-        [MainButton.LAB_MANIPULATION.text, MainButton.LAB_COURAGE.text],
-        [MainButton.LAB_ECHO.text],
+        [MainButton.LAB_DEVIL.text, MainButton.LAB_MANIPULATION.text],
+        [MainButton.LAB_COURAGE.text, MainButton.LAB_ECHO.text],
         [MainButton.BACK_TO_MAIN.text],
     ]
     # Кнопки игр возвращают в свой раздел, а не в главное меню.

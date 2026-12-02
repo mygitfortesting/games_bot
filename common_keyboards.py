@@ -60,6 +60,7 @@ class MainCb(StrEnum):
     LAB_ECHO = "lab:echo"
     LAB_COURAGE = "lab:courage"
     LAB_MANIPULATION = "lab:manipulation"
+    LAB_DEVIL = "lab:devil"
     LAB_MOZG = "lab:mozg"
     IT_QA_KB = "it:qa-start"
     IT_SQL = "it:sql-open"
@@ -81,6 +82,7 @@ class MainButton(Enum):
         MainCb.LAB_MANIPULATION,
         None,
     )
+    LAB_DEVIL = ("🎭 Адвокат дьявола", MainCb.LAB_DEVIL, None)
 
     RIDDLE = ("🕵️ Детективная логика", MainCb.MENU_RIDDLE, None)
     LAB_FORT = ("🗝 Загадки Старца Фура", MainCb.LAB_FORT, None)
@@ -196,11 +198,12 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
 def lab_menu_prov_keyboard() -> InlineKeyboardMarkup:
     """Меню «Провокативной лаборатории»: игры по русскому алфавиту, по две в ряд."""
     return build_menu(
+        MainButton.LAB_DEVIL,
         MainButton.LAB_MANIPULATION,
         MainButton.LAB_COURAGE,
         MainButton.LAB_ECHO,
         MainButton.BACK_TO_MAIN,
-        sizes=(2, 1, 1),
+        sizes=(2, 2, 1),
     )
 
 

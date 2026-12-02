@@ -25,6 +25,7 @@ from bot import (
 )
 from common_keyboards import MainButton, MainCb, main_menu_keyboard
 from games.courage.keyboards import CourageCb
+from games.devils_advocate.keyboards import DevilCb
 from games.echo.keyboards import EchoCb
 from games.fort.keyboards import FortCb
 from games.manipulation.keyboards import ManipulationCb
@@ -211,6 +212,7 @@ GAME_CALLBACKS: tuple[object, ...] = (
     EchoCb,
     CourageCb,
     ManipulationCb,
+    DevilCb,
 )
 
 

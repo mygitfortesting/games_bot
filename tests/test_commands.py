@@ -47,6 +47,7 @@ async def test_set_main_menu_registers_all_commands() -> None:
         (
             cmd_prov,
             {
+                MainCb.LAB_DEVIL,
                 MainCb.LAB_MANIPULATION,
                 MainCb.LAB_COURAGE,
                 MainCb.LAB_ECHO,
@@ -90,6 +91,7 @@ async def test_cmd_help() -> None:
 
     assert len(message.answers) == 1
     text = message.answers[0]
+    assert "Адвокат дьявола" in text
     assert "Эхо-механизм" in text
     assert "Тренажёр смелости" in text
     assert "Детектор манипуляций" in text
@@ -109,6 +111,7 @@ def test_section_keyboards_contain_their_games_and_back_button() -> None:
         MainCb.MENU_MAIN,
     }
     assert callbacks_of(lab_menu_prov_keyboard()) == {
+        MainCb.LAB_DEVIL,
         MainCb.LAB_MANIPULATION,
         MainCb.LAB_COURAGE,
         MainCb.LAB_ECHO,

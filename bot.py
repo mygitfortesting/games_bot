@@ -25,6 +25,8 @@ from common_keyboards import (
 )
 from games.courage.handler import courage_router
 from games.courage.keyboards import courage_menu_kb
+from games.devils_advocate.handler import devils_advocate_router
+from games.devils_advocate.keyboards import devil_menu_kb
 from games.echo.handler import echo_router
 from games.echo.keyboards import lab_eho_keyboard
 from games.fort.handler import fort_router
@@ -94,6 +96,7 @@ async def on_ai_overload(event: types.ErrorEvent) -> bool:
 
 
 # Роутеры игр подключаем ДО хендлеров ниже: порядок регистрации = порядок фильтрации.
+dp.include_router(devils_advocate_router)
 dp.include_router(echo_router)
 dp.include_router(courage_router)
 dp.include_router(manipulation_router)
@@ -117,6 +120,12 @@ MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]]
     MainCb.MENU_IT_GAMES: (
         IT_MENU_TEXT,
         it_menu_keyboard,
+    ),
+    MainCb.LAB_DEVIL: (
+        "🎭 Игра <b>Адвокат дьявола</b>:\n\n"
+        "Напиши убеждение — и три раунда защищай его от холодного, "
+        "логичного провокатора. В конце — разбор стойкости позиции.",
+        devil_menu_kb,
     ),
     MainCb.LAB_ECHO: ("🪞 Игра <b>Эхо</b>:", lab_eho_keyboard),
     MainCb.LAB_COURAGE: (
@@ -225,6 +234,8 @@ async def cmd_help(message: types.Message) -> None:
     """Команда /help: краткая справка по всем играм бота."""
     help_text = (
         "ℹ️ <b>Справка по играм бота</b>\n\n"
+        "🎭 <b>Адвокат дьявола</b> — защити убеждение за три раунда "
+        "от холодного провокатора и получи разбор стойкости.\n\n"
         "🪞 <b>Эхо-механизм</b> — угадай общий психологический паттерн "
         "в 4 репликах персонажа.\n\n"
         "🥷 <b>Тренажёр смелости</b> — ответь клиенту провокативной фразой "
