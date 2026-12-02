@@ -7,6 +7,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from common_keyboards import (
+    BACK_BUTTON_TEXT,
     RULES_BUTTON_TEXT,
     MainButton,
     MainCb,
@@ -37,7 +38,7 @@ class ManipulationButton(Enum):
     START = ("🎲 Новая ситуация", ManipulationCb.START, None)
     RULES = (RULES_BUTTON_TEXT, ManipulationCb.RULES, None)
     EXAMPLE = ("📖 Пример ответа", ManipulationCb.EXAMPLE, None)
-    BACK = ("⬅️ К меню игры", MainCb.LAB_MANIPULATION, None)
+    BACK = (BACK_BUTTON_TEXT, MainCb.LAB_MANIPULATION, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text

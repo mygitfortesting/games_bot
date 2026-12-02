@@ -7,6 +7,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from common_keyboards import (
+    BACK_BUTTON_TEXT,
     RULES_BUTTON_TEXT,
     ButtonSpec,
     MainButton,
@@ -56,7 +57,7 @@ class QaButton(Enum):
     SAVE = ("💾 В копилку", QaCb.SAVE, "success")
     # Следующий вопрос внутри закреплённой темы — отдельный сигнал.
     NEXT_IN_TOPIC = ("➡️ Ещё по теме", QaCb.NEXT, None)
-    BACK_TO_QA_MENU = ("⬅️ К QA меню", MainCb.IT_QA_KB, None)
+    BACK_TO_QA_MENU = (BACK_BUTTON_TEXT, MainCb.IT_QA_KB, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text

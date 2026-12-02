@@ -4,7 +4,13 @@ from enum import Enum, StrEnum
 
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import RULES_BUTTON_TEXT, MainButton, MainCb, build_menu
+from common_keyboards import (
+    BACK_BUTTON_TEXT,
+    RULES_BUTTON_TEXT,
+    MainButton,
+    MainCb,
+    build_menu,
+)
 
 
 class RiddleCb(StrEnum):
@@ -21,7 +27,7 @@ class RiddleButton(Enum):
     START = ("🕵️ Начать расследование", RiddleCb.START, None)
     RULES = (RULES_BUTTON_TEXT, RiddleCb.RULES, None)
     GIVE_UP = ("🏳️ Я сдаюсь!", RiddleCb.GIVE_UP, "danger")
-    BACK = ("⬅️ К меню игры", MainCb.MENU_RIDDLE, None)
+    BACK = (BACK_BUTTON_TEXT, MainCb.MENU_RIDDLE, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text

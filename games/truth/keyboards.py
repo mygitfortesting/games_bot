@@ -5,7 +5,13 @@ from enum import Enum, StrEnum
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup
 
-from common_keyboards import MainButton, MainCb, build_menu, text_button
+from common_keyboards import (
+    BACK_BUTTON_TEXT,
+    MainButton,
+    MainCb,
+    build_menu,
+    text_button,
+)
 
 TRUTH_TOPICS: dict[str, str] = {
     # 9 смысловых пар: каждая пара занимает один ряд из двух кнопок.
@@ -61,7 +67,7 @@ class TruthButton(Enum):
     CHANGE_TOPIC = ("🔄 Сменить тему", TruthCb.CHOOSE_TOPIC, None)
     TRUE = ("✅ Правда", None, "success")
     FALSE = ("❌ Ложь", None, "danger")
-    BACK = ("⬅️ К меню игры", MainCb.MENU_TRUTH, None)
+    BACK = (BACK_BUTTON_TEXT, MainCb.MENU_TRUTH, None)
 
     def __init__(self, text: str, cb: str | None, style: str | None) -> None:
         self.text = text

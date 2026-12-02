@@ -7,6 +7,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from common_keyboards import (
+    BACK_BUTTON_TEXT,
     RULES_BUTTON_TEXT,
     ButtonSpec,
     MainButton,
@@ -64,7 +65,7 @@ class SqlButton(Enum):
     # Возврат на стартовый экран самой игры (открывается сигналом MainCb.IT_SQL).
     # В cb кладём именно строковый сигнал, а не Enum MainButton: иначе в
     # callback_data уйдёт кортеж ("('🗄 SQL-тренажёр', ...)") и кнопка сломается.
-    BACK_TO_SQL_MENU = ("⬅️ К SQL меню", MainCb.IT_SQL, None)
+    BACK_TO_SQL_MENU = (BACK_BUTTON_TEXT, MainCb.IT_SQL, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text

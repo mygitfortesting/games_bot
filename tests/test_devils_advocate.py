@@ -130,10 +130,14 @@ def test_devils_advocate_keyboards() -> None:
     """Меню ведёт в раздел, спор — в меню игры, финал — на новый тезис."""
     assert callbacks_of(devil_menu_kb()) == {
         DevilButton.RANDOM_THESIS.cb,
+        DevilButton.RULES.cb,
         MainCb.MENU_PROV_LAB,
     }
     assert callbacks_of(devil_debating_kb()) == {DevilCb.FINISH, MainCb.LAB_DEVIL}
-    assert callbacks_of(devil_finished_kb()) == {DevilCb.NEW_THESIS, MainCb.LAB_DEVIL}
+    assert callbacks_of(devil_finished_kb()) == {
+        DevilCb.NEW_THESIS,
+        MainCb.LAB_DEVIL,
+    }
 
 
 def test_devils_advocate_buttons_have_no_duplicate_callbacks() -> None:
@@ -154,7 +158,8 @@ def test_devil_button_texts() -> None:
     assert DevilButton.RANDOM_THESIS.text == "🎲 Случайный тезис"
     assert DevilButton.FINISH.text == "🏁 Завершить спор"
     assert DevilButton.NEW_THESIS.text == "🔄 Новый тезис"
-    assert DevilButton.BACK.text == "🔙 В меню игр"
+    assert DevilButton.BACK.text == "🔙 В начало"
+    assert DevilButton.BACK.cb == MainCb.LAB_DEVIL
     assert texts_of(devil_debating_kb()) >= {
         DevilButton.FINISH.text,
         DevilButton.BACK.text,

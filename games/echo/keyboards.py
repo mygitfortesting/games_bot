@@ -5,6 +5,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from common_keyboards import (
+    BACK_BUTTON_TEXT,
     RULES_BUTTON_TEXT,
     MainButton,
     MainCb,
@@ -27,7 +28,7 @@ class EchoButton(Enum):
 
     RULES = (RULES_BUTTON_TEXT, EchoCb.RULES, None)
     START = ("Сгенерировать высказывания", EchoCb.START, None)
-    BACK = ("⬅️ К меню игры", MainCb.LAB_ECHO, None)
+    BACK = (BACK_BUTTON_TEXT, MainCb.LAB_ECHO, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text

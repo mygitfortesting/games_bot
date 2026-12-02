@@ -103,6 +103,28 @@ async def _start_debate(
     )
 
 
+@devils_advocate_router.callback_query(F.data == DevilCb.RULES)
+async def rule_devil(callback: types.CallbackQuery) -> None:
+    """Показ правил игры: редактируем текущее сообщение, а не шлём новое."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+    await callback.message.edit_text(
+        "🎭 <b>Правила и механика игры «Адвокат дьявола»</b>\n\n"
+        "1. <b>Тезис:</b> напиши своё убеждение в чат — или возьми случайный "
+        f"кнопкой «{DevilButton.RANDOM_THESIS.text}».\n"
+        "2. <b>Три раунда атаки:</b> ИИ-провокатор каждый раунд ищет слабое место "
+        "в твоей позиции и бьёт туда холодным контр-аргументом.\n"
+        "3. <b>Держи позицию:</b> отвечай текстом, сохраняя убеждение — без "
+        "оправданий, извинений и резких уступок.\n"
+        "4. <b>Разбор стойкости:</b> после третьего раунда ИИ подведёт итог — где "
+        "ты звучал твёрдо, где проскочили оправдания и как ответить сильнее.\n\n"
+        f"Спор можно прервать досрочно кнопкой «{DevilButton.FINISH.text}».",
+        reply_markup=devil_menu_kb(),
+        parse_mode="HTML",
+    )
+
+
 @devils_advocate_router.callback_query(F.data == DevilCb.RANDOM_THESIS)
 async def random_thesis(callback: types.CallbackQuery, state: FSMContext) -> None:
     """«🎲 Случайный тезис»: модель придумывает тезис, спор стартует сразу."""
