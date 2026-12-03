@@ -113,11 +113,13 @@ async def test_generate_python_task_builds_model(
         model_name="test/model",
     )
     stub.value("games.python.ai.pick_seed_word", lambda: "мост")
+    stub.value("games.python.ai.random.choice", lambda items: items[0])
 
     task = await generate_python_task(PYTHON_TOPICS[0], exclude_tasks=["старая"])
 
     call = client.calls[0]
     assert task.prompt_text == "Напиши функцию"
+    assert task.task_type == PYTHON_TASK_TYPES[0]
     assert task.model_name == "test/model"
     assert call.temperature == 0.9
     assert PYTHON_TOPICS[0] in call.user_prompt
@@ -134,13 +136,14 @@ def test_python_system_prompts_are_level_neutral() -> None:
         assert "Senior" not in prompt
         assert "<br>" in prompt
 
-    assert "опытный Python-разработчик и QA-инженер" in (
+    assert "опытный Python-разработчик, QA-инженер" in (
         python_ai.SYSTEM_PYTHON_GEN_PROMPT
     )
 
 
 async def test_generate_and_check_python_use_level(
     fake_ai: FakeAiInstaller,
+    stub: Stubber,
 ) -> None:
     """Директива уровня уезжает в генерацию задачи, а проверка идёт с 0.2."""
     client = fake_ai(
@@ -154,6 +157,7 @@ async def test_generate_and_check_python_use_level(
             {"is_correct": True, "is_partial": False, "reply": "ok"},
         ]
     )
+    stub.value("games.python.ai.random.choice", lambda items: items[0])
 
     await generate_python_task(PYTHON_TOPICS[0], level=ItLevel.JUNIOR)
     verdict = await python_ai.check_python_answer(
