@@ -5,7 +5,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
 from common_keyboards import MainCb
-from games.common import run_with_status, safe_html_with_code
+from games.common import append_history, run_with_status, safe_html_with_code
 from games.devils_advocate.ai import (
     MAX_ROUNDS,
     DevilCounter,
@@ -95,8 +95,18 @@ def _verdict_text(
 
 
 def _append_exchange(history: list[str], speaker: str, text: str) -> list[str]:
-    """Добавляет реплику спора в историю и обрезает её до 15 записей."""
-    return [*history, f"{speaker}: {text}"][-15:]
+    """Добавляет реплику спора в историю с лимитом ``HISTORY_LIMIT``."""
+    return append_history(history, f"{speaker}: {text}")
+
+
+def _round_start_keys(thesis: str) -> dict[str, object]:
+    """Ключи новой сессии спора: тезис, счётчик раунда и ответы игрока."""
+    return {THESIS_KEY: thesis, ROUND_NUMBER_KEY: 1, REPLIES_KEY: []}
+
+
+def _closed_session_keys() -> dict[str, object]:
+    """Сброс только ключей текущего спора: накопительную историю не трогаем."""
+    return {THESIS_KEY: "", ROUND_NUMBER_KEY: 0, REPLIES_KEY: []}
 
 
 WELCOME_TEXT = "🎭 <b>Игра «Адвокат дьявола»</b>\n\nДля начала нажми «▶️ Начать»."
@@ -109,16 +119,17 @@ THESIS_PROMPT_TEXT = (
 async def start_devil(callback: types.CallbackQuery, state: FSMContext) -> None:
     """Вход в игру: короткое приветствие, состояние ставится после «Начать»."""
     await callback.answer()
-    await state.clear()
+    await state.set_state(None)
+    await state.update_data(_closed_session_keys())
     if isinstance(callback.message, types.Message):
         await callback.message.answer(WELCOME_TEXT, reply_markup=devil_menu_kb())
 
 
 @devils_advocate_router.callback_query(F.data == DevilCb.START)
 async def start_round(callback: types.CallbackQuery, state: FSMContext) -> None:
-    """«▶️ Начать»: сбрасываем FSM и просим написать тезис текстом."""
+    """«▶️ Начать»: сбрасываем только прошлый спор и ждём тезис текстом."""
     await callback.answer()
-    await state.clear()
+    await state.update_data(_closed_session_keys())
     await state.set_state(DevilsAdvocateStates.waiting_for_thesis)
     if isinstance(callback.message, types.Message):
         await callback.message.answer(THESIS_PROMPT_TEXT)
@@ -128,7 +139,7 @@ async def start_round(callback: types.CallbackQuery, state: FSMContext) -> None:
 async def rule_devil(callback: types.CallbackQuery, state: FSMContext) -> None:
     """Показ правил игры: состояние ставится строго после «▶️ Начать»."""
     await callback.answer()
-    await state.clear()
+    await state.set_state(None)
     if not isinstance(callback.message, types.Message):
         return
     await callback.message.edit_text(

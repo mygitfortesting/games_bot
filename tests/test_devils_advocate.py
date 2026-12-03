@@ -81,18 +81,34 @@ def test_devil_menu_points_to_section() -> None:
     }
 
 
-async def test_start_devil_sends_welcome_and_clears_state(
+async def test_start_devil_sends_welcome_and_resets_session(
     router: Router,
     event_router: EventRouter,
     fsm_state: FSMContext,
 ) -> None:
-    """Вход в игру: FSM очищен, состояние не ставится, игрок видит меню."""
-    await fsm_state.update_data({"devil_thesis": "старый тезис"})
+    """Вход в игру сбрасывает ключи спора, но не накопительную историю.
+
+    ``state.clear()`` внутри игр запрещён: он стёр бы ``devil_history`` и
+    статистику игрока. Сбрасываются только ключи текущей сессии.
+    """
+    await fsm_state.update_data(
+        {
+            "devil_thesis": "старый тезис",
+            "devil_round_number": 2,
+            "devil_user_replies": ["ответ"],
+            "devil_history": ["Тезис игрока: старый тезис"],
+        }
+    )
 
     pressed = await event_router.callback(router, "lab:devil", fsm_state)
 
     assert await fsm_state.get_state() is None
-    assert await fsm_state.get_data() == {}
+    data = await fsm_state.get_data()
+    assert data["devil_thesis"] == ""
+    assert data["devil_round_number"] == 0
+    assert data["devil_user_replies"] == []
+    # История спора переживает сброс сессии.
+    assert data["devil_history"] == ["Тезис игрока: старый тезис"]
     assert "Адвокат дьявола" in pressed.message.answers[-1]
     assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
         devil_menu_kb()
@@ -104,14 +120,24 @@ async def test_start_round_asks_for_thesis(
     event_router: EventRouter,
     fsm_state: FSMContext,
 ) -> None:
-    """«▶️ Начать»: чистит FSM и ждёт тезис текстом."""
-    await fsm_state.update_data({"devil_thesis": "старый тезис"})
+    """«▶️ Начать»: сбрасывает прошлый спор и ждёт тезис текстом."""
+    await fsm_state.update_data(
+        {
+            "devil_thesis": "старый тезис",
+            "devil_round_number": 2,
+            "devil_history": ["Тезис игрока: старый тезис"],
+        }
+    )
 
     pressed = await event_router.callback(router, DevilCb.START, fsm_state)
 
     assert await fsm_state.get_state() == (
         DevilsAdvocateStates.waiting_for_thesis.state
     )
+    data = await fsm_state.get_data()
+    assert data["devil_thesis"] == ""
+    assert data["devil_round_number"] == 0
+    assert data["devil_history"] == ["Тезис игрока: старый тезис"]
     assert "Напиши свой тезис" in pressed.message.answers[-1]
 
 
