@@ -16,6 +16,7 @@ from helpers import (
     texts_of,
 )
 
+import games.qa.ai as qa_ai
 from common_keyboards import ItLevelCallback, MainCb
 from games.common import IT_LEVEL_KEY, ItLevel, build_level_hint
 from games.qa import handler as qa_handler
@@ -219,6 +220,72 @@ async def test_generate_qa_question_has_level_directive(
     await generate_qa_question(KbSection(title="Тема", content="Текст"), level=level)
 
     assert build_level_hint(level) in client.calls[0].user_prompt
+
+
+def test_qa_system_prompts_are_level_neutral() -> None:
+    """Системные промпты без "Senior": планка задаётся только ``ItLevel``."""
+    for prompt in (qa_ai.SYSTEM_QA_GEN_PROMPT, qa_ai.SYSTEM_QA_CHECK_PROMPT):
+        assert "Senior" not in prompt
+
+    assert "опытный QA-инженер" in qa_ai.SYSTEM_QA_GEN_PROMPT
+    assert "опытный QA-инженер" in qa_ai.SYSTEM_QA_CHECK_PROMPT
+    assert "указанного в задании" in qa_ai.SYSTEM_QA_GEN_PROMPT
+    assert "указанному в задании" in qa_ai.SYSTEM_QA_CHECK_PROMPT
+
+
+async def test_process_qa_answer_passes_level_from_fsm(
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
+) -> None:
+    """Проверка ответа QA получает уровень из ``it_level`` в FSM."""
+    levels: list[ItLevel] = []
+
+    async def fake_check(
+        question: str,
+        reference_answer: str,
+        user_answer: str,
+        *,
+        temperature: float = 0.2,
+        level: ItLevel = ItLevel.MIDDLE,
+    ) -> QaVerdict:
+        levels.append(level)
+        return QaVerdict(True, False, "Точно по делу.")
+
+    stub.value(CHECK, fake_check)
+    state = fsm_context(
+        {qa_handler.ROUND_KEY: ROUND_DATA, IT_LEVEL_KEY: ItLevel.JUNIOR},
+        QaStates.answering,
+    )
+
+    await event_router.message(qa_router, "Мой ответ", state)
+
+    assert levels == [ItLevel.JUNIOR]
+
+
+async def test_generate_and_check_qa_use_level(
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Директива уровня уезжает и в генерацию вопроса, и в проверку ответа."""
+    client = fake_ai(
+        [
+            {"topic": "Тема", "question": "Вопрос?", "answer": "Эталон."},
+            {"is_correct": True, "is_partial": False, "reply": "ok"},
+        ]
+    )
+
+    await generate_qa_question(
+        KbSection(title="Тема", content="Текст"), level=ItLevel.JUNIOR
+    )
+    await check_qa_answer(
+        question="Вопрос?",
+        reference_answer="Эталон.",
+        user_answer="Ответ",
+        level=ItLevel.SENIOR,
+    )
+
+    assert build_level_hint(ItLevel.JUNIOR) in client.calls[0].user_prompt
+    assert build_level_hint(ItLevel.SENIOR) in client.calls[1].user_prompt
 
 
 async def test_check_qa_answer_sends_level_directive(

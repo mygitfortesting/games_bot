@@ -15,6 +15,7 @@ from helpers import (
     texts_of,
 )
 
+import games.sql.ai as sql_ai
 from common_keyboards import ItLevelCallback, MainButton, MainCb
 from games.common import IT_LEVEL_KEY, ItLevel, build_level_hint
 from games.sql import handler as sql_handler
@@ -265,6 +266,75 @@ async def test_ask_task_passes_level_and_shows_it(
     assert "🎯 🔴 Senior" in pressed.message.answers[-1]
 
 
+def test_sql_system_prompts_are_level_neutral() -> None:
+    """Системные промпты без "Senior" в роли: иначе Junior завышается."""
+    for prompt in (sql_ai.SYSTEM_SQL_GEN_PROMPT, sql_ai.SYSTEM_SQL_CHECK_PROMPT):
+        assert "Senior" not in prompt
+
+    assert "опытный Backend-разработчик и QA-инженер" in sql_ai.SYSTEM_SQL_GEN_PROMPT
+    assert "опытный QA / Backend-ревьюер" in sql_ai.SYSTEM_SQL_CHECK_PROMPT
+
+
+async def test_ask_task_passes_level_from_fsm(
+    router: Router,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
+) -> None:
+    """Генерация задачи получает уровень из ``it_level`` в FSM."""
+    levels: list[ItLevel] = []
+
+    async def fake_generate(
+        topic: str | None = None,
+        exclude_tasks: list[str] | None = None,
+        *,
+        temperature: float = 0.9,
+        level: ItLevel = ItLevel.MIDDLE,
+    ) -> SqlTask:
+        levels.append(level)
+        return TASK
+
+    stub.value(GENERATE, fake_generate)
+    state = fsm_context({IT_LEVEL_KEY: ItLevel.JUNIOR})
+
+    await event_router.callback(router, SqlCb.START, state)
+
+    assert levels == [ItLevel.JUNIOR]
+
+
+async def test_process_sql_answer_passes_level_from_fsm(
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
+) -> None:
+    """Проверка ответа получает уровень из ``it_level`` в FSM."""
+    levels: list[ItLevel] = []
+
+    async def fake_check(
+        task_text: str,
+        reference_answer: str,
+        user_answer: str,
+        *,
+        temperature: float = 0.2,
+        level: ItLevel = ItLevel.MIDDLE,
+    ) -> SqlVerdict:
+        levels.append(level)
+        return SqlVerdict(True, False, "Запрос верный.")
+
+    stub.value(CHECK, fake_check)
+    state = fsm_context(
+        {
+            sql_handler.ROUND_KEY: ROUND_DATA,
+            IT_LEVEL_KEY: ItLevel.SENIOR,
+        },
+        SqlStates.answering,
+    )
+
+    await event_router.message(sql_router, "SELECT ...", state)
+
+    assert levels == [ItLevel.SENIOR]
+
+
 async def test_generate_and_check_sql_use_level(
     fake_ai: FakeAiInstaller,
 ) -> None:
@@ -294,7 +364,7 @@ async def test_generate_and_check_sql_use_level(
 
 
 # ---------------------------------------------------------------------------
-# 2. Выбор темы и запуск раунда через event_router
+# 3. Выбор темы и запуск раунда через event_router
 # ---------------------------------------------------------------------------
 
 
