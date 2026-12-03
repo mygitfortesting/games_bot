@@ -66,9 +66,9 @@ def qa_menu_kb(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardMarkup:
     вопросов и разбора ответа (``scope="qa"``).
     """
     builder = InlineKeyboardBuilder()
+    add_it_level_row(builder, current_level, "qa")
     add_button(builder, QaButton.START)
     add_button(builder, QaButton.TOPICS)
-    add_it_level_row(builder, current_level, "qa")
     add_button(builder, QaButton.RULES)
     add_button(builder, MainButton.BACK_TO_IT)
     builder.adjust(2, 3, 2)

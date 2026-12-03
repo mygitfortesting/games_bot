@@ -269,9 +269,9 @@ def it_menu_keyboard(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardM
     🔴 Senior» переключает сложность сразу для всех IT-тренажёров.
     """
     builder = InlineKeyboardBuilder()
+    add_it_level_row(builder, current_level, "menu")
     add_button(builder, MainButton.IT_QA)
     add_button(builder, MainButton.IT_SQL)
-    add_it_level_row(builder, current_level, "menu")
     add_button(builder, MainButton.BACK_TO_MAIN)
-    builder.adjust(2, 3, 1)
+    builder.adjust(3, 2, 1)
     return builder.as_markup()
