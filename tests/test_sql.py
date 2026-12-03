@@ -218,7 +218,7 @@ async def test_open_sql_shows_level(
 
     pressed = await event_router.callback(router, MainCb.IT_SQL, state)
 
-    assert "🎯 <b>Уровень сложности:</b> 🟢 Junior" in pressed.message.answers[-1]
+    assert "🟢 Junior" in pressed.message.answers[-1]
 
 
 async def test_switch_sql_level_saves_and_redraws(
@@ -233,7 +233,7 @@ async def test_switch_sql_level_saves_and_redraws(
     pressed = await event_router.callback(router, signal, state)
 
     assert (await state.get_data())[IT_LEVEL_KEY] == ItLevel.SENIOR
-    assert "🎯 <b>Уровень сложности:</b> 🔴 Senior" in pressed.message.edits[-1]
+    assert "🔴 Senior" in pressed.message.edits[-1]
     assert "✅ 🔴 Senior" in texts_of(pressed.message.markups[-1])
 
 

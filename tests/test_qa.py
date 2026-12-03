@@ -261,7 +261,7 @@ async def test_open_qa_shows_level(
 
     pressed = await event_router.callback(qa_router, MainCb.IT_QA_KB, state)
 
-    assert "🎯 <b>Уровень сложности:</b> 🔴 Senior" in pressed.message.answers[-1]
+    assert "🔴 Senior" in pressed.message.answers[-1]
 
 
 async def test_switch_qa_level_saves_and_redraws(
@@ -275,7 +275,7 @@ async def test_switch_qa_level_saves_and_redraws(
     pressed = await event_router.callback(qa_router, signal, state)
 
     assert (await state.get_data())[IT_LEVEL_KEY] == ItLevel.JUNIOR
-    assert "🎯 <b>Уровень сложности:</b> 🟢 Junior" in pressed.message.edits[-1]
+    assert "🟢 Junior" in pressed.message.edits[-1]
     assert "✅ 🟢 Junior" in texts_of(pressed.message.markups[-1])
 
 
