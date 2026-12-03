@@ -1,6 +1,7 @@
 """Unit-тесты хендлеров главного меню из bot.py и маршрутизации Dispatcher.
 
-Общие моки Telegram и FSM живут в ``conftest.py``; здесь только меню бота:
+Общие моки Telegram и FSM живут в ``helpers.py`` и ``conftest.py``;
+здесь только меню бота:
 ``/start``, возврат в главное меню, экраны разделов, обработчик ошибок ИИ и
 реальная маршрутизация клика через глобальный ``Dispatcher``.
 """
@@ -13,7 +14,7 @@ import pytest
 from aiogram import Bot, types
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.storage.base import StorageKey
-from conftest import (
+from helpers import (
     BoostedCallbackQuery,
     BoostedMessage,
     FakeCallbackQuery,

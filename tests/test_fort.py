@@ -1,6 +1,7 @@
 """Тесты «Загадок Старца Фура»: клавиатуры, генерация и проверка ответов.
 
-Общие моки Telegram, FSM и подмена ИИ-функций живут в ``conftest.py``; здесь
+Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
+здесь
 только механика игры: старт загадки, сдача, верная и неверная отгадка,
 история и подпись сработавшей модели.
 """
@@ -10,7 +11,7 @@ from typing import Any
 import pytest
 from aiogram import Router
 from aiogram.fsm.context import FSMContext
-from conftest import (
+from helpers import (
     EventRouter,
     FakeAiInstaller,
     FakeMessage,

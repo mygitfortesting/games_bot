@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from aiogram import Bot, types
-from conftest import FakeMessage, callbacks_of
+from helpers import FakeMessage, callbacks_of
 
 from bot import cmd_help, cmd_it, cmd_logic, cmd_prov, set_main_menu
 from common_keyboards import (

@@ -1,6 +1,7 @@
 """Тесты «Эхо-механизма»: клавиатуры, вердикт и прогон сценария через роутер.
 
-Общие моки Telegram, FSM и подмена ИИ-функций живут в ``conftest.py``; здесь
+Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
+здесь
 только механика игры: раунд от ИИ, сохранение в FSM, вердикт по номеру и
 удаление статусной плашки «⏳» при успехе и ошибке модели.
 """
@@ -10,7 +11,7 @@ from typing import Any
 import pytest
 from aiogram import Router
 from aiogram.fsm.context import FSMContext
-from conftest import (
+from helpers import (
     EventRouter,
     FakeMessage,
     FsmContextFactory,

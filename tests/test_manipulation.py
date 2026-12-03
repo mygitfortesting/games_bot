@@ -1,6 +1,7 @@
 """Тесты «Детектора манипуляций»: двухшаговый раунд, разбор и история FSM.
 
-Общие моки Telegram, FSM и подмена ИИ-функций живут в ``conftest.py``; здесь
+Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
+здесь
 только механика игры: выбор приёма, ожидание ответа, пропуск шага и история
 сыгранных реплик.
 """
@@ -10,7 +11,7 @@ from typing import Any
 import pytest
 from aiogram import Router
 from aiogram.fsm.context import FSMContext
-from conftest import (
+from helpers import (
     EventRouter,
     FakeAiInstaller,
     FakeMessage,

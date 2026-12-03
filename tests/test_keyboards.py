@@ -1,6 +1,6 @@
 """Тесты общих клавиатур меню и кнопок-номеров «Эха»."""
 
-from conftest import callbacks_of
+from helpers import callbacks_of
 
 from common_keyboards import (
     RULES_BUTTON_TEXT,

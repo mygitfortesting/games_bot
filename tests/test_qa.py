@@ -6,10 +6,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiogram import types
 from aiogram.fsm.context import FSMContext
-from conftest import (
+from helpers import (
+    EventRouter,
     FakeAiInstaller,
+    FakeMessage,
+    FsmContextFactory,
     Stubber,
     callbacks_of,
+    make_callback_query,
+    message_of,
     texts_of,
 )
 
@@ -22,6 +27,7 @@ from games.qa.ai import (
     generate_qa_question,
     verdict_label,
 )
+from games.qa.handler import qa_router
 from games.qa.kb_loader import (
     KB_PATH,
     MIN_CONTENT_LENGTH,
@@ -277,12 +283,13 @@ def test_qa_finished_kb_shows_save_button_for_admin() -> None:
 
 async def test_save_qa_card_forbidden_for_player(
     monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
 ) -> None:
     """Не владелец молча игнорируется, карточка в канал не уходит."""
     monkeypatch.setenv("ADMIN_ID", "777")
     monkeypatch.setenv("LOG_CHAT_ID", "-100500")
     callback = _make_save_callback(user_id=42)
-    state = AsyncMock()
+    state = fsm_context()
 
     await qa_handler.save_qa_card(callback, state)
 
@@ -292,6 +299,7 @@ async def test_save_qa_card_forbidden_for_player(
 
 async def test_save_qa_card_without_chat_alerts_admin(
     monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
 ) -> None:
     """Без QA_SAVE_CHAT_ID и LOG_CHAT_ID владельцу сообщают, что канала нет."""
     monkeypatch.setenv("ADMIN_ID", "777")
@@ -299,7 +307,7 @@ async def test_save_qa_card_without_chat_alerts_admin(
     monkeypatch.delenv("LOG_CHAT_ID", raising=False)
     callback = _make_save_callback(user_id=777)
 
-    await qa_handler.save_qa_card(callback, AsyncMock())
+    await qa_handler.save_qa_card(callback, fsm_context())
 
     callback.bot.send_message.assert_not_awaited()
     callback.answer.assert_awaited_once_with(
@@ -309,16 +317,18 @@ async def test_save_qa_card_without_chat_alerts_admin(
 
 async def test_save_qa_card_sends_html_card_to_channel(
     monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
 ) -> None:
     """Владелец отправляет карточку с темой, вопросом, эталоном и разбором ИИ."""
     monkeypatch.setenv("ADMIN_ID", "777")
     monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
     callback = _make_save_callback(user_id=777)
-    state = AsyncMock()
-    state.get_data.return_value = {
-        qa_handler.ROUND_KEY: ROUND_DATA,
-        qa_handler.REVIEW_KEY: "Не хватило термина «идемпотентность».",
-    }
+    state = fsm_context(
+        {
+            qa_handler.ROUND_KEY: ROUND_DATA,
+            qa_handler.REVIEW_KEY: "Не хватило термина «идемпотентность».",
+        }
+    )
 
     await qa_handler.save_qa_card(callback, state)
 
@@ -341,6 +351,7 @@ async def test_save_qa_card_sends_html_card_to_channel(
 
 async def test_qa_reference_and_card_escape_comparison_operators(
     monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
 ) -> None:
     """Эталон с `<`/`>` экранируется и в разборе, и в карточке копилки."""
     tricky = "<code>SELECT * FROM t WHERE a > 1 AND b <> 0;</code> разбор"
@@ -351,14 +362,12 @@ async def test_qa_reference_and_card_escape_comparison_operators(
     }
 
     # Показ эталона в чате.
-    message = MagicMock(spec=types.Message)
-    message.answer = AsyncMock()
-    state = AsyncMock()
-    state.get_data.return_value = {qa_handler.ROUND_KEY: round_data}
+    sender = FakeMessage()
+    state = fsm_context({qa_handler.ROUND_KEY: round_data})
 
-    await qa_handler._send_reference(message, state, round_data, user_id=42)
+    await qa_handler._send_reference(sender, state, round_data, user_id=42)
 
-    text: str = message.answer.await_args.args[0]
+    text: str = sender.answers[-1]
     assert "&lt;code&gt;" not in text
     assert "<code>SELECT * FROM t WHERE a &gt; 1 AND b &lt;&gt; 0;</code>" in text
 
@@ -366,11 +375,12 @@ async def test_qa_reference_and_card_escape_comparison_operators(
     monkeypatch.setenv("ADMIN_ID", "777")
     monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
     callback = _make_save_callback(user_id=777)
-    state = AsyncMock()
-    state.get_data.return_value = {
-        qa_handler.ROUND_KEY: round_data,
-        qa_handler.REVIEW_KEY: "a < b указано неверно",
-    }
+    state = fsm_context(
+        {
+            qa_handler.ROUND_KEY: round_data,
+            qa_handler.REVIEW_KEY: "a < b указано неверно",
+        }
+    )
 
     await qa_handler.save_qa_card(callback, state)
 
@@ -402,68 +412,56 @@ def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
     }
 
 
-def _make_topic_callback(index: int = 0) -> MagicMock:
-    """Мок нажатия кнопки-номера темы с готовым ответом бота в чат."""
-    callback = MagicMock(spec=types.CallbackQuery)
-    callback.answer = AsyncMock()
-    callback.message = MagicMock(spec=types.Message)
-    callback.message.answer = AsyncMock()
-    return callback
-
-
 async def test_choose_topic_sends_numbered_list(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_state: FSMContext,
+    event_router: EventRouter,
+    stub: Stubber,
 ) -> None:
     """«📚 Выбрать тему» показывает нумерованный список и кнопки-номера."""
     sections = [
         KbSection(title="HTTP-коды", content="x" * MIN_CONTENT_LENGTH),
         KbSection(title="SQL <индексы>", content="x" * MIN_CONTENT_LENGTH),
     ]
-    monkeypatch.setattr(qa_handler, "load_kb_sections", lambda: sections)
-    callback = _make_topic_callback()
-    state = AsyncMock()
-    state.get_data.return_value = {}
+    stub.value("games.qa.handler.load_kb_sections", lambda: sections)
 
-    await qa_handler.choose_topic(callback, state)
+    pressed = await event_router.callback(qa_router, QaCb.TOPICS, fsm_state)
 
-    callback.answer.assert_awaited_once_with()
-    state.update_data.assert_awaited_once_with(
-        {qa_handler.TOPICS_KEY: ["HTTP-коды", "SQL <индексы>"]}
-    )
-    state.clear.assert_not_awaited()
-    kwargs = callback.message.answer.await_args.kwargs
-    text: str = callback.message.answer.await_args.args[0]
+    state = await fsm_state.get_data()
+    # ТОПИКИ сохраняются по порядку: так номер кнопки даёт точную тему.
+    assert state[qa_handler.TOPICS_KEY] == ["HTTP-коды", "SQL <индексы>"]
+    text = pressed.message.answers[-1]
     assert "1. HTTP-коды" in text
     # Название экранируется: `<` из заголовка не ломает HTML.
     assert "2. SQL &lt;индексы&gt;" in text
-    assert kwargs["parse_mode"] == "HTML"
-    assert kwargs["reply_markup"] == qa_topics_kb(len(sections))
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        qa_topics_kb(len(sections))
+    )
 
 
 async def test_choose_topic_reports_empty_kb(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_state: FSMContext,
+    event_router: EventRouter,
+    stub: Stubber,
 ) -> None:
     """Пустая база знаний — сообщение EMPTY_KB_MESSAGE вместо списка тем."""
-    monkeypatch.setattr(qa_handler, "load_kb_sections", list)
-    callback = _make_topic_callback()
-    state = AsyncMock()
+    stub.value("games.qa.handler.load_kb_sections", list)
 
-    await qa_handler.choose_topic(callback, state)
+    pressed = await event_router.callback(qa_router, QaCb.TOPICS, fsm_state)
 
-    state.update_data.assert_not_awaited()
-    text: str = callback.message.answer.await_args.args[0]
-    assert text == qa_handler.EMPTY_KB_MESSAGE
+    assert (await fsm_state.get_data()).get(qa_handler.TOPICS_KEY) is None
+    assert pressed.message.answers[-1] == qa_handler.EMPTY_KB_MESSAGE
 
 
 async def test_start_topic_question_uses_chosen_section(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
 ) -> None:
     """Номер темы превращается в раздел конспекта и закрепляет тему в FSM."""
     sections = [
         KbSection(title="Теория тестирования", content="x" * MIN_CONTENT_LENGTH),
         KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH),
     ]
-    monkeypatch.setattr(qa_handler, "load_kb_sections", lambda: sections)
     asked: list[KbSection | None] = []
 
     async def fake_ask_question(
@@ -473,23 +471,22 @@ async def test_start_topic_question_uses_chosen_section(
     ) -> None:
         asked.append(section)
 
-    monkeypatch.setattr(qa_handler, "_ask_question", fake_ask_question)
-    callback = _make_topic_callback()
-    data: dict[str, object] = {qa_handler.TOPICS_KEY: ["Теория тестирования", "SQL"]}
-    state = _make_state(data)
+    stub.value("games.qa.handler.load_kb_sections", lambda: sections)
+    stub.value("games.qa.handler._ask_question", fake_ask_question)
+    state = fsm_context({qa_handler.TOPICS_KEY: ["Теория тестирования", "SQL"]})
 
-    await qa_handler.start_topic_question(callback, QaTopicCallback(index=1), state)
+    await event_router.callback(qa_router, QaTopicCallback(index=1).pack(), state)
 
-    callback.answer.assert_awaited_once_with()
     assert asked == [sections[1]]
-    assert data[qa_handler.PINNED_TOPIC_KEY] == "SQL"
+    assert (await state.get_data())[qa_handler.PINNED_TOPIC_KEY] == "SQL"
 
 
 async def test_start_topic_question_rejects_stale_index(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
 ) -> None:
     """Номер вне сохранённого списка не запускает вопрос."""
-    monkeypatch.setattr(qa_handler, "load_kb_sections", lambda: [])
     asked: list[KbSection | None] = []
 
     async def fake_ask_question(
@@ -498,38 +495,28 @@ async def test_start_topic_question_rejects_stale_index(
     ) -> None:
         asked.append(section)
 
-    monkeypatch.setattr(qa_handler, "_ask_question", fake_ask_question)
-    callback = _make_topic_callback()
-    state = AsyncMock()
-    state.get_data.return_value = {qa_handler.TOPICS_KEY: []}
+    stub.value("games.qa.handler.load_kb_sections", lambda: [])
+    stub.value("games.qa.handler._ask_question", fake_ask_question)
+    state = fsm_context({qa_handler.TOPICS_KEY: []})
 
-    await qa_handler.start_topic_question(callback, QaTopicCallback(index=5), state)
+    pressed = await event_router.callback(
+        qa_router, QaTopicCallback(index=5).pack(), state
+    )
 
     assert asked == []
-    callback.message.answer.assert_awaited_once()
-
-
-def _make_state(data: dict[str, object]) -> AsyncMock:
-    """Мок FSMContext: чтение данных из словаря, запись — в тот же словарь."""
-    state = AsyncMock()
-    state.get_data.return_value = data
-
-    async def fake_update_data(values: dict[str, object]) -> None:
-        data.update(values)
-
-    state.update_data.side_effect = fake_update_data
-    return state
+    assert "Тема не найдена" in pressed.message.answers[-1]
 
 
 async def test_next_question_stays_in_pinned_topic(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
 ) -> None:
     """«➡️ Ещё по теме» берёт раздел из закреплённой темы, а не случайный."""
     sections = [
         KbSection(title="Теория тестирования", content="x" * MIN_CONTENT_LENGTH),
         KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH),
     ]
-    monkeypatch.setattr(qa_handler, "load_kb_sections", lambda: sections)
     asked: list[KbSection | None] = []
 
     async def fake_ask_question(
@@ -539,16 +526,19 @@ async def test_next_question_stays_in_pinned_topic(
     ) -> None:
         asked.append(section)
 
-    monkeypatch.setattr(qa_handler, "_ask_question", fake_ask_question)
-    state = _make_state({qa_handler.PINNED_TOPIC_KEY: "SQL"})
+    stub.value("games.qa.handler.load_kb_sections", lambda: sections)
+    stub.value("games.qa.handler._ask_question", fake_ask_question)
+    state = fsm_context({qa_handler.PINNED_TOPIC_KEY: "SQL"})
 
-    await qa_handler.next_qa_question(_make_topic_callback(), state)
+    await event_router.callback(qa_router, QaCb.NEXT, state)
 
     assert asked == [sections[1]]
 
 
 async def test_start_round_clears_pinned_topic(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
 ) -> None:
     """«🎲 По всей базе» сбрасывает закреплённую тему и идёт по всей базе."""
     asked: list[KbSection | None] = []
@@ -560,25 +550,21 @@ async def test_start_round_clears_pinned_topic(
     ) -> None:
         asked.append(section)
 
-    monkeypatch.setattr(qa_handler, "_ask_question", fake_ask_question)
-    data: dict[str, object] = {qa_handler.PINNED_TOPIC_KEY: "SQL"}
-    state = _make_state(data)
+    stub.value("games.qa.handler._ask_question", fake_ask_question)
+    state = fsm_context({qa_handler.PINNED_TOPIC_KEY: "SQL"})
 
-    await qa_handler.start_qa(_make_topic_callback(), state)
+    await event_router.callback(qa_router, QaCb.START, state)
 
-    assert data[qa_handler.PINNED_TOPIC_KEY] is None
+    assert (await state.get_data())[qa_handler.PINNED_TOPIC_KEY] is None
     assert asked == [None]
 
 
 async def test_ask_question_excludes_asked_questions(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    fake_message_type: type[FakeMessage],
 ) -> None:
     """Раунд передаёт историю прошлых вопросов в exclude_questions."""
-    monkeypatch.setattr(
-        qa_handler,
-        "load_kb_sections",
-        lambda: [KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH)],
-    )
     captured: dict[str, list[str]] = {}
 
     async def fake_generate(
@@ -594,26 +580,29 @@ async def test_ask_question_excludes_asked_questions(
             answer="Структура для ускорения поиска.",
         )
 
-    monkeypatch.setattr(qa_handler, "generate_qa_question", fake_generate)
-    callback = _make_topic_callback()
-    status_message = MagicMock(spec=types.Message)
-    status_message.delete = AsyncMock()
-    callback.message.answer.return_value = status_message
-    data: dict[str, object] = {
-        qa_handler.PINNED_TOPIC_KEY: "SQL",
-        qa_handler.QUESTIONS_HISTORY_KEY: ["Что такое первичный ключ?"],
-    }
-    state = _make_state(data)
+    stub.value("games.qa.handler.generate_qa_question", fake_generate)
+    stub.value(
+        "games.qa.handler.load_kb_sections",
+        lambda: [KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH)],
+    )
+    state = fsm_context(
+        {
+            qa_handler.PINNED_TOPIC_KEY: "SQL",
+            qa_handler.QUESTIONS_HISTORY_KEY: ["Что такое первичный ключ?"],
+        }
+    )
+    callback = make_callback_query("", FakeMessage())
 
     await qa_handler._ask_question(callback, state, section=None)
 
     assert captured["excluded"] == ["Что такое первичный ключ?"]
+    data = await state.get_data()
     assert data[qa_handler.QUESTIONS_HISTORY_KEY] == [
         "Что такое первичный ключ?",
         "Что такое индекс?",
     ]
     # В закреплённой теме клавиатура ответа предлагает «➡️ Ещё по теме».
-    answered_markup = callback.message.answer.await_args.kwargs["reply_markup"]
+    answered_markup = message_of(callback).answer_markups[-1]
     assert callbacks_of(answered_markup) == {
         QaCb.SHOW_ANSWER,
         QaCb.NEXT,

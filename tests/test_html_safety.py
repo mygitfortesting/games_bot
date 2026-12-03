@@ -2,24 +2,37 @@
 
 Раньше такие сообщения роняли отправку с ``TelegramBadRequest: can't parse
 entities`` — в SQL-условиях и формулировках встречаются ``a < b`` и ``id <> 0``.
+Здесь только проверка экранирования рендера: сценарии идут через общие
+фикстуры ``event_router`` / ``fsm_state`` и хелперы из ``helpers``.
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import Any
 
-from aiogram import types
+import pytest
+from aiogram import Router
+from aiogram.fsm.context import FSMContext
+from helpers import (
+    EventRouter,
+    FsmContextFactory,
+    Stubber,
+)
 
 from games.common import safe_html_with_code
 from games.courage.ai import CourageFeedback
-from games.courage.handler import check_courage_answer
+from games.courage.handler import CourageStates, courage_router
 from games.echo.ai import EchoRound
-from games.echo.handler import start_echo
+from games.echo.handler import echo_router
+from games.echo.keyboards import EchoCb
 from games.fort.ai import FortRound
-from games.fort.handler import give_up_fort, start_fort
+from games.fort.handler import FortStates, fort_router
+from games.fort.keyboards import FortCb
 from games.mozgoboynya.ai import MozgRound
 from games.mozgoboynya.handler import _round_text as mozg_round_text
-from games.mozgoboynya.handler import start_mozg
+from games.mozgoboynya.handler import mozg_router
+from games.mozgoboynya.keyboards import MozgCb
 from games.riddle.ai import RiddleRound
-from games.riddle.handler import start_riddle
+from games.riddle.handler import riddle_router
+from games.riddle.keyboards import RiddleCb
 from games.truth.ai import TruthRound
 from games.truth.handler import _round_text as truth_round_text
 
@@ -28,66 +41,145 @@ TRICKY = "если a < b и id <> 0"
 ESCAPED = "a &lt; b и id &lt;&gt; 0"
 
 
-def _callback() -> MagicMock:
-    """Мок CallbackQuery: сообщение с асинхронным ``answer`` и статусной плашкой."""
-    callback = MagicMock(spec=types.CallbackQuery)
-    callback.answer = AsyncMock()
-    callback.message = MagicMock(spec=types.Message)
-    status = MagicMock(spec=types.Message)
-    status.delete = AsyncMock()
-    callback.message.answer = AsyncMock(return_value=status)
-    return callback
+def test_llm_tags_are_escaped_not_rendered() -> None:
+    """HTML-теги из текста модели не превращаются в разметку внутри игр."""
+    rendered = safe_html_with_code("<b>жирный</b> a < b")
+
+    assert "&lt;b&gt;" in rendered
+    assert "a &lt; b" in rendered
 
 
-def _state() -> AsyncMock:
-    """Мок FSMContext с пустыми данными и асинхронным ``get_data``."""
-    state = AsyncMock()
-    state.get_data.return_value = {}
-    return state
+# ---------------------------------------------------------------------------
+# Экран раунда: генератор подменён, проверяется текст сообщения игроку
+# ---------------------------------------------------------------------------
+
+ROUND_GENERATE = "games.fort.handler.generate_fort_riddle"
+RIDDLE_GENERATE = "games.riddle.handler.generate_riddle"
+MOZG_GENERATE = "games.mozgoboynya.handler.generate_mozg_round"
+ECHO_GENERATE = "games.echo.handler.generate_echo_round"
 
 
-async def test_fort_round_escapes_riddle() -> None:
-    """Загадка Старца Фура с `<` / `>` экранируется при показе раунда."""
-    round_data = FortRound(riddle=TRICKY, answer="Ответ")
-    callback = _callback()
+@pytest.mark.parametrize(
+    ("router", "generate", "round_data", "signal", "expected"),
+    [
+        pytest.param(
+            fort_router,
+            ROUND_GENERATE,
+            FortRound(riddle=TRICKY, answer="Ответ"),
+            FortCb.START,
+            1,
+            id="fort-riddle",
+        ),
+        pytest.param(
+            riddle_router,
+            RIDDLE_GENERATE,
+            RiddleRound(title="Дело", question=TRICKY, answer="Ответ"),
+            RiddleCb.START,
+            1,
+            id="riddle-question",
+        ),
+        pytest.param(
+            mozg_router,
+            MOZG_GENERATE,
+            MozgRound(category="c", question=TRICKY, answer="o"),
+            MozgCb.START,
+            1,
+            id="mozg-question",
+        ),
+    ],
+)
+async def test_round_screen_escapes_llm_text(
+    router: Router,
+    generate: str,
+    round_data: Any,
+    signal: str,
+    expected: int,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
+    """Текст LLM экранируется при показе раунда (счётчик вхождений)."""
+    stub.async_function(generate, result=round_data)
 
-    with patch(
-        "games.fort.handler.generate_fort_riddle",
-        new_callable=AsyncMock,
-        return_value=round_data,
-    ):
-        await start_fort(callback, _state())
+    pressed = await event_router.callback(router, signal, fsm_state)
 
-    text: str = callback.message.answer.await_args.args[0]
+    text = pressed.message.answers[-1]
     assert ESCAPED in text
+    assert text.count(ESCAPED) == expected
 
 
-async def test_fort_give_up_escapes_answer() -> None:
+async def test_echo_round_text_escapes_llm_fields(
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
+    """Реплики, варианты и разбор «Эха» экранируются при показе раунда."""
+    stub.async_function(
+        ECHO_GENERATE,
+        result=EchoRound(
+            phrases=[TRICKY],
+            options=[TRICKY],
+            correct_index=0,
+            explanation=TRICKY,
+        ),
+    )
+
+    pressed = await event_router.callback(echo_router, EchoCb.START, fsm_state)
+
+    # Реплика персонажа и вариант ответа уже экранированы в самом раунде.
+    assert pressed.message.answers[-1].count(ESCAPED) == 2
+
+
+async def test_fort_give_up_escapes_answer(
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+) -> None:
     """Каноническая разгадка Фура экранируется и на экране сдачи."""
-    callback = _callback()
-    state = _state()
-    state.get_data.return_value = {"fort_round": {"riddle": "r", "answer": TRICKY}}
+    state = fsm_context(
+        {"fort_round": {"riddle": "r", "answer": TRICKY}}, FortStates.solving
+    )
 
-    await give_up_fort(callback, state)
+    pressed = await event_router.callback(fort_router, FortCb.GIVE_UP, state)
 
-    text: str = callback.message.answer.await_args.args[0]
-    assert ESCAPED in text
+    assert ESCAPED in pressed.message.answers[-1]
 
 
-async def test_riddle_round_escapes_question() -> None:
-    """Вопрос детективной загадки с `<` / `>` экранируется."""
-    round_data = RiddleRound(title="Дело", question=TRICKY, answer="Ответ")
-    callback = _callback()
+async def test_courage_feedback_escapes_llm_fields(
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Разбор и пример супервизора «Тренажёра смелости» экранируются."""
+    state = fsm_context(
+        {
+            "courage_round": {
+                "client_phrase": TRICKY,
+                "hidden_contradiction": TRICKY,
+                "constraint": "c",
+                "task": "t",
+            }
+        },
+        CourageStates.waiting_reply,
+    )
+    stub.async_function(
+        "games.courage.handler.evaluate_courage_reply",
+        result=CourageFeedback(
+            unexpectedness=7,
+            contradiction_hit=8,
+            contact_dosage=6,
+            review=TRICKY,
+            example_reply=TRICKY,
+        ),
+    )
 
-    with patch(
-        "games.riddle.handler.generate_riddle",
-        new_callable=AsyncMock,
-        return_value=round_data,
-    ):
-        await start_riddle(callback, _state())
+    message = await event_router.message(courage_router, "мой ответ", state)
 
-    text: str = callback.message.answer.await_args.args[0]
-    assert ESCAPED in text
+    assert message.answers[-1].count(ESCAPED) == 3
+
+
+# ---------------------------------------------------------------------------
+# Сборка текста раунда без роутера: только функции рендера
+# ---------------------------------------------------------------------------
 
 
 def test_mozg_round_text_escapes_question() -> None:
@@ -95,22 +187,6 @@ def test_mozg_round_text_escapes_question() -> None:
     text = mozg_round_text(MozgRound(category=TRICKY, question=TRICKY, answer="o"))
 
     assert text.count(ESCAPED) == 2
-
-
-async def test_mozg_round_escapes_question_through_handler() -> None:
-    """Старт раунда «Мозгобойни» отправляет экранированный текст."""
-    round_data = MozgRound(category="c", question=TRICKY, answer="o")
-    callback = _callback()
-
-    with patch(
-        "games.mozgoboynya.handler.generate_mozg_round",
-        new_callable=AsyncMock,
-        return_value=round_data,
-    ):
-        await start_mozg(callback, _state())
-
-    text: str = callback.message.answer.await_args.args[0]
-    assert ESCAPED in text
 
 
 def test_truth_round_text_escapes_statement() -> None:
@@ -122,65 +198,3 @@ def test_truth_round_text_escapes_statement() -> None:
     text = truth_round_text("🎬 Кино", round_data)
 
     assert ESCAPED in text
-
-
-def test_llm_tags_are_escaped_not_rendered() -> None:
-    """HTML-теги из текста модели не превращаются в разметку внутри игр."""
-    rendered = safe_html_with_code("<b>жирный</b> a < b")
-    assert "&lt;b&gt;" in rendered
-    assert "a &lt; b" in rendered
-
-
-async def test_echo_round_text_escapes_llm_fields() -> None:
-    """Реплики, варианты и разбор «Эха» экранируются при показе раунда."""
-    callback = _callback()
-    with patch(
-        "games.echo.handler.generate_echo_round",
-        new_callable=AsyncMock,
-        return_value=EchoRound(
-            phrases=[TRICKY],
-            options=[TRICKY],
-            correct_index=0,
-            explanation=TRICKY,
-        ),
-    ):
-        await start_echo(callback, _state())
-
-    # Первый answer — статусная плашка, последний — сам раунд.
-    text: str = callback.message.answer.await_args.args[0]
-    # Реплика персонажа и вариант ответа уже экранированы в самом раунде.
-    assert text.count(ESCAPED) == 2
-
-
-async def test_courage_feedback_escapes_llm_fields() -> None:
-    """Разбор и пример супервизора «Тренажёра смелости» экранируются."""
-    message = MagicMock(spec=types.Message)
-    message.text = "мой ответ"
-    status = MagicMock(spec=types.Message)
-    status.delete = AsyncMock()
-    message.answer = AsyncMock(return_value=status)
-    state = _state()
-    state.get_data.return_value = {
-        "courage_round": {
-            "client_phrase": TRICKY,
-            "hidden_contradiction": TRICKY,
-            "constraint": "c",
-            "task": "t",
-        }
-    }
-
-    with patch(
-        "games.courage.handler.evaluate_courage_reply",
-        new_callable=AsyncMock,
-        return_value=CourageFeedback(
-            unexpectedness=7,
-            contradiction_hit=8,
-            contact_dosage=6,
-            review=TRICKY,
-            example_reply=TRICKY,
-        ),
-    ):
-        await check_courage_answer(message, state)
-
-    text: str = message.answer.await_args.args[0]
-    assert text.count(ESCAPED) == 3

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import openai
 import pytest
-from conftest import FakeAiInstaller
+from helpers import FakeAiInstaller
 
 from games.courage.ai import (
     CourageFeedback,

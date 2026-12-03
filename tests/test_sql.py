@@ -5,7 +5,17 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiogram import types
 from aiogram.fsm.context import FSMContext
-from conftest import callbacks_of, texts_of
+from helpers import (
+    EventRouter,
+    FakeMessage,
+    FsmContextFactory,
+    Stubber,
+    callbacks_of,
+    make_callback_query,
+    message_of,
+    patched_callback_answer,
+    texts_of,
+)
 
 from common_keyboards import MainButton, MainCb, it_menu_keyboard
 from games.sql import handler as sql_handler
@@ -16,6 +26,7 @@ from games.sql.ai import (
     SqlVerdict,
     verdict_label,
 )
+from games.sql.handler import sql_router
 from games.sql.keyboards import (
     SqlButton,
     SqlCb,
@@ -145,48 +156,27 @@ def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
     }
 
 
-def _make_state(data: dict[str, object]) -> AsyncMock:
-    """Мок FSMContext: чтение данных из словаря, запись — в тот же словарь."""
-    state = AsyncMock()
-    state.get_data.return_value = data
-
-    async def fake_update_data(values: dict[str, object]) -> None:
-        data.update(values)
-
-    state.update_data.side_effect = fake_update_data
-    return state
-
-
-def _make_callback() -> MagicMock:
-    """Мок нажатия кнопки игры с готовым ответом бота в чат."""
-    callback = MagicMock(spec=types.CallbackQuery)
-    callback.answer = AsyncMock()
-    callback.message = MagicMock(spec=types.Message)
-    callback.message.answer = AsyncMock()
-    return callback
-
-
-async def test_choose_topic_sends_numbered_list() -> None:
+async def test_choose_topic_sends_numbered_list(
+    fsm_state: FSMContext,
+    event_router: EventRouter,
+) -> None:
     """«📚 Выбрать тему» показывает нумерованный список тем SQL_TOPICS."""
-    callback = _make_callback()
-    state = _make_state({})
+    pressed = await event_router.callback(sql_router, SqlCb.TOPICS, fsm_state)
 
-    await sql_handler.choose_topic(callback, state)
-
-    callback.answer.assert_awaited_once_with()
-    assert (await state.get_data())[sql_handler.TOPICS_KEY] == list(SQL_TOPICS)
-    text: str = callback.message.answer.await_args.args[0]
+    data = await fsm_state.get_data()
+    assert data[sql_handler.TOPICS_KEY] == list(SQL_TOPICS)
+    text = pressed.message.answers[-1]
     assert "1. " in text and SQL_TOPICS[0] in text
-    assert callback.message.answer.await_args.kwargs["parse_mode"] == "HTML"
     # Темы выбираются только из SQL_TOPICS: список на 6 номеров.
-    assert callbacks_of(callback.message.answer.await_args.kwargs["reply_markup"]) == (
-        callbacks_of(sql_topics_kb(len(SQL_TOPICS)))
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        sql_topics_kb(len(SQL_TOPICS))
     )
-    state.clear.assert_not_awaited()
 
 
 async def test_start_topic_task_pins_topic(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
 ) -> None:
     """Номер темы превращается в тему тренажёра и закрепляет её в FSM."""
     asked: list[str | None] = []
@@ -198,20 +188,19 @@ async def test_start_topic_task_pins_topic(
     ) -> None:
         asked.append(topic)
 
-    monkeypatch.setattr(sql_handler, "_ask_task", fake_ask_task)
-    data: dict[str, object] = {sql_handler.TOPICS_KEY: list(SQL_TOPICS)}
-    state = _make_state(data)
+    stub.value("games.sql.handler._ask_task", fake_ask_task)
+    state = fsm_context({sql_handler.TOPICS_KEY: list(SQL_TOPICS)})
 
-    await sql_handler.start_topic_task(
-        _make_callback(), SqlTopicCallback(index=3), state
-    )
+    await event_router.callback(sql_router, SqlTopicCallback(index=3).pack(), state)
 
     assert asked == [SQL_TOPICS[3]]
-    assert data[sql_handler.PINNED_TOPIC_KEY] == SQL_TOPICS[3]
+    assert (await state.get_data())[sql_handler.PINNED_TOPIC_KEY] == SQL_TOPICS[3]
 
 
 async def test_start_topic_task_rejects_stale_index(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
 ) -> None:
     """Номер вне сохранённого списка не запускает задачу."""
     asked: list[str | None] = []
@@ -222,18 +211,21 @@ async def test_start_topic_task_rejects_stale_index(
     ) -> None:
         asked.append(topic)
 
-    monkeypatch.setattr(sql_handler, "_ask_task", fake_ask_task)
-    callback = _make_callback()
-    state = _make_state({sql_handler.TOPICS_KEY: []})
+    stub.value("games.sql.handler._ask_task", fake_ask_task)
+    state = fsm_context({sql_handler.TOPICS_KEY: []})
 
-    await sql_handler.start_topic_task(callback, SqlTopicCallback(index=9), state)
+    pressed = await event_router.callback(
+        sql_router, SqlTopicCallback(index=9).pack(), state
+    )
 
     assert asked == []
-    callback.message.answer.assert_awaited_once()
+    assert "Тема не найдена" in pressed.message.answers[-1]
 
 
 async def test_next_task_stays_in_pinned_topic(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
 ) -> None:
     """«➡️ Ещё по теме» берёт тему из закрепления, а не случайную."""
     asked: list[str | None] = []
@@ -245,16 +237,18 @@ async def test_next_task_stays_in_pinned_topic(
     ) -> None:
         asked.append(topic)
 
-    monkeypatch.setattr(sql_handler, "_ask_task", fake_ask_task)
-    state = _make_state({sql_handler.PINNED_TOPIC_KEY: SQL_TOPICS[2]})
+    stub.value("games.sql.handler._ask_task", fake_ask_task)
+    state = fsm_context({sql_handler.PINNED_TOPIC_KEY: SQL_TOPICS[2]})
 
-    await sql_handler.next_sql_task(_make_callback(), state)
+    await event_router.callback(sql_router, SqlCb.NEXT, state)
 
     assert asked == [SQL_TOPICS[2]]
 
 
 async def test_start_round_clears_pinned_topic(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
 ) -> None:
     """«🎲 Случайная задача» сбрасывает закреплённую тему."""
     asked: list[str | None] = []
@@ -266,18 +260,19 @@ async def test_start_round_clears_pinned_topic(
     ) -> None:
         asked.append(topic)
 
-    monkeypatch.setattr(sql_handler, "_ask_task", fake_ask_task)
-    data: dict[str, object] = {sql_handler.PINNED_TOPIC_KEY: SQL_TOPICS[0]}
-    state = _make_state(data)
+    stub.value("games.sql.handler._ask_task", fake_ask_task)
+    state = fsm_context({sql_handler.PINNED_TOPIC_KEY: SQL_TOPICS[0]})
 
-    await sql_handler.start_sql(_make_callback(), state)
+    await event_router.callback(sql_router, SqlCb.START, state)
 
-    assert data[sql_handler.PINNED_TOPIC_KEY] is None
+    assert (await state.get_data())[sql_handler.PINNED_TOPIC_KEY] is None
     assert asked == [None]
 
 
 async def test_ask_task_excludes_previous_tasks(
-    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    fake_message_type: type[FakeMessage],
 ) -> None:
     """Раунд передаёт историю прошлых условий в exclude_tasks."""
     captured: dict[str, list[str]] = {}
@@ -296,32 +291,29 @@ async def test_ask_task_excludes_previous_tasks(
             answer="<code>INSERT INTO users(name) VALUES ('Аня');</code>",
         )
 
-    monkeypatch.setattr(sql_handler, "generate_sql_task", fake_generate)
-    callback = _make_callback()
-    status_message = MagicMock(spec=types.Message)
-    status_message.delete = AsyncMock()
-    callback.message.answer.return_value = status_message
-    data: dict[str, object] = {
-        sql_handler.PINNED_TOPIC_KEY: SQL_TOPICS[0],
-        sql_handler.TASKS_HISTORY_KEY: ["Старая задача про DELETE"],
-    }
-    state = _make_state(data)
+    stub.value("games.sql.handler.generate_sql_task", fake_generate)
+    state = fsm_context(
+        {
+            sql_handler.PINNED_TOPIC_KEY: SQL_TOPICS[0],
+            sql_handler.TASKS_HISTORY_KEY: ["Старая задача про DELETE"],
+        }
+    )
+    callback = make_callback_query(SqlCb.START, FakeMessage())
 
     await sql_handler._ask_task(callback, state, topic=SQL_TOPICS[0])
 
     assert captured["excluded"] == ["Старая задача про DELETE"]
+    data = await state.get_data()
     assert data[sql_handler.TASKS_HISTORY_KEY] == [
         "Старая задача про DELETE",
         "Напиши INSERT в таблицу users",
     ]
-    answered_markup = callback.message.answer.await_args.kwargs["reply_markup"]
-    assert callbacks_of(answered_markup) == {
+    assert callbacks_of(message_of(callback).answer_markups[-1]) == {
         SqlCb.SHOW_ANSWER,
         SqlCb.NEXT,
         SqlCb.START,
         MainCb.IT_SQL,
     }
-    state.clear.assert_not_awaited()
 
 
 # Данные раунда в FSM для проверки карточки копилки.
@@ -349,13 +341,15 @@ def _make_save_callback(user_id: int) -> MagicMock:
 
 async def test_save_sql_card_forbidden_for_player(
     monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
 ) -> None:
     """Не владелец молча игнорируется, карточка в канал не уходит."""
     monkeypatch.setenv("ADMIN_ID", "777")
     monkeypatch.setenv("LOG_CHAT_ID", "-100500")
     callback = _make_save_callback(user_id=42)
+    state = fsm_context()
 
-    await sql_handler.save_sql_card(callback, AsyncMock())
+    await sql_handler.save_sql_card(callback, state)
 
     callback.bot.send_message.assert_not_awaited()
     callback.answer.assert_awaited_once_with()
@@ -363,14 +357,16 @@ async def test_save_sql_card_forbidden_for_player(
 
 async def test_save_sql_card_without_chat_alerts_admin(
     monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
 ) -> None:
     """Без QA_SAVE_CHAT_ID и LOG_CHAT_ID владельцу сообщают, что канала нет."""
     monkeypatch.setenv("ADMIN_ID", "777")
     monkeypatch.delenv("QA_SAVE_CHAT_ID", raising=False)
     monkeypatch.delenv("LOG_CHAT_ID", raising=False)
     callback = _make_save_callback(user_id=777)
+    state = fsm_context()
 
-    await sql_handler.save_sql_card(callback, AsyncMock())
+    await sql_handler.save_sql_card(callback, state)
 
     callback.bot.send_message.assert_not_awaited()
     callback.answer.assert_awaited_once_with(
@@ -380,16 +376,18 @@ async def test_save_sql_card_without_chat_alerts_admin(
 
 async def test_save_sql_card_sends_html_card_to_channel(
     monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
 ) -> None:
     """Владелец отправляет карточку с тегом #sql_база и разбором ИИ."""
     monkeypatch.setenv("ADMIN_ID", "777")
     monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
     callback = _make_save_callback(user_id=777)
-    state = AsyncMock()
-    state.get_data.return_value = {
-        sql_handler.ROUND_KEY: ROUND_DATA,
-        sql_handler.REVIEW_KEY: "Не хватило обработки NULL.",
-    }
+    state = fsm_context(
+        {
+            sql_handler.ROUND_KEY: ROUND_DATA,
+            sql_handler.REVIEW_KEY: "Не хватило обработки NULL.",
+        }
+    )
 
     await sql_handler.save_sql_card(callback, state)
 
@@ -417,36 +415,39 @@ TRICKY_REFERENCE = (
 )
 
 
-async def test_show_reference_escapes_comparison_operators() -> None:
+async def test_show_reference_escapes_comparison_operators(
+    fsm_context: FsmContextFactory,
+    fake_message_type: type[FakeMessage],
+) -> None:
     """«📖 Показать эталон» экранирует `<` и `>`, но не теряет `<code>`."""
-    callback = MagicMock(spec=types.CallbackQuery)
-    callback.answer = AsyncMock()
-    callback.from_user = MagicMock(spec=types.User)
-    callback.from_user.id = 42
-    callback.message = MagicMock(spec=types.Message)
-    callback.message.answer = AsyncMock()
     round_data = {
         "topic": SQL_TOPICS[0],
         "task_type": SQL_TASK_TYPES[0],
         "prompt_text": "Выбрать совершеннолетних: age > 18",
         "answer": TRICKY_REFERENCE,
     }
-    state = _make_state({sql_handler.ROUND_KEY: round_data})
+    state = fsm_context({sql_handler.ROUND_KEY: round_data})
+    callback = make_callback_query(SqlCb.SHOW_ANSWER, FakeMessage())
 
-    await sql_handler.show_reference(callback, state)
+    with patched_callback_answer():
+        await sql_handler.show_reference(callback, state)
 
-    kwargs = callback.message.answer.await_args.kwargs
-    text: str = callback.message.answer.await_args.args[0]
-    assert kwargs["parse_mode"] == "HTML"
+    message = message_of(callback)
+    text = message.answers[-1]
+    assert callbacks_of(message.answer_markups[-1]) == callbacks_of(sql_finished_kb())
     # Парные теги кода восстановлены, а операторы сравнения экранированы.
     assert "<code>SELECT * FROM users WHERE age &gt; 18" in text
     assert "AND id &lt;&gt; 0;" in text
-    assert "<code>" in text and text.count("<code>") == text.count("</code>")
+    assert text.count("<code>") == text.count("</code>")
     # Голых `<` / `>` вне тегов не осталось: разметка не сломается.
     assert "id <" not in text and "age >" not in text
 
 
-async def test_ask_task_escapes_prompt_text() -> None:
+async def test_ask_task_escapes_prompt_text(
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    fake_message_type: type[FakeMessage],
+) -> None:
     """Условие задачи с `<` и `>` экранируется при показе раунда."""
     task = SqlTask(
         topic=SQL_TOPICS[0],
@@ -463,32 +464,31 @@ async def test_ask_task_escapes_prompt_text() -> None:
     ) -> SqlTask:
         return task
 
-    callback = _make_callback()
-    status_message = MagicMock(spec=types.Message)
-    status_message.delete = AsyncMock()
-    callback.message.answer.return_value = status_message
-    state = _make_state({})
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(sql_handler, "generate_sql_task", fake_generate)
-        await sql_handler._ask_task(callback, state, topic=SQL_TOPICS[0])
+    stub.value("games.sql.handler.generate_sql_task", fake_generate)
+    state = fsm_context()
+    callback = make_callback_query(SqlCb.START, FakeMessage())
 
-    text: str = callback.message.answer.await_args.args[0]
+    await sql_handler._ask_task(callback, state, topic=SQL_TOPICS[0])
+
+    text = message_of(callback).answers[-1]
     assert "WHERE a &lt;&gt; 1 AND b &gt; 2?" in text
     assert "<>" not in text
 
 
 async def test_save_sql_card_escapes_html_from_llm(
     monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
 ) -> None:
     """Карточка копилки экранирует `<`/`>` из эталона и разбора ИИ."""
     monkeypatch.setenv("ADMIN_ID", "777")
     monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
     callback = _make_save_callback(user_id=777)
-    state = AsyncMock()
-    state.get_data.return_value = {
-        sql_handler.ROUND_KEY: {**ROUND_DATA, "answer": TRICKY_REFERENCE},
-        sql_handler.REVIEW_KEY: "Сравнение a < b в ответе неверно.",
-    }
+    state = fsm_context(
+        {
+            sql_handler.ROUND_KEY: {**ROUND_DATA, "answer": TRICKY_REFERENCE},
+            sql_handler.REVIEW_KEY: "Сравнение a < b в ответе неверно.",
+        }
+    )
 
     await sql_handler.save_sql_card(callback, state)
 

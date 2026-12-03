@@ -1,6 +1,7 @@
 """Тесты «Адвоката дьявола»: спор на FSM, три раунда и финальный разбор.
 
-Общие моки Telegram, FSM и подмена ИИ-функций живут в ``conftest.py``; здесь
+Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
+здесь
 только механика игры: ввод тезиса, раунды с ответами игрока, автозавершение
 после третьего ответа и досрочный выход по «🏁 Завершить спор».
 """
@@ -10,7 +11,7 @@ from typing import Any
 import pytest
 from aiogram import Router
 from aiogram.fsm.context import FSMContext
-from conftest import (
+from helpers import (
     EventRouter,
     FakeMessage,
     Stubber,
