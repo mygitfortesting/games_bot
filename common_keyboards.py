@@ -280,8 +280,8 @@ def it_menu_keyboard(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardM
     для всех IT-тренажёров.
     """
     builder = InlineKeyboardBuilder()
-    add_button(builder, MainButton.IT_AI_LLM)
     add_it_level_row(builder, current_level, "menu")
+    add_button(builder, MainButton.IT_AI_LLM)
     add_button(builder, MainButton.IT_QA)
     add_button(builder, MainButton.IT_SQL)
     add_button(builder, MainButton.IT_PYTHON)
@@ -289,5 +289,5 @@ def it_menu_keyboard(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardM
     add_button(builder, MainButton.IT_LINUX)
     add_button(builder, MainButton.IT_GIT)
     add_button(builder, MainButton.BACK_TO_MAIN)
-    builder.adjust(1, 3, 2, 2, 2, 1)
+    builder.adjust(3, 1, 2, 2, 2, 1)
     return builder.as_markup()
