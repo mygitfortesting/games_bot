@@ -321,6 +321,17 @@ def make_fsm_context(
     return FSMContext(storage=storage, key=storage_key)
 
 
+async def assert_history_extended(
+    state: FSMContext,
+    key: str,
+    previous: list[str],
+    item: str,
+) -> None:
+    """Проверяет, что история раундов в FSM продолжилась новым элементом."""
+    history = list((await state.get_data()).get(key) or [])
+    assert history == [*previous, item]
+
+
 class FsmContextFactory(Protocol):
     """Фабрика ``FSMContext`` с рабочим in-memory хранилищем данных."""
 

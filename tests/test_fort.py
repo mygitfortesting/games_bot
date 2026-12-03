@@ -1,9 +1,9 @@
 """Тесты «Загадок Старца Фура»: клавиатуры, генерация и проверка ответов.
 
 Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
-здесь
-только механика игры: старт загадки, сдача, верная и неверная отгадка,
-история и подпись сработавшей модели.
+здесь только механика игры: старт загадки, сдача, верная и неверная отгадка
+и история раундов. Подпись модели, удаление плашки «⏳», HTML-экранирование
+и сценарии потери FSM проверяются общими тестами на все игры.
 """
 
 from typing import Any
@@ -14,9 +14,9 @@ from aiogram.fsm.context import FSMContext
 from helpers import (
     EventRouter,
     FakeAiInstaller,
-    FakeMessage,
     FsmContextFactory,
     Stubber,
+    assert_history_extended,
     callbacks_of,
 )
 
@@ -44,7 +44,6 @@ ROUND = FortRound(
     riddle="Я иду за тобой по пятам в ясный день, но исчезаю во тьме.",
     answer="Тень.",
 )
-ROUND_PAYLOAD: dict[str, Any] = {"riddle": ROUND.riddle, "answer": ROUND.answer}
 ROUND_DATA: dict[str, Any] = {"riddle": ROUND.riddle, "answer": ROUND.answer}
 
 # Функции хендлера, которые подменяются в сценариях FSM.
@@ -77,42 +76,34 @@ def test_fort_keyboards() -> None:
     }
 
 
-def test_fort_button_has_no_duplicate_start_signal() -> None:
-    """Внутри FortButton нет двух кнопок с одинаковым сигналом."""
-    callbacks = [button.cb for button in FortButton]
-
-    assert len(callbacks) == len(set(callbacks))
-    assert not hasattr(FortButton, "NEXT")
-
-
 # ---------------------------------------------------------------------------
 # 2. Генерация и проверка через ИИ
 # ---------------------------------------------------------------------------
 
 
-async def test_generate_fort_riddle_success(fake_ai: FakeAiInstaller) -> None:
-    """Успешная генерация образной загадки Старца Фура."""
-    client = fake_ai([ROUND_PAYLOAD])
+@pytest.mark.parametrize("payload", [ROUND_DATA], ids=["success"])
+async def test_generate_fort_riddle_parses_json(
+    payload: dict[str, Any],
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Загадка собирается из корректного JSON-ответа модели."""
+    client = fake_ai([payload])
 
     riddle = await generate_fort_riddle()
 
     assert isinstance(riddle, FortRound)
-    assert riddle.riddle == ROUND_PAYLOAD["riddle"]
-    assert riddle.answer == ROUND_PAYLOAD["answer"]
+    assert riddle.riddle == ROUND.riddle
+    assert riddle.answer == ROUND.answer
     assert len(client.calls) == 1
 
 
 async def test_generate_fort_riddle_retry(fake_ai: FakeAiInstaller) -> None:
-    """Ретрай при неполной структуре в первой попытке."""
-    good = {
-        "riddle": "Я рождаюсь от огня, но боюсь дыхания ветра.",
-        "answer": "Тень или дым.",
-    }
-    client = fake_ai([{"invalid": "data"}, good])
+    """При неполной структуре в первой попытке генерация повторяется."""
+    client = fake_ai([{"invalid": "data"}, ROUND_DATA])
 
     riddle = await generate_fort_riddle()
 
-    assert riddle.riddle == good["riddle"]
+    assert riddle.riddle == ROUND.riddle
     assert len(client.calls) == 2
 
 
@@ -129,8 +120,8 @@ async def test_check_fort_attempt_parses_verdict(
     expected: bool,
     fake_ai: FakeAiInstaller,
 ) -> None:
-    """Оценка ответа игрока парсится в FortVerdict без потери разбора."""
-    fake_ai([{"is_correct": is_correct, "reply": reply}])
+    """Оценка ответа игрока парсится в FortVerdict при стабильной temperature."""
+    client = fake_ai([{"is_correct": is_correct, "reply": reply}])
 
     verdict = await check_fort_attempt(
         round_data={"riddle": "r", "answer": "Время"},
@@ -141,13 +132,14 @@ async def test_check_fort_attempt_parses_verdict(
     assert isinstance(verdict, FortVerdict)
     assert verdict.is_correct is expected
     assert verdict.reply == reply
+    assert client.calls[0].temperature == 0.2
 
 
 async def test_generate_fort_riddle_forbids_repeats_and_is_creative(
     fake_ai: FakeAiInstaller,
 ) -> None:
     """Запрет на повтор и temperature=1.0 попадают в запрос генерации."""
-    client = fake_ai([ROUND_PAYLOAD])
+    client = fake_ai([ROUND_DATA])
 
     await generate_fort_riddle(exclude_items=["Тень", "Время"])
 
@@ -155,21 +147,6 @@ async def test_generate_fort_riddle_forbids_repeats_and_is_creative(
     assert "Тень, Время" in prompt
     assert "СТРОГИЙ ЗАПРЕТ" in prompt
     assert client.calls[0].temperature == 1.0
-
-
-async def test_check_fort_attempt_uses_low_temperature(
-    fake_ai: FakeAiInstaller,
-) -> None:
-    """Проверка ответа идёт при temperature=0.2 (стабильнее)."""
-    client = fake_ai([{"is_correct": False, "reply": "мимо"}])
-
-    await check_fort_attempt(
-        round_data={"riddle": "r", "answer": "Время"},
-        user_guess="ветер",
-        attempt_num=1,
-    )
-
-    assert client.calls[0].temperature == 0.2
 
 
 # ---------------------------------------------------------------------------
@@ -287,37 +264,8 @@ async def test_rule_fort_handler(
 
 
 # ---------------------------------------------------------------------------
-# 4. Статусная плашка, история и подпись модели
+# 4. История раундов
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "generate",
-    [
-        pytest.param({"result": ROUND}, id="success"),
-        pytest.param({"error": RuntimeError("модель недоступна")}, id="ai-error"),
-    ],
-)
-async def test_start_fort_removes_status_plate(
-    generate: dict[str, Any],
-    router: Router,
-    event_router: EventRouter,
-    stub: Stubber,
-    fsm_state: FSMContext,
-) -> None:
-    """Плашка «⏳» удаляется и при успехе, и при ошибке генерации загадки."""
-    stub.async_function(GENERATE, **generate)
-    failed = "error" in generate
-    message = FakeMessage()
-
-    if failed:
-        with pytest.raises(RuntimeError):
-            await event_router.callback(router, FortCb.START, fsm_state, message)
-    else:
-        await event_router.callback(router, FortCb.START, fsm_state, message)
-
-    assert message.deleted == 1
-    assert (await fsm_state.get_state() is None) is failed
 
 
 async def test_start_fort_passes_history_and_updates_it(
@@ -326,15 +274,13 @@ async def test_start_fort_passes_history_and_updates_it(
     stub: Stubber,
     fsm_state: FSMContext,
 ) -> None:
-    """История ответов уходит в генератор, но при старте раунда не затирается."""
+    """История загадок уходит в генератор, но при старте раунда не затирается."""
     await fsm_state.update_data({"fort_history": ["Тень", "Время"]})
-    fresh = FortRound(riddle="Загадка", answer="Эхо", model_name="primary/test-model")
+    fresh = FortRound(riddle="Загадка", answer="Эхо")
     generate = stub.async_function(GENERATE, result=fresh)
 
-    pressed = await event_router.callback(router, FortCb.START, fsm_state)
+    await event_router.callback(router, FortCb.START, fsm_state)
 
     assert generate.await_args is not None
     assert generate.await_args.kwargs["exclude_items"] == ["Тень", "Время"]
-    data = await fsm_state.get_data()
-    assert data["fort_history"] == ["Тень", "Время", "Эхо"]
-    assert "🤖 <code>primary/test-model</code>" in pressed.message.answers[-1]
+    await assert_history_extended(fsm_state, "fort_history", ["Тень", "Время"], "Эхо")

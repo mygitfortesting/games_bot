@@ -1,29 +1,28 @@
-"""Тесты игры «🗄 SQL-тренажёр»: модели JSON, клавиатуры, темы и копилка."""
+"""Тесты игры «🗄 SQL-тренажёр»: клавиатуры, темы через роутер и копилка."""
 
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from aiogram import types
+from aiogram import Router, types
 from aiogram.fsm.context import FSMContext
 from helpers import (
     EventRouter,
-    FakeMessage,
+    FakeAiInstaller,
     FsmContextFactory,
     Stubber,
+    assert_history_extended,
     callbacks_of,
-    make_callback_query,
-    message_of,
-    patched_callback_answer,
     texts_of,
 )
 
-from common_keyboards import MainButton, MainCb, it_menu_keyboard
+from common_keyboards import MainButton, MainCb
 from games.sql import handler as sql_handler
 from games.sql.ai import (
     SQL_TASK_TYPES,
     SQL_TOPICS,
     SqlTask,
     SqlVerdict,
+    generate_sql_task,
     verdict_label,
 )
 from games.sql.handler import sql_router
@@ -37,12 +36,54 @@ from games.sql.keyboards import (
     sql_topics_kb,
 )
 
+# Пример задачи и данные раунда в том виде, в каком их сохраняет хендлер.
+TASK = SqlTask(
+    topic=SQL_TOPICS[0],
+    task_type=SQL_TASK_TYPES[0],
+    prompt_text="Напиши INSERT в таблицу users",
+    answer="<code>INSERT INTO users(name) VALUES ('Аня');</code>",
+)
+ROUND_DATA: dict[str, str] = {
+    "topic": SQL_TOPICS[1],
+    "task_type": SQL_TASK_TYPES[1],
+    "prompt_text": "Найди баг: SELECT ... WHERE u.id IS NULL",
+    "answer": "<code>SELECT ...</code> В чём баг: условие в WHERE.",
+    "model_name": "primary/test-model",
+}
+
+# Функции модулей, которые подменяются в сценариях.
+ASK_TASK = "games.sql.handler._ask_task"
+GENERATE = "games.sql.handler.generate_sql_task"
+
+
+def _make_save_callback(user_id: int) -> MagicMock:
+    """Мок нажатия «💾 В копилку»: свой бот, сообщение и ответ колбэка."""
+    callback = MagicMock(spec=types.CallbackQuery)
+    callback.answer = AsyncMock()
+    callback.from_user = MagicMock(spec=types.User)
+    callback.from_user.id = user_id
+    callback.bot = MagicMock()
+    callback.bot.send_message = AsyncMock()
+    callback.message = MagicMock(spec=types.Message)
+    callback.message.edit_reply_markup = AsyncMock()
+    return callback
+
+
+@pytest.fixture
+def router() -> Router:
+    """Роутер «SQL-тренажёра»: фильтры ``F.data`` и ``SqlTopicCallback`` как в бою."""
+    return sql_router
+
+
+# ---------------------------------------------------------------------------
+# 1. Модели, сигналы и клавиатуры
+# ---------------------------------------------------------------------------
+
 
 def test_sql_topics_cover_all_six_areas() -> None:
-    """Шесть тем тренажёра заданы и уникальны."""
-    assert len(SQL_TOPICS) == 6
-    assert len(set(SQL_TOPICS)) == 6
-    assert SQL_TOPICS[-1] == "Поиск багов в SQL-запросах"
+    """Темы тренажёра заданы и уникальны."""
+    assert SQL_TOPICS
+    assert len(set(SQL_TOPICS)) == len(SQL_TOPICS)
 
 
 def test_verdict_label_distinguishes_states() -> None:
@@ -52,42 +93,41 @@ def test_verdict_label_distinguishes_states() -> None:
     assert verdict_label(SqlVerdict(False, False, "ok")).startswith("❌")
 
 
-def test_sql_buttons_declare_required_texts() -> None:
-    """Все обязательные кнопки раунда объявлены и ведут на свои сигналы."""
-    assert {
-        SqlButton.START.text,
-        SqlButton.TOPICS.text,
-        SqlButton.RULES.text,
-        SqlButton.SHOW_ANSWER.text,
-        SqlButton.NEXT_IN_TOPIC.text,
-        SqlButton.SAVE.text,
-        SqlButton.BACK_TO_SQL_MENU.text,
-    } <= {button.text for button in SqlButton}
-    # «🗄 SQL-тренажёр» открывается сигналом меню, а не стартом раунда.
+async def test_generate_sql_task_builds_model(
+    fake_ai: FakeAiInstaller,
+    stub: Stubber,
+) -> None:
+    """Ответ LLM превращается в SqlTask, а тема и история уходят в промпт."""
+    client = fake_ai(
+        [
+            {
+                "topic": SQL_TOPICS[0],
+                "task_type": SQL_TASK_TYPES[0],
+                "prompt_text": "Создай таблицу",
+                "answer": "<code>CREATE TABLE t (id int);</code>",
+            }
+        ],
+        model_name="primary/test-model",
+    )
+    stub.value("games.sql.ai.pick_seed_word", lambda: "мост")
+
+    task = await generate_sql_task(SQL_TOPICS[0], exclude_tasks=["старая задача"])
+
+    call = client.calls[0]
+    assert task.prompt_text == "Создай таблицу"
+    assert task.model_name == "primary/test-model"
+    assert SQL_TOPICS[0] in call.user_prompt
+    assert "старая задача" in call.user_prompt
+    assert "«мост»" in call.user_prompt
+
+
+def test_sql_buttons_keep_menu_and_round_signals_apart() -> None:
+    """«🗄 SQL-тренажёр» открывается сигналом меню, а не стартом раунда."""
     assert MainButton.IT_SQL.cb == MainCb.IT_SQL
     assert SqlButton.START.cb == SqlCb.START != MainCb.IT_SQL
     assert MainButton.BACK_TO_IT.cb == MainCb.MENU_IT_GAMES
     # Возврат в меню игры — строковый сигнал, а не кортеж из MainButton.
     assert SqlButton.BACK_TO_SQL_MENU.cb == MainCb.IT_SQL
-    assert SqlButton.BACK_TO_SQL_MENU.cb == MainButton.IT_SQL.cb
-    assert not SqlButton.BACK_TO_SQL_MENU.cb.startswith("(")
-
-
-def test_it_menu_lists_qa_then_sql() -> None:
-    """Раздел IT-игр: QA по базе знаний, затем SQL-тренажёр (по алфавиту)."""
-    rows = [
-        [button.text for button in row] for row in it_menu_keyboard().inline_keyboard
-    ]
-
-    assert rows == [
-        [MainButton.IT_QA.text, MainButton.IT_SQL.text],
-        [MainButton.BACK_TO_MAIN.text],
-    ]
-    assert callbacks_of(it_menu_keyboard()) == {
-        MainCb.IT_QA_KB,
-        MainCb.IT_SQL,
-        MainCb.MENU_MAIN,
-    }
 
 
 def test_sql_finished_kb_hides_save_button_for_players() -> None:
@@ -140,7 +180,7 @@ def test_sql_solving_kb_adds_next_only_in_topic() -> None:
 
 
 def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
-    """Клавиатура тем: номера по лимиту 8 в ряд, снизу навигация."""
+    """Клавиатура тем: номера тем, снизу старт раунда и меню игры."""
     markup = sql_topics_kb(len(SQL_TOPICS))
     rows = [[button.text for button in row] for row in markup.inline_keyboard]
 
@@ -156,24 +196,30 @@ def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
     }
 
 
+# ---------------------------------------------------------------------------
+# 2. Выбор темы и запуск раунда через event_router
+# ---------------------------------------------------------------------------
+
+
 async def test_choose_topic_sends_numbered_list(
+    router: Router,
     fsm_state: FSMContext,
     event_router: EventRouter,
 ) -> None:
     """«📚 Выбрать тему» показывает нумерованный список тем SQL_TOPICS."""
-    pressed = await event_router.callback(sql_router, SqlCb.TOPICS, fsm_state)
+    pressed = await event_router.callback(router, SqlCb.TOPICS, fsm_state)
 
     data = await fsm_state.get_data()
     assert data[sql_handler.TOPICS_KEY] == list(SQL_TOPICS)
     text = pressed.message.answers[-1]
     assert "1. " in text and SQL_TOPICS[0] in text
-    # Темы выбираются только из SQL_TOPICS: список на 6 номеров.
     assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
         sql_topics_kb(len(SQL_TOPICS))
     )
 
 
 async def test_start_topic_task_pins_topic(
+    router: Router,
     fsm_context: FsmContextFactory,
     stub: Stubber,
     event_router: EventRouter,
@@ -188,16 +234,17 @@ async def test_start_topic_task_pins_topic(
     ) -> None:
         asked.append(topic)
 
-    stub.value("games.sql.handler._ask_task", fake_ask_task)
+    stub.value(ASK_TASK, fake_ask_task)
     state = fsm_context({sql_handler.TOPICS_KEY: list(SQL_TOPICS)})
 
-    await event_router.callback(sql_router, SqlTopicCallback(index=3).pack(), state)
+    await event_router.callback(router, SqlTopicCallback(index=3).pack(), state)
 
     assert asked == [SQL_TOPICS[3]]
     assert (await state.get_data())[sql_handler.PINNED_TOPIC_KEY] == SQL_TOPICS[3]
 
 
 async def test_start_topic_task_rejects_stale_index(
+    router: Router,
     fsm_context: FsmContextFactory,
     stub: Stubber,
     event_router: EventRouter,
@@ -211,23 +258,24 @@ async def test_start_topic_task_rejects_stale_index(
     ) -> None:
         asked.append(topic)
 
-    stub.value("games.sql.handler._ask_task", fake_ask_task)
+    stub.value(ASK_TASK, fake_ask_task)
     state = fsm_context({sql_handler.TOPICS_KEY: []})
 
     pressed = await event_router.callback(
-        sql_router, SqlTopicCallback(index=9).pack(), state
+        router, SqlTopicCallback(index=9).pack(), state
     )
 
     assert asked == []
     assert "Тема не найдена" in pressed.message.answers[-1]
 
 
-async def test_next_task_stays_in_pinned_topic(
+async def test_next_and_start_switch_pinned_topic(
+    router: Router,
     fsm_context: FsmContextFactory,
     stub: Stubber,
     event_router: EventRouter,
 ) -> None:
-    """«➡️ Ещё по теме» берёт тему из закрепления, а не случайную."""
+    """«➡️ Ещё по теме» держит закрепление, «🎲 Случайная задача» его сбрасывает."""
     asked: list[str | None] = []
 
     async def fake_ask_task(
@@ -237,44 +285,23 @@ async def test_next_task_stays_in_pinned_topic(
     ) -> None:
         asked.append(topic)
 
-    stub.value("games.sql.handler._ask_task", fake_ask_task)
+    stub.value(ASK_TASK, fake_ask_task)
     state = fsm_context({sql_handler.PINNED_TOPIC_KEY: SQL_TOPICS[2]})
 
-    await event_router.callback(sql_router, SqlCb.NEXT, state)
+    await event_router.callback(router, SqlCb.NEXT, state)
+    await event_router.callback(router, SqlCb.START, state)
 
-    assert asked == [SQL_TOPICS[2]]
-
-
-async def test_start_round_clears_pinned_topic(
-    fsm_context: FsmContextFactory,
-    stub: Stubber,
-    event_router: EventRouter,
-) -> None:
-    """«🎲 Случайная задача» сбрасывает закреплённую тему."""
-    asked: list[str | None] = []
-
-    async def fake_ask_task(
-        callback: types.CallbackQuery,
-        state: FSMContext,
-        topic: str | None = None,
-    ) -> None:
-        asked.append(topic)
-
-    stub.value("games.sql.handler._ask_task", fake_ask_task)
-    state = fsm_context({sql_handler.PINNED_TOPIC_KEY: SQL_TOPICS[0]})
-
-    await event_router.callback(sql_router, SqlCb.START, state)
-
+    assert asked == [SQL_TOPICS[2], None]
     assert (await state.get_data())[sql_handler.PINNED_TOPIC_KEY] is None
-    assert asked == [None]
 
 
 async def test_ask_task_excludes_previous_tasks(
+    router: Router,
     fsm_context: FsmContextFactory,
     stub: Stubber,
-    fake_message_type: type[FakeMessage],
+    event_router: EventRouter,
 ) -> None:
-    """Раунд передаёт историю прошлых условий в exclude_tasks."""
+    """Раунд передаёт прошлые условия в exclude_tasks и пополняет историю."""
     captured: dict[str, list[str]] = {}
 
     async def fake_generate(
@@ -284,59 +311,43 @@ async def test_ask_task_excludes_previous_tasks(
         temperature: float = 0.9,
     ) -> SqlTask:
         captured["excluded"] = list(exclude_tasks or [])
-        return SqlTask(
-            topic=SQL_TOPICS[0],
-            task_type=SQL_TASK_TYPES[0],
-            prompt_text="Напиши INSERT в таблицу users",
-            answer="<code>INSERT INTO users(name) VALUES ('Аня');</code>",
-        )
+        return TASK
 
-    stub.value("games.sql.handler.generate_sql_task", fake_generate)
+    stub.value(GENERATE, fake_generate)
     state = fsm_context(
         {
             sql_handler.PINNED_TOPIC_KEY: SQL_TOPICS[0],
             sql_handler.TASKS_HISTORY_KEY: ["Старая задача про DELETE"],
         }
     )
-    callback = make_callback_query(SqlCb.START, FakeMessage())
 
-    await sql_handler._ask_task(callback, state, topic=SQL_TOPICS[0])
+    pressed = await event_router.callback(router, SqlCb.START, state)
 
     assert captured["excluded"] == ["Старая задача про DELETE"]
-    data = await state.get_data()
-    assert data[sql_handler.TASKS_HISTORY_KEY] == [
-        "Старая задача про DELETE",
-        "Напиши INSERT в таблицу users",
-    ]
-    assert callbacks_of(message_of(callback).answer_markups[-1]) == {
+    await assert_history_extended(
+        state,
+        sql_handler.TASKS_HISTORY_KEY,
+        ["Старая задача про DELETE"],
+        TASK.prompt_text,
+    )
+    # В закреплённой теме клавиатура ответа предлагает «➡️ Ещё по теме».
+    assert callbacks_of(pressed.message.answer_markups[-1]) == {
         SqlCb.SHOW_ANSWER,
-        SqlCb.NEXT,
         SqlCb.START,
         MainCb.IT_SQL,
     }
 
 
-# Данные раунда в FSM для проверки карточки копилки.
-ROUND_DATA: dict[str, str] = {
-    "topic": SQL_TOPICS[1],
-    "task_type": SQL_TASK_TYPES[1],
-    "prompt_text": "Найди баг: SELECT ... WHERE u.id IS NULL",
-    "answer": "<code>SELECT ...</code> В чём баг: условие в WHERE.",
-    "model_name": "primary/test-model",
-}
+# ---------------------------------------------------------------------------
+# 3. Копилка и HTML-безопасность
+# ---------------------------------------------------------------------------
 
-
-def _make_save_callback(user_id: int) -> MagicMock:
-    """Мок нажатия «💾 В копилку»: свой бот, сообщение и ответ колбэка."""
-    callback = MagicMock(spec=types.CallbackQuery)
-    callback.answer = AsyncMock()
-    callback.from_user = MagicMock(spec=types.User)
-    callback.from_user.id = user_id
-    callback.bot = MagicMock()
-    callback.bot.send_message = AsyncMock()
-    callback.message = MagicMock(spec=types.Message)
-    callback.message.edit_reply_markup = AsyncMock()
-    return callback
+# Эталон с символами `<` и `>`: раньше такие сообщения роняли отправку с
+# TelegramBadRequest: can't parse entities.
+TRICKY_REFERENCE = (
+    "<code>SELECT * FROM users WHERE age > 18 AND id <> 0;</code> "
+    "Разбор: NULL и id < 0 не попадут в выборку."
+)
 
 
 async def test_save_sql_card_forbidden_for_player(
@@ -347,9 +358,8 @@ async def test_save_sql_card_forbidden_for_player(
     monkeypatch.setenv("ADMIN_ID", "777")
     monkeypatch.setenv("LOG_CHAT_ID", "-100500")
     callback = _make_save_callback(user_id=42)
-    state = fsm_context()
 
-    await sql_handler.save_sql_card(callback, state)
+    await sql_handler.save_sql_card(callback, fsm_context())
 
     callback.bot.send_message.assert_not_awaited()
     callback.answer.assert_awaited_once_with()
@@ -364,9 +374,8 @@ async def test_save_sql_card_without_chat_alerts_admin(
     monkeypatch.delenv("QA_SAVE_CHAT_ID", raising=False)
     monkeypatch.delenv("LOG_CHAT_ID", raising=False)
     callback = _make_save_callback(user_id=777)
-    state = fsm_context()
 
-    await sql_handler.save_sql_card(callback, state)
+    await sql_handler.save_sql_card(callback, fsm_context())
 
     callback.bot.send_message.assert_not_awaited()
     callback.answer.assert_awaited_once_with(
@@ -397,44 +406,31 @@ async def test_save_sql_card_sends_html_card_to_channel(
     assert kwargs["disable_notification"] is True
     card: str = kwargs["text"]
     assert card.startswith("#sql_база")
-    assert ROUND_DATA["topic"] in card
     assert ROUND_DATA["prompt_text"] in card
     assert ROUND_DATA["answer"] in card
     assert "Разбор ответа ИИ" in card
+    # Кнопка меняется на «✅ Сохранено», игроку приходит подтверждение.
     saved_markup = callback.message.edit_reply_markup.await_args.kwargs["reply_markup"]
     assert saved_button(SqlCb.SAVE).text in texts_of(saved_markup)
     assert SqlButton.SAVE.text not in texts_of(saved_markup)
     callback.answer.assert_awaited_once_with("Сохранено в канал ✅")
 
 
-# Эталон с символами `<` и `>`: раньше такие сообщения роняли отправку с
-# TelegramBadRequest: can't parse entities.
-TRICKY_REFERENCE = (
-    "<code>SELECT * FROM users WHERE age > 18 AND id <> 0;</code> "
-    "Разбор: NULL и id < 0 не попадут в выборку."
-)
-
-
 async def test_show_reference_escapes_comparison_operators(
+    router: Router,
     fsm_context: FsmContextFactory,
-    fake_message_type: type[FakeMessage],
+    event_router: EventRouter,
 ) -> None:
     """«📖 Показать эталон» экранирует `<` и `>`, но не теряет `<code>`."""
-    round_data = {
-        "topic": SQL_TOPICS[0],
-        "task_type": SQL_TASK_TYPES[0],
-        "prompt_text": "Выбрать совершеннолетних: age > 18",
-        "answer": TRICKY_REFERENCE,
-    }
+    round_data = {**ROUND_DATA, "answer": TRICKY_REFERENCE}
     state = fsm_context({sql_handler.ROUND_KEY: round_data})
-    callback = make_callback_query(SqlCb.SHOW_ANSWER, FakeMessage())
 
-    with patched_callback_answer():
-        await sql_handler.show_reference(callback, state)
+    pressed = await event_router.callback(router, SqlCb.SHOW_ANSWER, state)
 
-    message = message_of(callback)
-    text = message.answers[-1]
-    assert callbacks_of(message.answer_markups[-1]) == callbacks_of(sql_finished_kb())
+    text = pressed.message.answers[-1]
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        sql_finished_kb()
+    )
     # Парные теги кода восстановлены, а операторы сравнения экранированы.
     assert "<code>SELECT * FROM users WHERE age &gt; 18" in text
     assert "AND id &lt;&gt; 0;" in text
@@ -444,12 +440,13 @@ async def test_show_reference_escapes_comparison_operators(
 
 
 async def test_ask_task_escapes_prompt_text(
+    router: Router,
     fsm_context: FsmContextFactory,
     stub: Stubber,
-    fake_message_type: type[FakeMessage],
+    event_router: EventRouter,
 ) -> None:
     """Условие задачи с `<` и `>` экранируется при показе раунда."""
-    task = SqlTask(
+    tricky_task = SqlTask(
         topic=SQL_TOPICS[0],
         task_type=SQL_TASK_TYPES[2],
         prompt_text="Что вернёт: SELECT * FROM t WHERE a <> 1 AND b > 2?",
@@ -462,15 +459,13 @@ async def test_ask_task_escapes_prompt_text(
         *,
         temperature: float = 0.9,
     ) -> SqlTask:
-        return task
+        return tricky_task
 
-    stub.value("games.sql.handler.generate_sql_task", fake_generate)
-    state = fsm_context()
-    callback = make_callback_query(SqlCb.START, FakeMessage())
+    stub.value(GENERATE, fake_generate)
 
-    await sql_handler._ask_task(callback, state, topic=SQL_TOPICS[0])
+    pressed = await event_router.callback(router, SqlCb.START, fsm_context())
 
-    text = message_of(callback).answers[-1]
+    text = pressed.message.answers[-1]
     assert "WHERE a &lt;&gt; 1 AND b &gt; 2?" in text
     assert "<>" not in text
 

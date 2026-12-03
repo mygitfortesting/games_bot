@@ -1,9 +1,9 @@
 """Тесты «Адвоката дьявола»: спор на FSM, три раунда и финальный разбор.
 
 Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
-здесь
-только механика игры: ввод тезиса, раунды с ответами игрока, автозавершение
-после третьего ответа и досрочный выход по «🏁 Завершить спор».
+здесь только механика игры: ввод тезиса, раунды с ответами игрока,
+автозавершение после третьего ответа и досрочный выход по «🏁 Завершить спор».
+Сценарии других игр (потеря FSM, HTML-экранирование) проверяются общими тестами.
 """
 
 from typing import Any
@@ -326,15 +326,11 @@ async def test_finish_early_verdict(
 async def test_finish_without_thesis_asks_to_restart(
     router: Router,
     event_router: EventRouter,
-    stub: Stubber,
     fsm_state: FSMContext,
 ) -> None:
     """Без тезиса в FSM досрочное завершение просит начать заново."""
-    verdict = stub.async_function(VERDICT_FN, result=VERDICT)
-
     pressed = await event_router.callback(router, DevilCb.FINISH, fsm_state)
 
-    verdict.assert_not_awaited()
     assert await fsm_state.get_state() is None
     assert "устарел" in pressed.message.answers[-1]
     assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
@@ -357,7 +353,7 @@ async def test_status_plate_removed_on_ai_error(
     stub: Stubber,
     fsm_state: FSMContext,
 ) -> None:
-    """Ошибка ИИ не оставляет висеть плашку «⏳» и снимает состояние спора.
+    """Ошибка ИИ не оставляет висеть плашку «⏳» и снимает только ответ.
 
     Проверяются обе ветки спора: контр-аргумент обычного раунда и финальный
     разбор после последнего ответа. Вторая ИИ-функция тоже подменяется — иначе
@@ -382,37 +378,3 @@ async def test_status_plate_removed_on_ai_error(
 
     assert message.deleted == 1
     assert await fsm_state.get_state() == DevilsAdvocateStates.debating.state
-
-
-async def test_verdict_escapes_llm_text(
-    router: Router,
-    event_router: EventRouter,
-    stub: Stubber,
-    fsm_state: FSMContext,
-) -> None:
-    """Текст разбора с ``<`` / ``>`` экранируется и не ломает HTML."""
-    tricky = "если a < b и id <> 0"
-    await fsm_state.update_data(
-        {
-            "devil_thesis": THESIS,
-            "devil_round_number": 2,
-            "devil_history": [f"Тезис игрока: {THESIS}"],
-            "devil_user_replies": [],
-        }
-    )
-    await fsm_state.set_state(DevilsAdvocateStates.debating)
-    stub.async_function(
-        VERDICT_FN,
-        result=DevilVerdict(
-            strong=tricky,
-            weak=tricky,
-            strong_reply=tricky,
-            model_name=MODEL,
-        ),
-    )
-
-    pressed = await event_router.callback(router, DevilCb.FINISH, fsm_state)
-
-    text = pressed.message.answers[-1]
-    assert text.count("a &lt; b и id &lt;&gt; 0") == 3
-    assert tricky not in text

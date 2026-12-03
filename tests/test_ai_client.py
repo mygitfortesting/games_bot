@@ -24,7 +24,6 @@ from services.ai_client import (
     ask_ai_json,
     build_exclusion_hint,
     format_attempts_label,
-    format_model_footer,
     parse_bool,
     user_pick_prompt,
 )
@@ -274,26 +273,18 @@ def test_prompt_helpers_format_text() -> None:
     """Разделители истории и подписи раундов совпадают с форматом игр."""
     assert "«мост»" in user_pick_prompt("Сгенерируй вопрос.", "мост")
     assert format_attempts_label(3) == "Попыток: 3"
-    assert format_model_footer("") == ""
 
 
-async def test_generate_echo_round(fake_ai: FakeAiInstaller) -> None:
-    """generate_echo_round собирает EchoRound из JSON-ответа."""
-    fake_ai([echo_payload()])
+async def test_generate_echo_round(
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """generate_echo_round собирает EchoRound и сохраняет имя модели."""
+    fake_ai([echo_payload()], model_name="primary/gemini-3.5-flash")
 
     round_data = await generate_echo_round()
 
     assert isinstance(round_data, EchoRound)
     assert round_data.correct_index == 2
-    assert len(round_data.options) == 4
-
-
-async def test_generate_echo_round_keeps_model_name(fake_ai: FakeAiInstaller) -> None:
-    """Служебное поле ``_model`` сохраняется в ``EchoRound.model_name``."""
-    fake_ai([echo_payload()], model_name="primary/gemini-3.5-flash")
-
-    round_data = await generate_echo_round()
-
     assert round_data.model_name == "primary/gemini-3.5-flash"
 
 

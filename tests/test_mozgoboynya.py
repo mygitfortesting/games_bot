@@ -1,9 +1,9 @@
 """Тесты «Мозгобойни»: клавиатуры, генерация вопросов и проверка версий.
 
 Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
-здесь
-только механика игры: старт раунда, сдача, верный и неверный ответ, история
-вопросов и нейтральные отказы без подсказок.
+здесь только механика игры: старт раунда, сдача, верный и неверный ответ,
+история вопросов и нейтральные отказы без подсказок. Подпись модели, плашка «⏳»
+и потеря FSM проверяются общими тестами на все игры.
 """
 
 from typing import Any
@@ -14,9 +14,9 @@ from aiogram.fsm.context import FSMContext
 from helpers import (
     EventRouter,
     FakeAiInstaller,
-    FakeMessage,
     FsmContextFactory,
     Stubber,
+    assert_history_extended,
     callbacks_of,
 )
 
@@ -75,7 +75,7 @@ def router() -> Router:
 
 
 def test_mozg_keyboards() -> None:
-    """Меню ведёт в раздел логики, раунд и финал — в меню самой игры."""
+    """Меню ведёт в раздел логики, раунд и решение — в меню самой игры."""
     assert callbacks_of(mozg_menu_kb()) == {
         MozgButton.START.cb,
         MozgButton.RULES.cb,
@@ -83,14 +83,6 @@ def test_mozg_keyboards() -> None:
     }
     assert callbacks_of(mozg_round_kb()) == {MozgCb.START, MainCb.LAB_MOZG}
     assert callbacks_of(mozg_solving_kb()) == {MozgCb.GIVE_UP, MainCb.LAB_MOZG}
-
-
-def test_mozg_button_has_no_duplicate_start_signal() -> None:
-    """Внутри MozgButton нет двух кнопок с одинаковым сигналом старта."""
-    callbacks = [button.cb for button in MozgButton]
-
-    assert len(callbacks) == len(set(callbacks))
-    assert not hasattr(MozgButton, "NEXT")
 
 
 # ---------------------------------------------------------------------------
@@ -132,7 +124,7 @@ async def test_check_mozg_attempt_parses_verdict(
     fake_ai: FakeAiInstaller,
 ) -> None:
     """Флаг is_correct приходит и bool, и строкой — общее правило разбора."""
-    fake_ai([{"is_correct": is_correct, "reply": "Разбор ведущего"}])
+    client = fake_ai([{"is_correct": is_correct, "reply": "Разбор ведущего"}])
 
     verdict = await check_mozg_attempt(
         round_data=ROUND_DATA, user_guess="деньги", attempt_num=2
@@ -141,6 +133,7 @@ async def test_check_mozg_attempt_parses_verdict(
     assert isinstance(verdict, MozgVerdict)
     assert verdict.is_correct is expected
     assert verdict.reply == "Разбор ведущего"
+    assert client.calls[0].temperature == 0.2
 
 
 async def test_generate_mozg_round_forbids_repeats_and_is_creative(
@@ -156,17 +149,6 @@ async def test_generate_mozg_round_forbids_repeats_and_is_creative(
     assert "СТРОГИЙ ЗАПРЕТ" in prompt
     assert any(word in prompt for word in SEED_WORDS)
     assert client.calls[0].temperature == 1.0
-
-
-async def test_check_mozg_attempt_uses_low_temperature(
-    fake_ai: FakeAiInstaller,
-) -> None:
-    """Проверка версии идёт при temperature=0.2 (стабильнее)."""
-    client = fake_ai([{"is_correct": False, "reply": "мимо"}])
-
-    await check_mozg_attempt(round_data=ROUND_DATA, user_guess="попытка", attempt_num=1)
-
-    assert client.calls[0].temperature == 0.2
 
 
 # ---------------------------------------------------------------------------
@@ -330,7 +312,7 @@ async def test_give_up_without_round_asks_to_restart(
 
 
 # ---------------------------------------------------------------------------
-# 4. Статусная плашка, история и подпись модели
+# 4. История раундов
 # ---------------------------------------------------------------------------
 
 
@@ -346,18 +328,16 @@ async def test_start_mozg_passes_history_and_updates_it(
         category="💡 Логика и эрудиция",
         question="Новый вопрос",
         answer="Ответ",
-        model_name="primary/test-model",
     )
     generate = stub.async_function(GENERATE, result=fresh)
 
-    pressed = await event_router.callback(router, MozgCb.START, fsm_state)
+    await event_router.callback(router, MozgCb.START, fsm_state)
 
     assert generate.await_args is not None
     assert generate.await_args.kwargs["exclude_items"] == ["Старый вопрос"]
-    data = await fsm_state.get_data()
-    assert data["mozg_history"] == ["Старый вопрос", "Новый вопрос"]
-    # Подпись сработавшей модели выводится в конце сообщения с вопросом.
-    assert "🤖 <code>primary/test-model</code>" in pressed.message.answers[-1]
+    await assert_history_extended(
+        fsm_state, "mozg_history", ["Старый вопрос"], "Новый вопрос"
+    )
 
 
 async def test_open_mozg_keeps_history(
@@ -375,33 +355,3 @@ async def test_open_mozg_keeps_history(
     data = await fsm_state.get_data()
     assert data["mozg_history"] == ["q"]
     assert data["mozg_round"] is None
-
-
-@pytest.mark.parametrize(
-    "generate",
-    [
-        pytest.param({"result": ROUND}, id="success"),
-        pytest.param({"error": RuntimeError("модель недоступна")}, id="ai-error"),
-    ],
-)
-async def test_start_mozg_removes_status_plate(
-    generate: dict[str, Any],
-    router: Router,
-    event_router: EventRouter,
-    stub: Stubber,
-    fsm_state: FSMContext,
-) -> None:
-    """Плашка «⏳» удаляется и при успехе, и при ошибке генерации вопроса."""
-    stub.async_function(GENERATE, **generate)
-    failed = "error" in generate
-    message = FakeMessage()
-
-    if failed:
-        with pytest.raises(RuntimeError):
-            await event_router.callback(router, MozgCb.START, fsm_state, message)
-    else:
-        await event_router.callback(router, MozgCb.START, fsm_state, message)
-
-    assert message.deleted == 1
-    data = await fsm_state.get_data()
-    assert ("mozg_round" in data) is not failed

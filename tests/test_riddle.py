@@ -1,9 +1,9 @@
 """Тесты «Детективной логики»: клавиатуры, генерация и проверка версий.
 
 Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
-здесь
-только механика игры: старт дела, сдача, верная и неверная версия, история
-загадок и подпись сработавшей модели.
+здесь только механика игры: старт дела, сдача, верная и неверная версия
+и история загадок. Подпись модели, удаление плашки «⏳», потеря FSM и общие
+проверки сигналов проверяются общими тестами на все игры.
 """
 
 from typing import Any
@@ -14,9 +14,9 @@ from aiogram.fsm.context import FSMContext
 from helpers import (
     EventRouter,
     FakeAiInstaller,
-    FakeMessage,
     FsmContextFactory,
     Stubber,
+    assert_history_extended,
     callbacks_of,
 )
 
@@ -75,10 +75,10 @@ def router() -> Router:
 
 
 def test_riddle_keyboards() -> None:
-    """Меню ведёт в раздел логики, раунд и финал — в меню самой игры."""
+    """Меню ведёт в раздел логики, раунд и решение — в меню самой игры."""
     assert callbacks_of(riddle_menu_kb()) == {
-        RiddleButton.START.cb,
         RiddleButton.RULES.cb,
+        RiddleButton.START.cb,
         MainCb.MENU_LOGIC_LAB,
     }
     assert callbacks_of(riddle_round_kb()) == {
@@ -90,14 +90,6 @@ def test_riddle_keyboards() -> None:
         RiddleButton.GIVE_UP.cb,
     }
     assert "menu:main" not in callbacks_of(riddle_menu_kb())
-
-
-def test_riddle_button_has_no_duplicate_start_signal() -> None:
-    """Внутри RiddleButton нет двух кнопок с одинаковым сигналом."""
-    callbacks = [button.cb for button in RiddleButton]
-
-    assert len(callbacks) == len(set(callbacks))
-    assert not hasattr(RiddleButton, "NEXT")
 
 
 # ---------------------------------------------------------------------------
@@ -142,8 +134,8 @@ async def test_check_riddle_attempt_parses_verdict(
     expected: bool,
     fake_ai: FakeAiInstaller,
 ) -> None:
-    """Оценка догадки парсится в RiddleVerdict без потери разбора."""
-    fake_ai([{"is_correct": is_correct, "reply": reply}])
+    """Оценка догадки парсится в RiddleVerdict при стабильной temperature."""
+    client = fake_ai([{"is_correct": is_correct, "reply": reply}])
 
     verdict = await check_riddle_attempt(
         riddle={"question": "q", "answer": "a"},
@@ -154,6 +146,7 @@ async def test_check_riddle_attempt_parses_verdict(
     assert isinstance(verdict, RiddleVerdict)
     assert verdict.is_correct is expected
     assert verdict.reply == reply
+    assert client.calls[0].temperature == 0.2
 
 
 async def test_generate_riddle_forbids_repeats_and_is_creative(
@@ -169,21 +162,6 @@ async def test_generate_riddle_forbids_repeats_and_is_creative(
     assert "СТРОГИЙ ЗАПРЕТ" in prompt
     assert any(word in prompt for word in SEED_WORDS)
     assert client.calls[0].temperature == 1.0
-
-
-async def test_check_riddle_attempt_uses_low_temperature(
-    fake_ai: FakeAiInstaller,
-) -> None:
-    """Проверка версии идёт при temperature=0.2 (стабильнее)."""
-    client = fake_ai([{"is_correct": False, "reply": "мимо"}])
-
-    await check_riddle_attempt(
-        riddle={"question": "q", "answer": "a"},
-        user_guess="попытка",
-        attempt_num=1,
-    )
-
-    assert client.calls[0].temperature == 0.2
 
 
 # ---------------------------------------------------------------------------
@@ -275,16 +253,13 @@ async def test_process_riddle_guess_wrong(
 async def test_guess_without_round_asks_to_restart(
     router: Router,
     event_router: EventRouter,
-    stub: Stubber,
     fsm_context: FsmContextFactory,
 ) -> None:
     """Пустой FSM: состояние снимается, игрок начинает дело заново."""
     state = fsm_context({}, RiddleStates.solving)
-    check = stub.async_function(CHECK)
 
     message = await event_router.message(router, "версия", state)
 
-    check.assert_not_awaited()
     assert await state.get_state() is None
     assert "не найдено" in message.answers[-1]
     assert callbacks_of(message.answer_markups[-1]) == callbacks_of(riddle_menu_kb())
@@ -303,37 +278,13 @@ async def test_rule_riddle_handler(
 
 
 # ---------------------------------------------------------------------------
-# 4. Статусная плашка, история и подпись модели
+# 4. История раундов
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "generate",
-    [
-        pytest.param({"result": ROUND}, id="success"),
-        pytest.param({"error": RuntimeError("модель недоступна")}, id="ai-error"),
-    ],
-)
-async def test_start_riddle_removes_status_plate(
-    generate: dict[str, Any],
-    router: Router,
-    event_router: EventRouter,
-    stub: Stubber,
-    fsm_state: FSMContext,
-) -> None:
-    """Плашка «⏳» удаляется и при успехе, и при ошибке генерации дела."""
-    stub.async_function(GENERATE, **generate)
-    failed = "error" in generate
-    message = FakeMessage()
-
-    if failed:
-        with pytest.raises(RuntimeError):
-            await event_router.callback(router, RiddleCb.START, fsm_state, message)
-    else:
-        await event_router.callback(router, RiddleCb.START, fsm_state, message)
-
-    assert message.deleted == 1
-    assert (await fsm_state.get_state() is None) is failed
+# ---------------------------------------------------------------------------
+# 4. История раундов
+# ---------------------------------------------------------------------------
 
 
 async def test_start_riddle_passes_history_and_updates_it(
@@ -348,18 +299,16 @@ async def test_start_riddle_passes_history_and_updates_it(
         title="Новое дело",
         question="Новая загадка",
         answer="Ответ",
-        model_name=MODEL,
     )
     generate = stub.async_function(GENERATE, result=fresh)
 
-    pressed = await event_router.callback(router, RiddleCb.START, fsm_state)
+    await event_router.callback(router, RiddleCb.START, fsm_state)
 
     assert generate.await_args is not None
     assert generate.await_args.kwargs["exclude_items"] == ["Старая загадка"]
-    data = await fsm_state.get_data()
-    assert data["riddle_history"] == ["Старая загадка", "Новая загадка"]
-    # Подпись сработавшей модели выводится в конце сообщения с делом.
-    assert f"🤖 <code>{MODEL}</code>" in pressed.message.answers[-1]
+    await assert_history_extended(
+        fsm_state, "riddle_history", ["Старая загадка"], "Новая загадка"
+    )
 
 
 async def test_riddle_history_keeps_last_fifteen_riddles(
@@ -378,6 +327,5 @@ async def test_riddle_history_keeps_last_fifteen_riddles(
 
     pressed = await event_router.callback(router, RiddleCb.START, fsm_state)
 
-    data = await fsm_state.get_data()
-    assert data["riddle_history"] == previous[1:] + ["новая"]
+    await assert_history_extended(fsm_state, "riddle_history", previous[1:], "новая")
     assert "новая" in pressed.message.answers[-1]

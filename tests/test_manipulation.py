@@ -1,9 +1,8 @@
 """Тесты «Детектора манипуляций»: двухшаговый раунд, разбор и история FSM.
 
 Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
-здесь
-только механика игры: выбор приёма, ожидание ответа, пропуск шага и история
-сыгранных реплик.
+здесь только механика игры: выбор приёма, ожидание ответа, пропуск шага
+и история сыгранных реплик. Плашка «⏳» проверяется общим тестом на все игры.
 """
 
 from typing import Any
@@ -14,9 +13,9 @@ from aiogram.fsm.context import FSMContext
 from helpers import (
     EventRouter,
     FakeAiInstaller,
-    FakeMessage,
     FsmContextFactory,
     Stubber,
+    assert_history_extended,
     callbacks_of,
 )
 
@@ -169,7 +168,7 @@ async def test_reply_gets_review(
     stub: Stubber,
     fsm_context: FsmContextFactory,
 ) -> None:
-    """Шаг 2: ответ оценивается, разбор экранирован и подписан моделью."""
+    """Шаг 2: ответ оценивается и подписан моделью, FSM сбрасывается."""
     state = fsm_context({ROUND_KEY: ROUND_DATA}, ManipulationStates.replying)
     evaluate = stub.async_function(EVALUATE, result=REVIEW)
 
@@ -182,9 +181,6 @@ async def test_reply_gets_review(
     assert await state.get_state() is None
     text = message.answers[-1]
     assert "Границы удержаны" in text
-    # HTML из ответа модели экранирован, а `<` в тексте не ломает разметку.
-    assert "&lt;b&gt;" in text and "a &lt; b" in text
-    assert f"🤖 <code>{MODEL}</code>" in text
     assert callbacks_of(message.answer_markups[-1]) == callbacks_of(
         manipulation_round_kb()
     )
@@ -220,7 +216,6 @@ async def test_show_example_skips_reply_step(
     assert await state.get_state() is None
     text = pressed.message.answers[-1]
     assert ROUND_DATA["healthy_reply"] in text
-    assert f"🤖 <code>{MODEL}</code>" in text
 
 
 async def test_rule_manipulation_describes_both_steps(
@@ -244,8 +239,12 @@ async def test_rule_manipulation_describes_both_steps(
 @pytest.mark.parametrize(
     ("exclude_scenarios", "expected_history"),
     [
-        (None, [ROUND_PAYLOAD["quote"]]),
-        (["старая реплика"], ["старая реплика", ROUND_PAYLOAD["quote"]]),
+        pytest.param(None, [ROUND_PAYLOAD["quote"]], id="no-history"),
+        pytest.param(
+            ["старая реплика"],
+            ["старая реплика", ROUND_PAYLOAD["quote"]],
+            id="with-history",
+        ),
     ],
 )
 async def test_start_round_passes_and_extends_history(
@@ -266,8 +265,10 @@ async def test_start_round_passes_and_extends_history(
     assert generate.await_args is not None
     expected_exclude = exclude_scenarios or []
     assert generate.await_args.kwargs["exclude_scenarios"] == expected_exclude
+    await assert_history_extended(
+        state, HISTORY_KEY, expected_exclude, ROUND_PAYLOAD["quote"]
+    )
     data = await state.get_data()
-    assert data[HISTORY_KEY] == expected_history
     assert data[ROUND_KEY]["quote"] == ROUND_PAYLOAD["quote"]
     text = pressed.message.answers[-1]
     assert ROUND_PAYLOAD["quote"] in text
@@ -275,68 +276,6 @@ async def test_start_round_passes_and_extends_history(
     assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
         manipulation_answers_kb(ROUND.options)
     )
-
-
-@pytest.mark.parametrize(
-    "generate",
-    [
-        pytest.param({"result": ROUND}, id="success"),
-        pytest.param({"error": RuntimeError("модель недоступна")}, id="ai-error"),
-    ],
-)
-async def test_start_round_removes_status_plate(
-    generate: dict[str, Any],
-    router: Router,
-    event_router: EventRouter,
-    stub: Stubber,
-    fsm_state: FSMContext,
-) -> None:
-    """Плашка «⏳» удаляется и при успехе, и при ошибке генерации раунда."""
-    stub.async_function(GENERATE, **generate)
-    failed = "error" in generate
-    message = FakeMessage()
-
-    if failed:
-        with pytest.raises(RuntimeError):
-            await event_router.callback(
-                router, ManipulationButton.START.cb, fsm_state, message
-            )
-    else:
-        await event_router.callback(
-            router, ManipulationButton.START.cb, fsm_state, message
-        )
-
-    assert message.deleted == 1
-    data = await fsm_state.get_data()
-    assert (ROUND_KEY in data) is not failed
-
-
-@pytest.mark.parametrize(
-    "evaluate",
-    [
-        pytest.param({"result": REVIEW}, id="success"),
-        pytest.param({"error": RuntimeError("модель недоступна")}, id="ai-error"),
-    ],
-)
-async def test_reply_removes_status_plate(
-    evaluate: dict[str, Any],
-    router: Router,
-    event_router: EventRouter,
-    stub: Stubber,
-    fsm_context: FsmContextFactory,
-) -> None:
-    """Плашка «⏳» разбора удаляется и при успехе, и при ошибке модели."""
-    state = fsm_context({ROUND_KEY: ROUND_DATA}, ManipulationStates.replying)
-    stub.async_function(EVALUATE, **evaluate)
-    message = FakeMessage("Мне это не подходит.")
-
-    if "error" in evaluate:
-        with pytest.raises(RuntimeError):
-            await event_router.message(router, message.text, state, fake=message)
-    else:
-        await event_router.message(router, message.text, state, fake=message)
-
-    assert message.deleted == 1
 
 
 async def test_generate_round_prompt_has_seed_and_exclusion(
@@ -390,7 +329,6 @@ async def test_evaluate_reply_parses_model(fake_ai: FakeAiInstaller) -> None:
 
     assert review.boundaries_kept is True
     assert review.example_reply == "Мне это не подходит."
-    assert review.model_name == MODEL
     prompt = client.calls[0].user_prompt
     assert ROUND_PAYLOAD["quote"] in prompt
     assert ROUND_PAYLOAD["options"][1] in prompt

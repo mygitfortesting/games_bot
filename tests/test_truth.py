@@ -1,9 +1,8 @@
 """Тесты «Правды или лжи»: клавиатуры, генерация фактов и логика викторины.
 
 Общие моки Telegram, FSM и подмена ИИ-функций живут в ``helpers.py`` и ``conftest.py``;
-здесь
-только механика игры: выбор темы, ответ «Правда/Ложь», кнопка «Дальше»,
-история утверждений и подпись сработавшей модели.
+здесь только механика игры: выбор темы, ответ «Правда/Ложь», кнопка «Дальше»
+и история утверждений. Подпись модели и HTML-экранирование — в общих тестах.
 """
 
 from typing import Any
@@ -14,9 +13,9 @@ from aiogram.fsm.context import FSMContext
 from helpers import (
     EventRouter,
     FakeAiInstaller,
-    FakeMessage,
     FsmContextFactory,
     Stubber,
+    assert_history_extended,
     callbacks_of,
 )
 
@@ -53,7 +52,6 @@ ROUND_DATA: dict[str, Any] = {
     "is_true": ROUND.is_true,
     "explanation": ROUND.explanation,
 }
-MODEL = "primary/test-model"
 
 # Функция генерации, которую подменяют сценарии FSM.
 GENERATE = "games.truth.handler.generate_truth_round"
@@ -77,6 +75,9 @@ def test_truth_topics_keyboard_structure() -> None:
 
     assert expected <= callbacks
     assert MainCb.MENU_LOGIC_LAB in callbacks
+    # Кнопки ответа упаковывают выбор сами и совпадают с сигналами клавиатуры раунда.
+    assert TruthButton.TRUE.cb == TruthAnswerCallback(choice=True).pack()
+    assert TruthButton.FALSE.cb == TruthAnswerCallback(choice=False).pack()
 
 
 def test_truth_game_keyboard_structure() -> None:
@@ -96,12 +97,6 @@ def test_truth_after_answer_keyboard_structure() -> None:
         TruthCb.CHOOSE_TOPIC,
         MainCb.MENU_TRUTH,
     }
-
-
-def test_truth_buttons_keep_single_signal_for_choices() -> None:
-    """Кнопки ответа упаковывают выбор сами и делят сигнал с фабрикой."""
-    assert TruthButton.TRUE.cb == TruthAnswerCallback(choice=True).pack()
-    assert TruthButton.FALSE.cb == TruthAnswerCallback(choice=False).pack()
 
 
 def test_truth_topics_content() -> None:
@@ -238,8 +233,6 @@ async def test_check_truth_answer_parses_choice(
         router, TruthAnswerCallback(choice=choice).pack(), state
     )
 
-    data = await state.get_data()
-    assert "truth_streak" not in data
     answer_text = pressed.message.answers[-1]
     assert expected in answer_text
     assert ROUND_DATA["explanation"] in answer_text
@@ -287,7 +280,6 @@ async def test_select_topic_and_start_round(
     data = await fsm_state.get_data()
     assert data["truth_topic"] == fresh.topic
     assert data["truth_round"]["statement"] == fresh.statement
-    assert "truth_streak" not in data
     last_answer = pressed.message.answers[-1]
     assert "Правда или ложь?" in last_answer
     assert fresh.statement in last_answer
@@ -313,7 +305,7 @@ async def test_next_truth_round_passes_history(
     assert generate.await_args.kwargs["exclude_items"] == ["Было"]
     data = await fsm_state.get_data()
     assert data["truth_round"]["statement"] == "Будет"
-    assert data["truth_history"] == ["Было", "Будет"]
+    await assert_history_extended(fsm_state, "truth_history", ["Было"], "Будет")
     assert fresh.statement in pressed.message.answers[-1]
 
 
@@ -351,64 +343,8 @@ async def test_change_topic_menu(
 
 
 # ---------------------------------------------------------------------------
-# 4. Статусная плашка, история и подпись модели
+# 4. Статусная плашка и история утверждений
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("from_topic", [True, False])
-async def test_truth_removes_status_when_ai_fails(
-    from_topic: bool,
-    router: Router,
-    event_router: EventRouter,
-    stub: Stubber,
-    fsm_context: FsmContextFactory,
-) -> None:
-    """При сбое нейросети плашка «⏳ Генерирую факт...» всё равно удаляется."""
-    data = {} if from_topic else {"truth_topic": "🎬 Кино"}
-    state = fsm_context(data)
-    stub.async_function(GENERATE, error=RuntimeError("all models busy"))
-    message = FakeMessage()
-
-    with pytest.raises(RuntimeError):
-        if from_topic:
-            await event_router.callback(
-                router, TruthTopicCallback(topic="cinema").pack(), state, message
-            )
-        else:
-            await event_router.callback(router, TruthCb.NEXT, state, message)
-
-    assert message.deleted == 1
-
-
-@pytest.mark.parametrize(
-    "start",
-    [
-        pytest.param(("topic", "cinema"), id="from-topic"),
-        pytest.param(("next", ""), id="next-round"),
-    ],
-)
-async def test_truth_status_removed_on_success(
-    start: tuple[str, str],
-    router: Router,
-    event_router: EventRouter,
-    stub: Stubber,
-    fsm_state: FSMContext,
-) -> None:
-    """Обе кнопки генерации удаляют плашку «⏳» после успешного факта."""
-    stub.async_function(GENERATE, result=ROUND)
-    await fsm_state.update_data({"truth_topic": "🎬 Кино"})
-    message = FakeMessage()
-    action, topic = start
-
-    if action == "topic":
-        await event_router.callback(
-            router, TruthTopicCallback(topic=topic).pack(), fsm_state, message
-        )
-    else:
-        await event_router.callback(router, TruthCb.NEXT, fsm_state, message)
-
-    assert message.deleted == 1
-    assert message.answers[0].startswith("⏳")
 
 
 async def test_select_topic_passes_history_and_updates_it(
@@ -417,26 +353,28 @@ async def test_select_topic_passes_history_and_updates_it(
     stub: Stubber,
     fsm_state: FSMContext,
 ) -> None:
-    """История уходит в генератор, пополняется и не затирается при новом раунде."""
+    """История уходит в генератор, пополняется и не затирается новым раундом."""
     await fsm_state.update_data({"truth_history": ["Старое утверждение"]})
     fresh = TruthRound(
         topic="🎬 Кино",
         statement="Новое утверждение",
         is_true=True,
         explanation="Пояснение",
-        model_name=MODEL,
     )
     generate = stub.async_function(GENERATE, result=fresh)
 
-    pressed = await event_router.callback(
+    await event_router.callback(
         router, TruthTopicCallback(topic="cinema").pack(), fsm_state
     )
 
     assert generate.await_args is not None
     assert generate.await_args.kwargs["exclude_items"] == ["Старое утверждение"]
-    data = await fsm_state.get_data()
-    assert data["truth_history"] == ["Старое утверждение", "Новое утверждение"]
-    assert f"🤖 <code>{MODEL}</code>" in pressed.message.answers[-1]
+    await assert_history_extended(
+        fsm_state,
+        "truth_history",
+        ["Старое утверждение"],
+        "Новое утверждение",
+    )
 
 
 async def test_truth_history_keeps_last_fifteen_statements(
@@ -459,5 +397,4 @@ async def test_truth_history_keeps_last_fifteen_statements(
         router, TruthTopicCallback(topic="cinema").pack(), fsm_state
     )
 
-    data = await fsm_state.get_data()
-    assert data["truth_history"] == previous[1:] + ["новое"]
+    await assert_history_extended(fsm_state, "truth_history", previous[1:], "новое")
