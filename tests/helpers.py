@@ -352,6 +352,8 @@ GAME_PACKAGES = (
     "devils_advocate",
     "echo",
     "fort",
+    "git",
+    "linux",
     "manipulation",
     "mozgoboynya",
     "qa",

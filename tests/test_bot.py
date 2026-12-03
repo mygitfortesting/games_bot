@@ -48,6 +48,10 @@ from games.courage.keyboards import CourageCb
 from games.devils_advocate.keyboards import DevilCb
 from games.echo.keyboards import EchoCb
 from games.fort.keyboards import FortCb
+from games.git.ai import GIT_TOPICS, GitTask
+from games.git.keyboards import GitCb
+from games.linux.ai import LINUX_TOPICS, LinuxTask
+from games.linux.keyboards import LinuxCb
 from games.manipulation.keyboards import ManipulationCb
 from games.mozgoboynya.keyboards import MozgCb
 from games.playwright.ai import PLAYWRIGHT_TOPICS, PlaywrightTask
@@ -65,6 +69,8 @@ QA_GENERATE = "games.qa.handler.generate_qa_question"
 SQL_GENERATE = "games.sql.handler.generate_sql_task"
 PYTHON_GENERATE = "games.python.handler.generate_python_task"
 PLAYWRIGHT_GENERATE = "games.playwright.handler.generate_playwright_task"
+LINUX_GENERATE = "games.linux.handler.generate_linux_task"
+GIT_GENERATE = "games.git.handler.generate_git_task"
 
 
 class MenuMessage(FakeMessage):
@@ -295,6 +301,8 @@ GAME_CALLBACKS: tuple[type[StrEnum], ...] = (
     SqlCb,
     PythonCb,
     PlaywrightCb,
+    LinuxCb,
+    GitCb,
     FortCb,
     RiddleCb,
     MozgCb,
@@ -478,6 +486,22 @@ PLAYWRIGHT_TASK = PlaywrightTask(
 )
 PLAYWRIGHT_START_SCREEN = "Playwright-тренажёр"
 
+LINUX_TASK = LinuxTask(
+    topic=LINUX_TOPICS[2],
+    task_type="🐞 Найди ошибку в команде",
+    prompt_text="Почему ls 2>&1 | grep err не ловит stderr?",
+    answer="<code>ls 2>&1 | grep err</code> — порядок редиректов.",
+)
+LINUX_START_SCREEN = "Linux-тренажёр"
+
+GIT_TASK = GitTask(
+    topic=GIT_TOPICS[4],
+    task_type="🔮 Что произойдёт / теория?",
+    prompt_text="Куда уйдут файлы после git reset --hard?",
+    answer="<code>git reflog</code> — сохранит коммит.",
+)
+GIT_START_SCREEN = "Git-тренажёр"
+
 
 @pytest.mark.parametrize(
     ("signal", "generate_key", "payload", "screen_text"),
@@ -497,6 +521,20 @@ PLAYWRIGHT_START_SCREEN = "Playwright-тренажёр"
             PLAYWRIGHT_TASK,
             PLAYWRIGHT_START_SCREEN,
             id="playwright",
+        ),
+        pytest.param(
+            LinuxCb.START,
+            LINUX_GENERATE,
+            LINUX_TASK,
+            LINUX_START_SCREEN,
+            id="linux",
+        ),
+        pytest.param(
+            GitCb.START,
+            GIT_GENERATE,
+            GIT_TASK,
+            GIT_START_SCREEN,
+            id="git",
         ),
     ],
 )
@@ -536,6 +574,18 @@ async def test_dispatcher_routes_start_to_round(
             PLAYWRIGHT_GENERATE,
             PLAYWRIGHT_START_SCREEN,
             id="playwright",
+        ),
+        pytest.param(
+            MainCb.IT_LINUX,
+            LINUX_GENERATE,
+            LINUX_START_SCREEN,
+            id="linux",
+        ),
+        pytest.param(
+            MainCb.IT_GIT,
+            GIT_GENERATE,
+            GIT_START_SCREEN,
+            id="git",
         ),
     ],
 )

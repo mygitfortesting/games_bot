@@ -33,6 +33,8 @@ from games.echo.handler import echo_router
 from games.echo.keyboards import lab_eho_keyboard
 from games.fort.handler import fort_router
 from games.fort.keyboards import fort_menu_kb
+from games.git.handler import git_router
+from games.linux.handler import linux_router
 from games.manipulation.handler import manipulation_router
 from games.manipulation.keyboards import manipulation_menu_kb
 from games.mozgoboynya.handler import mozg_router
@@ -135,6 +137,8 @@ dp.include_router(qa_router)
 dp.include_router(sql_router)
 dp.include_router(python_router)
 dp.include_router(playwright_router)
+dp.include_router(linux_router)
+dp.include_router(git_router)
 
 # Конфигурация экранов, открываемых по callback: callback_data → (текст, клавиатура).
 # Меню «💻 IT-игры» зависит от уровня сложности из FSM, поэтому вместо пары
@@ -149,7 +153,8 @@ MENU_SCREENS: dict[MainCb, ScreenTuple | Callable[[], ScreenTuple]] = {
         lab_menu_logic_keyboard(),
     ),
     MainCb.MENU_IT_GAMES: lambda: it_menu_screen(ItLevel.MIDDLE),
-    # Python и Playwright открываются роутерами игр (как QA и SQL): в MENU_SCREENS их нет.
+    # Python, Playwright, Linux и Git открываются роутерами игр (как QA и SQL):
+    # в MENU_SCREENS их нет.
     MainCb.LAB_DEVIL: (
         "🎭 Игра <b>Адвокат дьявола</b>.\n\nДля начала нажми «▶️ Начать».",
         devil_menu_kb(),
@@ -287,7 +292,11 @@ async def cmd_help(message: types.Message) -> None:
         "🐍 <b>Python-тренажёр</b> — практика Python 3.12: написание кода, "
         "поиск багов в листингах и предсказание результата с разбором.\n\n"
         "🎭 <b>Playwright-тренажёр</b> — UI-автотесты на Python: локаторы, "
-        "ожидания, моки сети и POM с разбором эталона."
+        "ожидания, моки сети и POM с разбором эталона.\n\n"
+        "🐧 <b>Linux-тренажёр</b> — командная строка: навигация, потоки, права, "
+        "процессы, сеть и systemd с разбором эталона.\n\n"
+        "🌿 <b>Git-тренажёр</b> — контроль версий: ветки, merge и rebase, "
+        "откат, stash и reflog с разбором эталона."
     )
     await message.answer(
         help_text,

@@ -2,7 +2,8 @@
 
 Здесь живут статусная плашка, история раундов, HTML-экранирование текста LLM,
 уровни сложности IT-тренажёров, проверка владельца бота и карточка копилки
-IT-игр (``#qa_база`` / ``#sql_база`` / ``#python_база`` / ``#playwright_база``).
+IT-игр (``#qa_база`` / ``#sql_база`` / ``#python_база`` / ``#playwright_база`` /
+``#linux_база`` / ``#git_база``).
 """
 
 import contextlib
@@ -43,7 +44,7 @@ IT_LEVEL_KEY = "it_level"
 
 
 class ItLevel(StrEnum):
-    """Уровень сложности IT-тренажёров (QA, SQL, Python и Playwright)."""
+    """Уровень сложности IT-тренажёров (QA, SQL, Python, Playwright, Linux, Git)."""
 
     JUNIOR = "junior"
     MIDDLE = "middle"
