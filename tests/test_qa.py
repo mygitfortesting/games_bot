@@ -446,7 +446,7 @@ async def test_choose_topic_sends_numbered_list_and_waits_for_number(
     assert "1. HTTP-коды" in text
     # Название экранируется: `<` из заголовка не ломает HTML.
     assert "2. SQL &lt;индексы&gt;" in text
-    assert "✍️ Введи номер темы в чат (от 1 до 2):" in text
+    assert "✍️ <b>Введи номер темы в чат (от 1 до 2):</b>" in text
     # Сетки кнопок-номеров больше нет: только навигация.
     markup = pressed.message.answer_markups[-1]
     assert {QaCb.START, MainCb.IT_QA_KB} == callbacks_of(markup)

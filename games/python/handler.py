@@ -296,7 +296,7 @@ async def choose_topic(callback: types.CallbackQuery, state: FSMContext) -> None
     await state.update_data({TOPICS_KEY: titles})
     await state.set_state(PythonStates.choosing_topic)
     await callback.message.answer(
-        f"{_topics_text(titles)}\n\n✍️ Введи номер темы в чат (от 1 до {len(titles)}):",
+        f"{_topics_text(titles)}\n\n✍️ <b>Введи номер темы в чат (от 1 до {len(titles)}):</b>",
         reply_markup=python_topics_kb(),
         parse_mode="HTML",
     )
@@ -316,7 +316,7 @@ async def start_topic_task(message: types.Message, state: FSMContext) -> None:
 
     if chosen_topic is None:
         await message.answer(
-            f"Введи номер темы числом от 1 до {len(titles)} или выбери кнопку ниже:",
+            f"<b>Введи номер темы числом от 1 до {len(titles)} или выбери кнопку ниже:</b>",
             reply_markup=python_topics_kb(),
             parse_mode="HTML",
         )

@@ -334,7 +334,7 @@ async def choose_topic(callback: types.CallbackQuery, state: FSMContext) -> None
     await state.set_state(QaStates.choosing_topic)
     await callback.message.answer(
         f"{_topics_text(titles)}\n\n"
-        f"✍️ Введи номер темы в чат (от 1 до {len(sections)}):",
+        f"✍️ <b>Введи номер темы в чат (от 1 до {len(sections)}):</b>",
         reply_markup=qa_topics_kb(),
         parse_mode="HTML",
     )
@@ -357,7 +357,7 @@ async def start_topic_question(message: types.Message, state: FSMContext) -> Non
 
     if chosen_section is None:
         await message.answer(
-            f"Введи номер темы числом от 1 до {len(titles)} или выбери кнопку ниже:",
+            f"<b>Введи номер темы числом от 1 до {len(titles)} или выбери кнопку ниже:</b>",
             reply_markup=qa_topics_kb(),
             parse_mode="HTML",
         )
