@@ -1,15 +1,16 @@
-"""Общие хелперы тестов: моки Telegram, FSM и подмена запросов к ИИ.
+"""Общие хелперы тестов: моки Telegram, FSM, роутер и подмена запросов к ИИ.
 
-Здесь живёт только инфраструктура, повторяющаяся в тестах провокативных игр
-(«Эхо», «Тренажёр смелости», «Детектор манипуляций», «Адвокат дьявола»):
-фейковое сообщение и нажатие кнопки, настоящий :class:`FSMContext` поверх
-in-memory хранилища и перехват ``ask_ai_json`` с журналом вызовов.
+Здесь живёт только инфраструктура, повторяющаяся в тестах игр: фейковое
+сообщение и нажатие кнопки, прогон события через настоящий роутер игры,
+``FSMContext`` поверх in-memory хранилища и перехват ``ask_ai_json``
+с журналом вызовов.
 
 Специфичные для конкретной игры проверки сюда не переносим — они остаются
 в файлах ``test_*.py``.
 """
 
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, Protocol, cast
@@ -23,6 +24,11 @@ from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 
 import services.ai_client
+
+# Идентификаторы тестового чата: запись FSM одна на весь сценарий.
+BOT_ID = 1
+CHAT_ID = 100
+USER_ID = 100
 
 # ---------------------------------------------------------------------------
 # Фейковое сообщение и нажатие кнопки
@@ -44,6 +50,9 @@ class FakeMessage:
         self.markups: list[types.InlineKeyboardMarkup | None] = []
         self.answer_markups: list[types.InlineKeyboardMarkup | None] = []
         self.deleted: int = 0
+        # Telegram-поля: хендлеры читают ``from_user``, ошибки — ``chat``.
+        self.from_user: types.User | None = None
+        self.chat: types.Chat | None = None
 
     async def answer(
         self,
@@ -102,8 +111,47 @@ def make_callback(
     data: str = "",
     message: FakeMessage | None = None,
 ) -> FakeCallbackQuery:
-    """Фейковое нажатие кнопки; по умолчанию — с новым пустым сообщением."""
+    """Фейковое нажатие кнопки без сетевого ``answer`` (для ``test_bot.py``)."""
     return FakeCallbackQuery(data, message)
+
+
+class BoostedMessage(FakeMessage):
+    """Фейковое сообщение с заполненными Telegram-полями ``chat`` и ``from_user``.
+
+    Обработчик ошибок ``bot.on_ai_overload`` читает ``message.chat.id``,
+    ``/start`` — ``message.from_user.first_name``; остальным хендлерам эти
+    поля не нужны, поэтому базовый :class:`FakeMessage` держит их пустыми.
+    """
+
+    def __init__(
+        self,
+        text: str = "",
+        *,
+        chat_id: int = CHAT_ID,
+        user_id: int = USER_ID,
+    ) -> None:
+        super().__init__(text)
+        self.chat = types.Chat.model_construct(id=chat_id, type="private")
+        self.from_user = types.User.model_construct(
+            id=user_id, is_bot=False, first_name="Аня"
+        )
+
+
+class BoostedCallbackQuery(FakeCallbackQuery):
+    """Фейковое нажатие с ``from_user``: его ждёт обработчик ошибок."""
+
+    def __init__(
+        self,
+        data: str = "",
+        message: BoostedMessage | None = None,
+        *,
+        user_id: int = USER_ID,
+    ) -> None:
+        owner = message if message is not None else BoostedMessage(user_id=user_id)
+        super().__init__(data, owner)
+        self.from_user = types.User.model_construct(
+            id=user_id, is_bot=False, first_name="Аня"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -271,14 +319,29 @@ def event_router(fake_message_type: type[FakeMessage]) -> EventRouter:
     return EventRouter(callback=callback, message=message)
 
 
+@pytest.fixture
+def game_router() -> Callable[[Router], Router]:
+    """Возвращает роутер игры как есть: у него есть ``propagate_event``.
+
+    Хелпер нужен, чтобы в тестах не было своей обёртки над конкретной игрой::
+
+        router = game_router(courage_router)
+        pressed = await event_router.callback(router, CourageCb.START, fsm_state)
+
+    Пересобирать дерево роутеров нельзя: дочерний роутер уже привязан к
+    прежнему родителю, и ``include_router`` на новом корне молча не работает.
+    """
+
+    def select(router: Router) -> Router:
+        """Возвращает переданный роутер."""
+        return router
+
+    return select
+
+
 # ---------------------------------------------------------------------------
 # FSMContext поверх in-memory хранилища
 # ---------------------------------------------------------------------------
-
-# Идентификаторы тестового чата: запись FSM одна на весь сценарий.
-BOT_ID = 1
-CHAT_ID = 100
-USER_ID = 100
 
 
 @pytest.fixture

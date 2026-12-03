@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import openai
 import pytest
+from conftest import FakeAiInstaller
 
 from games.courage.ai import (
     CourageFeedback,
@@ -276,54 +277,66 @@ def test_prompt_helpers_format_text() -> None:
     assert format_model_footer("") == ""
 
 
-@patch("games.echo.ai.ask_ai_json", new_callable=AsyncMock)
-async def test_generate_echo_round(mock_ask) -> None:
+async def test_generate_echo_round(fake_ai: FakeAiInstaller) -> None:
     """generate_echo_round собирает EchoRound из JSON-ответа."""
-    mock_ask.return_value = echo_payload()
+    fake_ai([echo_payload()])
+
     round_data = await generate_echo_round()
+
     assert isinstance(round_data, EchoRound)
     assert round_data.correct_index == 2
     assert len(round_data.options) == 4
 
 
-@patch("games.echo.ai.ask_ai_json", new_callable=AsyncMock)
-async def test_generate_echo_round_keeps_model_name(mock_ask) -> None:
+async def test_generate_echo_round_keeps_model_name(fake_ai: FakeAiInstaller) -> None:
     """Служебное поле ``_model`` сохраняется в ``EchoRound.model_name``."""
-    mock_ask.return_value = {**echo_payload(), "_model": "primary/gemini-3.5-flash"}
+    fake_ai([echo_payload()], model_name="primary/gemini-3.5-flash")
+
     round_data = await generate_echo_round()
+
     assert round_data.model_name == "primary/gemini-3.5-flash"
 
 
-@patch("games.courage.ai.ask_ai_json", new_callable=AsyncMock)
-async def test_generate_courage_round(mock_ask) -> None:
+async def test_generate_courage_round(fake_ai: FakeAiInstaller) -> None:
     """CourageRound собирается из JSON-ответа модели."""
-    mock_ask.return_value = {
-        "client_phrase": "клиент",
-        "hidden_contradiction": "противоречие",
-        "constraint": "без вопросов",
-        "task": "задание",
-    }
+    fake_ai(
+        [
+            {
+                "client_phrase": "клиент",
+                "hidden_contradiction": "противоречие",
+                "constraint": "без вопросов",
+                "task": "задание",
+                "_model": "",
+            }
+        ]
+    )
+
     round_data = await generate_courage_round()
+
     assert isinstance(round_data, CourageRound)
     assert round_data.constraint == "без вопросов"
+    # В JSON не было служебного ``_model`` — подпись модели остаётся пустой.
     assert round_data.model_name == ""
 
 
-@patch("games.courage.ai.ask_ai_json", new_callable=AsyncMock)
-async def test_courage_keeps_model_name(mock_ask) -> None:
+async def test_courage_keeps_model_name(fake_ai: FakeAiInstaller) -> None:
     """``_model`` попадает и в кейс, и в оценку супервизора."""
-    mock_ask.return_value = {
-        "client_phrase": "к",
-        "hidden_contradiction": "п",
-        "constraint": "о",
-        "task": "з",
-        "unexpectedness": 7,
-        "contradiction_hit": 8,
-        "contact_dosage": 6,
-        "review": "разбор",
-        "example_reply": "пример",
-        "_model": "backup2/command-a-03-2025",
-    }
+    fake_ai(
+        [
+            {
+                "client_phrase": "к",
+                "hidden_contradiction": "п",
+                "constraint": "о",
+                "task": "з",
+                "unexpectedness": 7,
+                "contradiction_hit": 8,
+                "contact_dosage": 6,
+                "review": "разбор",
+                "example_reply": "пример",
+            }
+        ],
+        model_name="backup2/command-a-03-2025",
+    )
     round_data = await generate_courage_round()
     feedback = await evaluate_courage_reply(
         {
@@ -334,20 +347,25 @@ async def test_courage_keeps_model_name(mock_ask) -> None:
         },
         "ответ",
     )
+
     assert round_data.model_name == "backup2/command-a-03-2025"
     assert feedback.model_name == "backup2/command-a-03-2025"
 
 
-@patch("games.courage.ai.ask_ai_json", new_callable=AsyncMock)
-async def test_evaluate_courage_reply(mock_ask) -> None:
+async def test_evaluate_courage_reply(fake_ai: FakeAiInstaller) -> None:
     """Оценка супервизора парсится в CourageFeedback (числа приводятся к int)."""
-    mock_ask.return_value = {
-        "unexpectedness": "7",
-        "contradiction_hit": 8.0,
-        "contact_dosage": 6,
-        "review": "разбор",
-        "example_reply": "пример",
-    }
+    fake_ai(
+        [
+            {
+                "unexpectedness": "7",
+                "contradiction_hit": 8.0,
+                "contact_dosage": 6,
+                "review": "разбор",
+                "example_reply": "пример",
+            }
+        ]
+    )
+
     feedback = await evaluate_courage_reply(
         {
             "client_phrase": "x",
@@ -357,6 +375,7 @@ async def test_evaluate_courage_reply(mock_ask) -> None:
         },
         "ответ",
     )
+
     assert isinstance(feedback, CourageFeedback)
     assert feedback.unexpectedness == 7
     assert feedback.contradiction_hit == 8

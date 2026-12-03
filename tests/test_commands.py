@@ -1,5 +1,6 @@
 """Тесты системного меню Telegram-команд и команд разделов."""
 
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -15,14 +16,8 @@ from common_keyboards import (
 )
 
 
-@pytest.fixture(autouse=True)
-def fake_message_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Подменяет types.Message на FakeMessage."""
-    monkeypatch.setattr(types, "Message", FakeMessage)
-
-
 def make_state() -> AsyncMock:
-    """Создаёт мок FSMContext для проверки сброса состояния."""
+    """Мок FSMContext для проверки сброса состояния командой раздела."""
     state = AsyncMock()
     state.clear.side_effect = AsyncMock(return_value=None)
     return state
@@ -68,13 +63,13 @@ async def test_set_main_menu_registers_all_commands() -> None:
     ],
 )
 async def test_section_commands_clear_state_and_open_own_section(
-    handler: object, expected_callbacks: set[str]
+    handler: Any, expected_callbacks: set[str]
 ) -> None:
     """Команды разделов сбрасывают FSM и открывают меню своего раздела."""
     message = FakeMessage()
     state = make_state()
 
-    await handler(message, state)  # type: ignore[operator]
+    await handler(message, state)
 
     state.clear.assert_awaited_once()
     assert len(message.answers) == 1

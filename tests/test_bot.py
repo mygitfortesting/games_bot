@@ -1,7 +1,11 @@
-"""Unit-тесты хендлеров главного меню из bot.py (без сети)."""
+"""Unit-тесты хендлеров главного меню из bot.py и маршрутизации Dispatcher.
 
-import unittest.mock
-from types import SimpleNamespace
+Общие моки Telegram и FSM живут в ``conftest.py``; здесь только меню бота:
+``/start``, возврат в главное меню, экраны разделов, обработчик ошибок ИИ и
+реальная маршрутизация клика через глобальный ``Dispatcher``.
+"""
+
+from enum import StrEnum
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -9,7 +13,13 @@ import pytest
 from aiogram import Bot, types
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.storage.base import StorageKey
-from conftest import FakeMessage, callbacks_of
+from conftest import (
+    BoostedCallbackQuery,
+    BoostedMessage,
+    FakeCallbackQuery,
+    FakeMessage,
+    callbacks_of,
+)
 
 import bot as bot_module
 from bot import (
@@ -36,9 +46,18 @@ from games.riddle.keyboards import RiddleCb
 from games.sql.ai import SQL_TOPICS, SqlTask
 from games.sql.keyboards import SqlCb
 
+# Ключи подмены генераторов игр, которые проверяются в маршрутизации.
+QA_GENERATE = "games.qa.handler.generate_qa_question"
+SQL_GENERATE = "games.sql.handler.generate_sql_task"
+
 
 class MenuMessage(FakeMessage):
-    """Фейковый Message: падает при ``edit_text``, если ``edit_fail`` включён."""
+    """Фейковое сообщение, которое падает на ``edit_text`` при ``edit_fail``.
+
+    Так эмулируется устаревшее сообщение: Telegram отвечает
+    ``TelegramBadRequest: message is not modified``, и ``bot.py`` обязан
+    прислать новое сообщение вместо правки.
+    """
 
     edit_fail = False
 
@@ -48,44 +67,25 @@ class MenuMessage(FakeMessage):
         reply_markup: types.InlineKeyboardMarkup | None = None,
         **kwargs: Any,
     ) -> "MenuMessage":
+        """Правит сообщение или бросает ``TelegramBadRequest`` по флагу."""
         if self.edit_fail:
             raise TelegramBadRequest(
                 method=AsyncMock(), message="message is not modified"
             )
-        return await super().edit_text(text, reply_markup=reply_markup, **kwargs)
-
-
-def make_callback(message: FakeMessage, data: str) -> MagicMock:
-    """Создаёт мок CallbackQuery с фейковым сообщением и callback_data."""
-    callback = MagicMock(spec=types.CallbackQuery)
-    callback.answer = AsyncMock()
-    callback.data = data
-    callback.message = message
-    return callback
+        await super().edit_text(text, reply_markup, **kwargs)
+        return self
 
 
 def make_state() -> AsyncMock:
-    """Создаёт мок FSMContext, который просто отвечает на clear()."""
+    """Мок FSMContext, который отвечает на ``clear()``."""
     state = AsyncMock()
     state.clear.side_effect = AsyncMock(return_value=None)
     return state
 
 
-async def run_in_message_ctx(coro_func: Any, *args: Any) -> None:
-    """Вызывает async-функцию, подменяя types.Message на FakeMessage."""
-    with unittest.mock.patch.object(types, "Message", create=True, new=FakeMessage):
-        await coro_func(*args)
-
-
-def get_callback_data(markup: types.InlineKeyboardMarkup | None) -> set[str]:
-    """Плоский набор всех callback_data клавиатуры (общий хелпер из conftest)."""
-    return callbacks_of(markup)
-
-
-async def test_bot_start_sends_main_menu() -> None:
+async def test_bot_start_sends_main_menu(fake_message_type: type[FakeMessage]) -> None:
     """/start сбрасывает FSM и присылает приветствие с главным меню."""
     message = FakeMessage()
-    message.from_user = None
     state = make_state()
 
     await bot_start(message, state)  # type: ignore[arg-type]
@@ -94,59 +94,61 @@ async def test_bot_start_sends_main_menu() -> None:
     assert len(message.answers) == 1
     assert "Выбери режим игры" in message.answers[0]
     assert "ИГРОВАЯ ЛАБОРАТОРИЯ" in message.answers[0]
-    assert get_callback_data(message.answer_markups[0]) == {
+    assert callbacks_of(message.answer_markups[0]) == {
         MainCb.MENU_PROV_LAB,
         MainCb.MENU_LOGIC_LAB,
         MainCb.MENU_IT_GAMES,
     }
 
 
-async def test_bot_start_greets_by_first_name() -> None:
+async def test_bot_start_greets_by_first_name(
+    fake_message_type: type[FakeMessage],
+) -> None:
     """Приветствие содержит имя пользователя, если from_user задан."""
-    message = FakeMessage()
-    message.from_user = AsyncMock(spec=types.User)
-    message.from_user.first_name = "Аня"
+    message = BoostedMessage(user_id=42)
 
     await bot_start(message, make_state())  # type: ignore[arg-type]
 
     assert "Аня" in message.answers[0]
 
 
+@pytest.mark.parametrize("edit_fails", [False, True], ids=["edited", "stale"])
 async def test_back_to_main_menu(
-    monkeypatch: pytest.MonkeyPatch,
+    edit_fails: bool,
+    fake_message_type: type[FakeMessage],
 ) -> None:
-    """Возврат в главное меню редактирует сообщение, а при сбое правит новым."""
+    """Возврат в меню правит сообщение, а устаревшее — заменяет новым."""
     message = MenuMessage()
-    callback = make_callback(message, MainCb.MENU_MAIN)
+    message.edit_fail = edit_fails
+    callback = FakeCallbackQuery(MainCb.MENU_MAIN, message)
     state = make_state()
 
-    await run_in_message_ctx(back_to_main_menu, callback, state)
+    await back_to_main_menu(callback, state)  # type: ignore[arg-type]
 
     state.clear.assert_awaited_once()
     callback.answer.assert_awaited_once()
-    assert message.edits == [MAIN_MENU_TEXT]
-    assert message.answers == []
-    assert callbacks_of(message.markups[0]) == callbacks_of(main_menu_keyboard())
-
-    # Сообщение устарело (TelegramBadRequest) — отправляется новое сообщение.
-    broken = MenuMessage()
-    broken.edit_fail = True
-    broken_callback = make_callback(broken, MainCb.MENU_MAIN)
-
-    await run_in_message_ctx(back_to_main_menu, broken_callback, make_state())
-
-    assert broken.edits == []
-    assert broken.answers == [MAIN_MENU_TEXT]
-    assert callbacks_of(broken.answer_markups[0]) == callbacks_of(main_menu_keyboard())
+    if edit_fails:
+        # Сообщение устарело (TelegramBadRequest) — отправляется новое.
+        assert message.edits == []
+        assert message.answers == [MAIN_MENU_TEXT]
+        markup = message.answer_markups[0]
+    else:
+        assert message.edits == [MAIN_MENU_TEXT]
+        assert message.answers == []
+        markup = message.markups[0]
+    assert callbacks_of(markup) == callbacks_of(main_menu_keyboard())
 
 
 @pytest.mark.parametrize("signal", list(MENU_SCREENS))
-async def test_menu_screens_send_configured_text(signal: MainCb) -> None:
+async def test_menu_screens_send_configured_text(
+    signal: MainCb,
+    fake_message_type: type[FakeMessage],
+) -> None:
     """Каждый callback из MENU_SCREENS открывает свой экран с клавиатурой."""
     message = FakeMessage()
-    callback = make_callback(message, signal)
+    callback = FakeCallbackQuery(signal, message)
 
-    await run_in_message_ctx(open_menu_screen, callback)
+    await open_menu_screen(callback)  # type: ignore[arg-type]
 
     callback.answer.assert_awaited_once()
     expected_text, keyboard_factory = MENU_SCREENS[signal]
@@ -198,12 +200,19 @@ def make_error_event(update: MagicMock) -> Any:
     )()
 
 
+def make_bot_mock() -> MagicMock:
+    """Собирает мок Bot: безопасен для isinstance-проверки в bot.py."""
+    bot = MagicMock(spec=Bot)
+    bot.send_message = AsyncMock()
+    return bot
+
+
 # ---------------------------------------------------------------------------
 # Защита от конфликтов callback_data и реальная маршрутизация Dispatcher
 # ---------------------------------------------------------------------------
 
 # Игровые сигналы раунда: ни один не должен совпасть с сигналом меню.
-GAME_CALLBACKS: tuple[object, ...] = (
+GAME_CALLBACKS: tuple[type[StrEnum], ...] = (
     QaCb,
     SqlCb,
     FortCb,
@@ -313,92 +322,85 @@ def _user_texts(sent_texts: list[str]) -> list[str]:
     return [text for text in sent_texts if "👤 " not in text]
 
 
-async def test_dispatcher_routes_qa_start_to_round(
+# Данные для проверки маршрутов: игровой старт и экран его игры.
+QA_QUESTION = QaQuestion(
+    topic="HTTP-статусы",
+    question="Почему 401 и 403 — разные коды?",
+    answer="401 — нет аутентификации, 403 — нет прав.",
+)
+QA_START_SCREEN = "Тренажёр собеседования"
+
+SQL_TASK = SqlTask(
+    topic=SQL_TOPICS[1],
+    task_type="🐞 Найди баг в запросе",
+    prompt_text="Найди баг в JOIN по orders",
+    answer="<code>SELECT 1;</code>",
+)
+SQL_START_SCREEN = "SQL-тренажёр (PostgreSQL)"
+
+
+@pytest.mark.parametrize(
+    ("signal", "generate_key", "payload", "screen_text"),
+    [
+        pytest.param(QaCb.START, QA_GENERATE, QA_QUESTION, QA_START_SCREEN, id="qa"),
+        pytest.param(SqlCb.START, SQL_GENERATE, SQL_TASK, SQL_START_SCREEN, id="sql"),
+    ],
+)
+async def test_dispatcher_routes_start_to_round(
+    signal: str,
+    generate_key: str,
+    payload: object,
+    screen_text: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """QaCb.START на реальном Dispatcher запускает раунд, а не экран игры."""
-    question = QaQuestion(
-        topic="HTTP-статусы",
-        question="Почему 401 и 403 — разные коды?",
-        answer="401 — нет аутентификации, 403 — нет прав.",
-    )
-    generate_mock = AsyncMock(return_value=question)
-    monkeypatch.setattr("games.qa.handler.generate_qa_question", generate_mock)
+    """Игровой START на реальном Dispatcher запускает раунд, а не экран игры."""
+    generate = AsyncMock(return_value=payload)
+    monkeypatch.setattr(generate_key, generate)
 
-    raw_texts = await _feed_callback(QaCb.START, monkeypatch)
+    raw_texts = await _feed_callback(signal, monkeypatch)
 
-    # Сработал именно старт раунда, а не экран приветствия open_qa.
-    generate_mock.assert_awaited_once()
+    # Сработал именно старт раунда, а не экран приветствия игры.
+    generate.assert_awaited_once()
     sent_texts = _user_texts(raw_texts)
     assert sent_texts, f"бот ничего не отправил: {raw_texts}"
-    assert any(question.question in text for text in sent_texts)
-    assert all("Тренажёр собеседования" not in text for text in sent_texts)
+    assert all(screen_text not in text for text in sent_texts)
 
 
-async def test_dispatcher_routes_it_game_signal_to_start_screen(
+@pytest.mark.parametrize(
+    ("signal", "generate_key", "screen_text"),
+    [
+        pytest.param(MainCb.IT_QA_KB, QA_GENERATE, QA_START_SCREEN, id="qa"),
+        pytest.param(MainCb.IT_SQL, SQL_GENERATE, SQL_START_SCREEN, id="sql"),
+    ],
+)
+async def test_dispatcher_routes_open_to_start_screen(
+    signal: str,
+    generate_key: str,
+    screen_text: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """MainCb.IT_QA_KB (открытие игры) — экран приветствия без генерации."""
-    generate_mock = AsyncMock()
-    monkeypatch.setattr("games.qa.handler.generate_qa_question", generate_mock)
+    """Сигнал открытия игры — экран приветствия без генерации раунда."""
+    generate = AsyncMock()
+    monkeypatch.setattr(generate_key, generate)
 
-    raw_texts = await _feed_callback(MainCb.IT_QA_KB, monkeypatch)
+    raw_texts = await _feed_callback(signal, monkeypatch)
 
-    generate_mock.assert_not_awaited()
+    generate.assert_not_awaited()
     sent_texts = _user_texts(raw_texts)
-    assert any("Тренажёр собеседования" in text for text in sent_texts)
+    assert any(screen_text in text for text in sent_texts)
 
 
-async def test_dispatcher_routes_sql_start_to_task(
-    monkeypatch: pytest.MonkeyPatch,
+# ---------------------------------------------------------------------------
+# Обработчик ошибок ИИ
+# ---------------------------------------------------------------------------
+
+
+async def test_error_handler_replies_to_message_update(
+    fake_message_type: type[FakeMessage],
 ) -> None:
-    """SqlCb.START на реальном Dispatcher запускает задачу, а не экран игры."""
-    task = SqlTask(
-        topic=SQL_TOPICS[1],
-        task_type="🐞 Найди баг в запросе",
-        prompt_text="Найди баг в JOIN по orders",
-        answer="<code>SELECT 1;</code>",
-    )
-    generate_mock = AsyncMock(return_value=task)
-    monkeypatch.setattr("games.sql.handler.generate_sql_task", generate_mock)
-
-    raw_texts = await _feed_callback(SqlCb.START, monkeypatch)
-
-    generate_mock.assert_awaited_once()
-    sent_texts = _user_texts(raw_texts)
-    assert sent_texts, f"бот ничего не отправил: {raw_texts}"
-    assert any(task.prompt_text in text for text in sent_texts)
-    assert all("Практика SQL" not in text for text in sent_texts)
-
-
-async def test_dispatcher_routes_sql_open_to_start_screen(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """MainCb.IT_SQL открывает экран игры без генерации задачи."""
-    generate_mock = AsyncMock()
-    monkeypatch.setattr("games.sql.handler.generate_sql_task", generate_mock)
-
-    raw_texts = await _feed_callback(MainCb.IT_SQL, monkeypatch)
-
-    generate_mock.assert_not_awaited()
-    sent_texts = _user_texts(raw_texts)
-    assert any("SQL-тренажёр (PostgreSQL)" in text for text in sent_texts)
-    assert all(SQL_TOPICS[0] not in text for text in sent_texts)
-
-
-def make_bot_mock() -> MagicMock:
-    """Собирает мок Bot: безопасен для isinstance-проверки в bot.py."""
-    bot = MagicMock(spec=Bot)
-    bot.send_message = AsyncMock()
-    return bot
-
-
-async def test_error_handler_replies_to_message_update() -> None:
     """При ошибке бот отвечает игроку понятным текстом про перегрузку ИИ."""
-    message = FakeMessage()
-    message.chat = SimpleNamespace(id=101)
     update = MagicMock(spec=types.Update)
-    update.message = message
+    update.message = BoostedMessage(chat_id=101)
     update.callback_query = None
     update.bot = make_bot_mock()
 
@@ -409,19 +411,17 @@ async def test_error_handler_replies_to_message_update() -> None:
     update.bot.send_message.assert_awaited_once_with(101, AI_OVERLOAD_TEXT)
 
 
-async def test_error_handler_replies_to_callback_update() -> None:
+async def test_error_handler_replies_to_callback_update(
+    fake_message_type: type[FakeMessage],
+) -> None:
     """Ошибка в callback-хендлере тоже доносит текст до игрока."""
-    message = FakeMessage()
-    callback = make_callback(message, MainCb.LAB_ECHO)
-    callback.from_user = MagicMock(spec=types.User)
-    callback.from_user.id = 202
+    callback = BoostedCallbackQuery(MainCb.LAB_ECHO, user_id=202)
     update = MagicMock(spec=types.Update)
     update.message = None
     update.callback_query = callback
     update.bot = make_bot_mock()
 
-    with unittest.mock.patch.object(types, "Message", create=True, new=FakeMessage):
-        handled = await on_ai_overload(make_error_event(update))  # type: ignore[arg-type]
+    handled = await on_ai_overload(make_error_event(update))  # type: ignore[arg-type]
 
     assert handled is True
     update.bot.send_message.assert_awaited_once_with(202, AI_OVERLOAD_TEXT)

@@ -1,12 +1,23 @@
-"""Тесты игры «🧠 Мозгобойня»: клавиатуры, AI-модели и хендлеры."""
+"""Тесты «Мозгобойни»: клавиатуры, генерация вопросов и проверка версий.
+
+Общие моки Telegram, FSM и подмена ИИ-функций живут в ``conftest.py``; здесь
+только механика игры: старт раунда, сдача, верный и неверный ответ, история
+вопросов и нейтральные отказы без подсказок.
+"""
 
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
-from aiogram import types
-from conftest import FakeMessage as BaseFakeMessage
-from conftest import callbacks_of
+from aiogram import Router
+from aiogram.fsm.context import FSMContext
+from conftest import (
+    EventRouter,
+    FakeAiInstaller,
+    FakeMessage,
+    FsmContextFactory,
+    Stubber,
+    callbacks_of,
+)
 
 from common_keyboards import MainCb
 from games.mozgoboynya.ai import (
@@ -16,12 +27,9 @@ from games.mozgoboynya.ai import (
     generate_mozg_round,
 )
 from games.mozgoboynya.handler import (
+    FALLBACK_WRONG_REPLIES,
     MozgStates,
-    give_up_mozg,
-    open_mozg,
-    process_mozg_guess,
-    rule_mozg,
-    start_mozg,
+    mozg_router,
 )
 from games.mozgoboynya.keyboards import (
     MozgButton,
@@ -32,96 +40,41 @@ from games.mozgoboynya.keyboards import (
 )
 from services.ai_client import SEED_WORDS
 
-# ---------------------------------------------------------------------------
-# Тестовые моки и фикстуры
-# ---------------------------------------------------------------------------
+# Раунд «Мозгобойни» и ответ модели на генерацию.
+ROUND = MozgRound(
+    category="📦 Чёрный ящик",
+    question="В чёрном ящике то, что нельзя ни купить, ни продать.",
+    answer="Время. Его никак не вернуть и не удержать.",
+)
+ROUND_PAYLOAD: dict[str, Any] = {
+    "category": ROUND.category,
+    "question": ROUND.question,
+    "answer": ROUND.answer,
+}
+ROUND_DATA: dict[str, Any] = {
+    "category": ROUND.category,
+    "question": ROUND.question,
+    "answer": ROUND.answer,
+}
+
+# Функции хендлера, которые подменяются в сценариях FSM.
+GENERATE = "games.mozgoboynya.handler.generate_mozg_round"
+CHECK = "games.mozgoboynya.handler.check_mozg_attempt"
 
 
-class FakeMessage(BaseFakeMessage):
-    """Общий FakeMessage: ответ-превью — этот же объект."""
-
-    async def answer(
-        self,
-        text: str,
-        reply_markup: types.InlineKeyboardMarkup | None = None,
-        **kwargs: Any,
-    ) -> "FakeMessage":
-        await super().answer(text, reply_markup, **kwargs)
-        return self
-
-    async def edit_text(
-        self,
-        text: str,
-        reply_markup: types.InlineKeyboardMarkup | None = None,
-        **kwargs: Any,
-    ) -> "FakeMessage":
-        await super().edit_text(text, reply_markup, **kwargs)
-        return self
-
-
-@pytest.fixture(autouse=True)
-def fake_message_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Подменяет types.Message на FakeMessage."""
-    monkeypatch.setattr(types, "Message", FakeMessage)
-
-
-def make_callback() -> AsyncMock:
-    """Создаёт мок CallbackQuery."""
-    callback = AsyncMock()
-    callback.message = FakeMessage()
-    return callback
-
-
-def make_message(text: str = "") -> AsyncMock:
-    """Создаёт мок входящего текстового сообщения."""
-    message = AsyncMock(spec=FakeMessage)
-    message.text = text
-    message.answers = []
-
-    async def answer(t: str, **kwargs: Any) -> FakeMessage:
-        message.answers.append(t)
-        return message
-
-    message.answer.side_effect = answer
-    return message
-
-
-def make_state(
-    initial_data: dict[str, Any] | None = None,
-    initial_state: str | None = None,
-) -> AsyncMock:
-    """Создаёт мок FSMContext с сохранением данных и состояния."""
-    state = AsyncMock()
-    stored_data = dict(initial_data or {})
-    current_state: str | None = initial_state
-
-    async def get_data() -> dict[str, Any]:
-        return stored_data
-
-    async def update_data(**kwargs: Any) -> None:
-        stored_data.update(kwargs)
-
-    async def get_state() -> str | None:
-        return current_state
-
-    async def set_state(s: Any) -> None:
-        nonlocal current_state
-        current_state = s.state if hasattr(s, "state") else s
-
-    state.get_data.side_effect = get_data
-    state.update_data.side_effect = update_data
-    state.get_state.side_effect = get_state
-    state.set_state.side_effect = set_state
-    return state
+@pytest.fixture
+def router() -> Router:
+    """Роутер игры: фильтры ``F.data``, ``MainCb`` и состояния FSM в бою."""
+    return mozg_router
 
 
 # ---------------------------------------------------------------------------
-# 1. Тесты клавиатур и стартовых экранов
+# 1. Клавиатуры и меню
 # ---------------------------------------------------------------------------
 
 
 def test_mozg_keyboards() -> None:
-    """Меню ведёт в раздел логики, раунд и финал — в меню игры."""
+    """Меню ведёт в раздел логики, раунд и финал — в меню самой игры."""
     assert callbacks_of(mozg_menu_kb()) == {
         MozgButton.START.cb,
         MozgButton.RULES.cb,
@@ -139,289 +92,315 @@ def test_mozg_button_has_no_duplicate_start_signal() -> None:
     assert not hasattr(MozgButton, "NEXT")
 
 
-async def test_open_mozg_shows_start_screen() -> None:
-    """Открытие из меню: приветствие с меню игры, без генерации вопроса."""
-    callback = make_callback()
-    state = make_state()
-
-    with patch(
-        "games.mozgoboynya.handler.generate_mozg_round",
-        new_callable=AsyncMock,
-    ) as mock_generate:
-        await open_mozg(callback, state)
-
-    mock_generate.assert_not_awaited()
-    assert "Мозгобойня" in callback.message.answers[-1]
-    assert callback.message.edits == []
-    assert await state.get_state() is None
-
-
-async def test_rule_mozg_handler() -> None:
-    """Экран правил описывает форматы, отсутствие подсказок и сдачу."""
-    callback = make_callback()
-
-    await rule_mozg(callback)
-
-    rules = callback.message.answers[-1]
-    assert "Правила игры «Мозгобойня»" in rules
-    for fragment in ("Чёрный ящик", "Что объединяет?", "Логика и эрудиция"):
-        assert fragment in rules
-    assert "НЕ даёт подсказок" in rules
-
-
 # ---------------------------------------------------------------------------
-# 2. Тесты AI-моделей и генерации
+# 2. Генерация и проверка через ИИ
 # ---------------------------------------------------------------------------
 
 
-async def test_generate_mozg_round_success() -> None:
+async def test_generate_mozg_round_success(fake_ai: FakeAiInstaller) -> None:
     """Успешный разбор JSON вопроса «Мозгобойни»."""
-    fake_json = {
-        "category": "📦 Чёрный ящик",
-        "question": "В чёрном ящике лежит то, что нельзя ни купить, ни продать.",
-        "answer": "Время. Его никак не вернуть и не удержать.",
-    }
-    with patch(
-        "games.mozgoboynya.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value=fake_json,
-    ) as mock_ai:
-        round_data = await generate_mozg_round()
+    client = fake_ai([ROUND_PAYLOAD])
+
+    round_data = await generate_mozg_round()
 
     assert isinstance(round_data, MozgRound)
-    assert round_data.category == fake_json["category"]
-    assert round_data.question == fake_json["question"]
-    assert round_data.answer == fake_json["answer"]
-    mock_ai.assert_awaited_once()
+    assert round_data.category == ROUND_PAYLOAD["category"]
+    assert round_data.question == ROUND_PAYLOAD["question"]
+    assert round_data.answer == ROUND_PAYLOAD["answer"]
+    assert len(client.calls) == 1
 
 
-async def test_generate_mozg_round_retry() -> None:
+async def test_generate_mozg_round_retry(fake_ai: FakeAiInstaller) -> None:
     """Ретрай, если первая попытка вернула неполный JSON."""
-    bad_json = {"question": "Без ответа"}
-    good_json = {
-        "category": "💡 Логика и эрудиция",
-        "question": "Что объединяет цифру и чувство?",
-        "answer": "Семёрка: семь нот, семь цветов радуги и семь пятниц.",
-    }
-    with patch(
-        "games.mozgoboynya.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        side_effect=[bad_json, good_json],
-    ) as mock_ai:
-        round_data = await generate_mozg_round()
+    good = {**ROUND_PAYLOAD, "category": "💡 Логика и эрудиция"}
+    client = fake_ai([{"question": "Без ответа"}, good])
 
-    assert round_data.category == good_json["category"]
-    assert mock_ai.await_count == 2
+    round_data = await generate_mozg_round()
+
+    assert round_data.category == good["category"]
+    assert len(client.calls) == 2
 
 
-@pytest.mark.parametrize(("is_correct", "expected"), [(True, True), ("false", False)])
+@pytest.mark.parametrize(
+    ("is_correct", "expected"),
+    [(True, True), ("false", False)],
+)
 async def test_check_mozg_attempt_parses_verdict(
-    is_correct: object, expected: bool
+    is_correct: object,
+    expected: bool,
+    fake_ai: FakeAiInstaller,
 ) -> None:
     """Флаг is_correct приходит и bool, и строкой — общее правило разбора."""
-    with patch(
-        "games.mozgoboynya.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value={"is_correct": is_correct, "reply": "Разбор ведущего"},
-    ):
-        verdict = await check_mozg_attempt(
-            round_data={"answer": "Время"},
-            user_guess="деньги",
-            attempt_num=2,
-        )
+    fake_ai([{"is_correct": is_correct, "reply": "Разбор ведущего"}])
+
+    verdict = await check_mozg_attempt(
+        round_data=ROUND_DATA, user_guess="деньги", attempt_num=2
+    )
 
     assert isinstance(verdict, MozgVerdict)
     assert verdict.is_correct is expected
     assert verdict.reply == "Разбор ведущего"
 
 
+async def test_generate_mozg_round_forbids_repeats_and_is_creative(
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
+    client = fake_ai([ROUND_PAYLOAD])
+
+    await generate_mozg_round(exclude_items=["Вопрос про пробку"])
+
+    prompt = client.calls[0].user_prompt
+    assert "Вопрос про пробку" in prompt
+    assert "СТРОГИЙ ЗАПРЕТ" in prompt
+    assert any(word in prompt for word in SEED_WORDS)
+    assert client.calls[0].temperature == 1.0
+
+
+async def test_check_mozg_attempt_uses_low_temperature(
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Проверка версии идёт при temperature=0.2 (стабильнее)."""
+    client = fake_ai([{"is_correct": False, "reply": "мимо"}])
+
+    await check_mozg_attempt(round_data=ROUND_DATA, user_guess="попытка", attempt_num=1)
+
+    assert client.calls[0].temperature == 0.2
+
+
 # ---------------------------------------------------------------------------
-# 3. Тесты хендлеров
+# 3. Хендлеры и FSM
 # ---------------------------------------------------------------------------
 
 
-async def test_start_mozg_handler() -> None:
+async def test_open_mozg_shows_start_screen(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
+    """Открытие из меню: приветствие с меню игры, без генерации вопроса."""
+    generate = stub.async_function(GENERATE, result=ROUND)
+
+    pressed = await event_router.callback(router, MainCb.LAB_MOZG, fsm_state)
+
+    generate.assert_not_awaited()
+    assert "Мозгобойня" in pressed.message.answers[-1]
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        mozg_menu_kb()
+    )
+    assert await fsm_state.get_state() is None
+
+
+async def test_rule_mozg_handler(
+    router: Router,
+    event_router: EventRouter,
+    fsm_state: FSMContext,
+) -> None:
+    """Экран правил описывает форматы, отсутствие подсказок и сдачу."""
+    pressed = await event_router.callback(router, MozgCb.RULES, fsm_state)
+
+    rules = pressed.message.answers[-1]
+    assert "Правила игры «Мозгобойня»" in rules
+    for fragment in ("Чёрный ящик", "Что объединяет?", "Логика и эрудиция"):
+        assert fragment in rules
+    assert "НЕ даёт подсказок" in rules
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        mozg_round_kb()
+    )
+
+
+async def test_start_mozg_handler(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
     """Старт раунда: вопрос и категория приходят новым сообщением."""
-    fake_round = MozgRound(
-        category="🔗 Что объединяет?",
-        question="Что общего у бутылки, бензина и политика?",
-        answer="Пробка.",
-    )
-    callback = make_callback()
-    state = make_state()
+    stub.async_function(GENERATE, result=ROUND)
 
-    with patch(
-        "games.mozgoboynya.handler.generate_mozg_round",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ):
-        await start_mozg(callback, state)
+    pressed = await event_router.callback(router, MozgCb.START, fsm_state)
 
-    data = await state.get_data()
-    assert data["mozg_round"]["question"] == fake_round.question
+    data = await fsm_state.get_data()
+    assert data["mozg_round"]["question"] == ROUND.question
     assert data["attempts"] == 0
-    assert await state.get_state() == MozgStates.solving.state
-    assert fake_round.question in callback.message.answers[-1]
-    assert fake_round.category in callback.message.answers[-1]
-
-
-async def test_give_up_mozg_handler() -> None:
-    """Сдача: ответ раскрывается сообщением, FSM сбрасывается."""
-    round_dict = {
-        "category": "📦 Чёрный ящик",
-        "question": "Вопрос",
-        "answer": "Пробка. Она держит шипучее и выпускает газы.",
-    }
-    callback = make_callback()
-    state = make_state(
-        initial_data={"mozg_round": round_dict, "attempts": 2},
-        initial_state=MozgStates.solving.state,
+    assert await fsm_state.get_state() == MozgStates.solving.state
+    text = pressed.message.answers[-1]
+    assert ROUND.question in text
+    assert ROUND.category in text
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        mozg_solving_kb()
     )
 
-    await give_up_mozg(callback, state)
+
+async def test_give_up_mozg_handler(
+    router: Router,
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Сдача: ответ раскрывается сообщением, FSM сбрасывается."""
+    state = fsm_context({"mozg_round": ROUND_DATA, "attempts": 2}, MozgStates.solving)
+
+    pressed = await event_router.callback(router, MozgCb.GIVE_UP, state)
 
     assert await state.get_state() is None
-    assert round_dict["answer"] in callback.message.answers[-1]
+    assert ROUND_DATA["answer"] in pressed.message.answers[-1]
 
 
-async def test_process_mozg_guess_correct() -> None:
+async def test_process_mozg_guess_correct(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_context: FsmContextFactory,
+) -> None:
     """Верный ответ: победа, похвала ведущего и сохранённый разбор."""
-    round_dict = {
-        "category": "c",
-        "question": "q",
-        "answer": "Время. Его нельзя вернуть.",
-    }
-    state = make_state(
-        initial_data={"mozg_round": round_dict, "attempts": 1},
-        initial_state=MozgStates.solving.state,
-    )
-    message = make_message("время, конечно")
+    state = fsm_context({"mozg_round": ROUND_DATA, "attempts": 1}, MozgStates.solving)
     verdict = MozgVerdict(is_correct=True, reply="Ведущий аплодирует!")
+    stub.async_function(CHECK, result=verdict)
 
-    with patch(
-        "games.mozgoboynya.handler.check_mozg_attempt",
-        new_callable=AsyncMock,
-        return_value=verdict,
-    ):
-        await process_mozg_guess(message, state)
+    message = await event_router.message(router, "время, конечно", state)
 
     assert await state.get_state() is None
     text = message.answers[-1]
     # Похвала ведущего и канонический ответ из FSM идут в одном сообщении.
     assert verdict.reply in text
-    assert round_dict["answer"] in text
+    assert ROUND_DATA["answer"] in text
 
 
 @pytest.mark.parametrize(
     ("reply", "expected_fragment"),
     [
         ("Пока мимо — попробуй другую версию", "Пока мимо"),
-        ("   ", "❌ Неверно, думай дальше"),
+        ("   ", FALLBACK_WRONG_REPLIES[0]),
+        ("❌ Неверно, думай дальше", "❌ Неверно, думай дальше"),
     ],
 )
-async def test_process_mozg_guess_wrong(reply: str, expected_fragment: str) -> None:
+async def test_process_mozg_guess_wrong(
+    reply: str,
+    expected_fragment: str,
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_context: FsmContextFactory,
+) -> None:
     """Неверный ответ: ни капли разгадки, пустой разбор заменяется запасным."""
-    round_dict = {"category": "c", "question": "q", "answer": "Секретная разгадка"}
-    state = make_state(
-        initial_data={"mozg_round": round_dict, "attempts": 0},
-        initial_state=MozgStates.solving.state,
-    )
-    message = make_message("деньги")
+    state = fsm_context({"mozg_round": ROUND_DATA, "attempts": 0}, MozgStates.solving)
     verdict = MozgVerdict(is_correct=False, reply=reply)
+    stub.async_function(CHECK, result=verdict)
 
-    with patch(
-        "games.mozgoboynya.handler.check_mozg_attempt",
-        new_callable=AsyncMock,
-        return_value=verdict,
-    ):
-        await process_mozg_guess(message, state)
+    message = await event_router.message(router, "деньги", state)
 
     assert await state.get_state() == MozgStates.solving.state
-    data = await state.get_data()
-    assert data["attempts"] == 1
+    assert (await state.get_data())["attempts"] == 1
     text = message.answers[-1]
     assert expected_fragment in text
     # Главное правило игры: ни одной детали ответа в отказе.
-    assert round_dict["answer"] not in text
+    assert ROUND_DATA["answer"] not in text
+    assert callbacks_of(message.answer_markups[-1]) == callbacks_of(mozg_solving_kb())
+
+
+async def test_guess_without_round_asks_to_restart(
+    router: Router,
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Пустой FSM: состояние снимается, игрок запускает раунд заново."""
+    state = fsm_context({}, MozgStates.solving)
+
+    message = await event_router.message(router, "деньги", state)
+
+    assert await state.get_state() is None
+    assert "устарел" in message.answers[-1]
+    assert callbacks_of(message.answer_markups[-1]) == callbacks_of(mozg_round_kb())
+
+
+async def test_give_up_without_round_asks_to_restart(
+    router: Router,
+    event_router: EventRouter,
+    fsm_state: FSMContext,
+) -> None:
+    """Сдача без раунда в FSM: вопрос не раскрывается, меню игры рядом."""
+    pressed = await event_router.callback(router, MozgCb.GIVE_UP, fsm_state)
+
+    assert "не найден" in pressed.message.answers[-1]
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        mozg_round_kb()
+    )
 
 
 # ---------------------------------------------------------------------------
-# 4. Статусная плашка, защита от повторов и подпись модели
+# 4. Статусная плашка, история и подпись модели
 # ---------------------------------------------------------------------------
 
 
-async def test_start_mozg_passes_history_and_updates_it() -> None:
+async def test_start_mozg_passes_history_and_updates_it(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
     """История уходит в генератор и пополняется без потерь при новом раунде."""
-    state = make_state(initial_data={"mozg_history": ["Старый вопрос"]})
-    callback = make_callback()
-    fake_round = MozgRound(
+    await fsm_state.update_data({"mozg_history": ["Старый вопрос"]})
+    fresh = MozgRound(
         category="💡 Логика и эрудиция",
         question="Новый вопрос",
         answer="Ответ",
-        model_name="primary/gemini-3.5-flash-lite",
+        model_name="primary/test-model",
     )
+    generate = stub.async_function(GENERATE, result=fresh)
 
-    with patch(
-        "games.mozgoboynya.handler.generate_mozg_round",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ) as mock_gen:
-        await start_mozg(callback, state)
+    pressed = await event_router.callback(router, MozgCb.START, fsm_state)
 
-    assert mock_gen.await_args.kwargs["exclude_items"] == ["Старый вопрос"]
-    data = await state.get_data()
+    assert generate.await_args is not None
+    assert generate.await_args.kwargs["exclude_items"] == ["Старый вопрос"]
+    data = await fsm_state.get_data()
     assert data["mozg_history"] == ["Старый вопрос", "Новый вопрос"]
     # Подпись сработавшей модели выводится в конце сообщения с вопросом.
-    assert (
-        "🤖 <code>primary/gemini-3.5-flash-lite</code>"
-        in (callback.message.answers[-1])
-    )
+    assert "🤖 <code>primary/test-model</code>" in pressed.message.answers[-1]
 
 
-async def test_open_mozg_keeps_history() -> None:
+async def test_open_mozg_keeps_history(
+    router: Router,
+    event_router: EventRouter,
+    fsm_state: FSMContext,
+) -> None:
     """Открытие игры сбрасывает раунд, но не затирает историю вопросов."""
-    state = make_state(
-        initial_data={"mozg_round": {"question": "q"}, "mozg_history": ["q"]},
-        initial_state=MozgStates.solving.state,
+    await fsm_state.update_data(
+        {"mozg_round": {"question": "q"}, "mozg_history": ["q"]}
     )
-    callback = make_callback()
 
-    await open_mozg(callback, state)
+    await event_router.callback(router, MainCb.LAB_MOZG, fsm_state)
 
-    data = await state.get_data()
+    data = await fsm_state.get_data()
     assert data["mozg_history"] == ["q"]
     assert data["mozg_round"] is None
 
 
-async def test_generate_mozg_round_forbids_repeats_and_is_creative() -> None:
-    """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
-    fake_json = {"category": "c", "question": "q", "answer": "a"}
-    with patch(
-        "games.mozgoboynya.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value=fake_json,
-    ) as mock_ai:
-        await generate_mozg_round(exclude_items=["Вопрос про пробку"])
+@pytest.mark.parametrize(
+    "generate",
+    [
+        pytest.param({"result": ROUND}, id="success"),
+        pytest.param({"error": RuntimeError("модель недоступна")}, id="ai-error"),
+    ],
+)
+async def test_start_mozg_removes_status_plate(
+    generate: dict[str, Any],
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
+    """Плашка «⏳» удаляется и при успехе, и при ошибке генерации вопроса."""
+    stub.async_function(GENERATE, **generate)
+    failed = "error" in generate
+    message = FakeMessage()
 
-    user_prompt = mock_ai.await_args.args[1]
-    assert "Вопрос про пробку" in user_prompt
-    assert "СТРОГИЙ ЗАПРЕТ" in user_prompt
-    assert any(word in user_prompt for word in SEED_WORDS)
-    assert mock_ai.await_args.kwargs["temperature"] == 1.0
+    if failed:
+        with pytest.raises(RuntimeError):
+            await event_router.callback(router, MozgCb.START, fsm_state, message)
+    else:
+        await event_router.callback(router, MozgCb.START, fsm_state, message)
 
-
-async def test_check_mozg_attempt_uses_low_temperature() -> None:
-    """Проверка версии идёт при temperature=0.2 (стабильнее)."""
-    fake_json = {"is_correct": False, "reply": "мимо"}
-    with patch(
-        "games.mozgoboynya.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value=fake_json,
-    ) as mock_ai:
-        await check_mozg_attempt(
-            round_data={"question": "q", "answer": "a"},
-            user_guess="попытка",
-            attempt_num=1,
-        )
-
-    assert mock_ai.await_args.kwargs["temperature"] == 0.2
+    assert message.deleted == 1
+    data = await fsm_state.get_data()
+    assert ("mozg_round" in data) is not failed

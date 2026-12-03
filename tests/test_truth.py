@@ -1,12 +1,23 @@
-"""Тесты для игры «✅❌ Правда или ложь»: клавиатуры, модель ИИ и хендлеры."""
+"""Тесты «Правды или лжи»: клавиатуры, генерация фактов и логика викторины.
+
+Общие моки Telegram, FSM и подмена ИИ-функций живут в ``conftest.py``; здесь
+только механика игры: выбор темы, ответ «Правда/Ложь», кнопка «Дальше»,
+история утверждений и подпись сработавшей модели.
+"""
 
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
-from aiogram import types
-from conftest import FakeMessage as BaseFakeMessage
-from conftest import callbacks_of
+from aiogram import Router
+from aiogram.fsm.context import FSMContext
+from conftest import (
+    EventRouter,
+    FakeAiInstaller,
+    FakeMessage,
+    FsmContextFactory,
+    Stubber,
+    callbacks_of,
+)
 
 from common_keyboards import MainCb
 from games.truth.ai import (
@@ -15,12 +26,7 @@ from games.truth.ai import (
     _topic_hint,
     generate_truth_round,
 )
-from games.truth.handler import (
-    change_topic_menu,
-    check_truth_answer,
-    next_truth_round,
-    select_topic_and_start_round,
-)
+from games.truth.handler import truth_router
 from games.truth.keyboards import (
     TRUTH_TOPICS,
     TruthAnswerCallback,
@@ -33,69 +39,38 @@ from games.truth.keyboards import (
 )
 from services.ai_client import SEED_WORDS
 
-# ---------------------------------------------------------------------------
-# Тестовые хелперы и моки
-# ---------------------------------------------------------------------------
+# Раунд и данные FSM в том же виде, в каком их сохраняет хендлер.
+ROUND = TruthRound(
+    topic="🎬 Кино",
+    statement="Фильм снимался задом наперёд.",
+    is_true=True,
+    explanation="Режиссёр действительно снял финал первым.",
+)
+ROUND_DATA: dict[str, Any] = {
+    "topic": ROUND.topic,
+    "statement": ROUND.statement,
+    "is_true": ROUND.is_true,
+    "explanation": ROUND.explanation,
+}
+MODEL = "primary/test-model"
+
+# Функция генерации, которую подменяют сценарии FSM.
+GENERATE = "games.truth.handler.generate_truth_round"
 
 
-class FakeMessage(BaseFakeMessage):
-    """Общий FakeMessage: ответ-превью — этот же объект."""
-
-    async def answer(
-        self,
-        text: str,
-        reply_markup: types.InlineKeyboardMarkup | None = None,
-        **kwargs: Any,
-    ) -> "FakeMessage":
-        await super().answer(text, reply_markup, **kwargs)
-        return self
-
-    async def edit_text(
-        self,
-        text: str,
-        reply_markup: types.InlineKeyboardMarkup | None = None,
-        **kwargs: Any,
-    ) -> "FakeMessage":
-        await super().edit_text(text, reply_markup, **kwargs)
-        return self
-
-
-@pytest.fixture(autouse=True)
-def fake_message_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Подменяет aiogram.types.Message на FakeMessage для isinstance-проверок."""
-    monkeypatch.setattr(types, "Message", FakeMessage)
-
-
-def make_callback() -> AsyncMock:
-    """Создаёт мок CallbackQuery с фейковым сообщением."""
-    callback = AsyncMock()
-    callback.message = FakeMessage()
-    return callback
-
-
-def make_state(initial_data: dict[str, Any] | None = None) -> AsyncMock:
-    """Создаёт мок FSMContext с реальным сохранением данных в словарь."""
-    state = AsyncMock()
-    stored = dict(initial_data or {})
-
-    async def get_data() -> dict[str, Any]:
-        return stored
-
-    async def update_data(**kwargs: Any) -> None:
-        stored.update(kwargs)
-
-    state.get_data.side_effect = get_data
-    state.update_data.side_effect = update_data
-    return state
+@pytest.fixture
+def router() -> Router:
+    """Роутер игры: фильтры ``CallbackData``, ``F.data`` и FSM работают как в бою."""
+    return truth_router
 
 
 # ---------------------------------------------------------------------------
-# 1. Тесты клавиатур
+# 1. Клавиатуры и темы
 # ---------------------------------------------------------------------------
 
 
 def test_truth_topics_keyboard_structure() -> None:
-    """Клавиатура тем — меню игры: сигналы всех 18 тем и выход в логические игры."""
+    """Клавиатура тем — меню игры: сигналы всех тем и выход в логические игры."""
     callbacks = callbacks_of(truth_topics_keyboard())
     expected = {TruthTopicCallback(topic=topic_id).pack() for topic_id in TRUTH_TOPICS}
 
@@ -128,11 +103,6 @@ def test_truth_buttons_keep_single_signal_for_choices() -> None:
     assert TruthButton.FALSE.cb == TruthAnswerCallback(choice=False).pack()
 
 
-# ---------------------------------------------------------------------------
-# 2. Тесты модели и генерации AI (TruthRound, generate_truth_round)
-# ---------------------------------------------------------------------------
-
-
 def test_truth_topics_content() -> None:
     """Новые темы добавлены, а «🎲 Случайная тема» из списка убрана."""
     titles = list(TRUTH_TOPICS.values())
@@ -163,272 +133,330 @@ def test_topic_hint_for_new_topics() -> None:
     assert _topic_hint("🎬 Кино") == ""
 
 
-async def test_generate_truth_round_success() -> None:
+# ---------------------------------------------------------------------------
+# 2. Генерация через ИИ
+# ---------------------------------------------------------------------------
+
+ROUND_PAYLOAD: dict[str, Any] = {
+    "statement": "Бананы радиоактивны из-за калия-40.",
+    "is_true": True,
+    "explanation": "В бананах действительно содержится изотоп калий-40.",
+}
+
+
+async def test_generate_truth_round_success(fake_ai: FakeAiInstaller) -> None:
     """Успешная генерация раунда из корректного JSON-ответа."""
-    fake_json = {
-        "statement": "Бананы радиоактивны из-за калия-40.",
-        "is_true": True,
-        "explanation": "В бананах действительно содержится изотоп калий-40.",
-    }
-    with patch(
-        "games.truth.ai.ask_ai_json", new_callable=AsyncMock, return_value=fake_json
-    ) as mock_ai:
-        round_data = await generate_truth_round("🌍 Наука и мир")
+    client = fake_ai([ROUND_PAYLOAD])
+
+    round_data = await generate_truth_round("🌍 Наука и мир")
 
     assert isinstance(round_data, TruthRound)
     assert round_data.topic == "🌍 Наука и мир"
-    assert round_data.statement == fake_json["statement"]
+    assert round_data.statement == ROUND_PAYLOAD["statement"]
     assert round_data.is_true is True
-    assert round_data.explanation == fake_json["explanation"]
-    mock_ai.assert_awaited_once()
+    assert round_data.explanation == ROUND_PAYLOAD["explanation"]
+    assert len(client.calls) == 1
 
 
-async def test_generate_truth_round_retry_on_bad_structure() -> None:
+async def test_generate_truth_round_retry_on_bad_structure(
+    fake_ai: FakeAiInstaller,
+) -> None:
     """Повторный запрос при неполной структуре JSON в первой попытке."""
-    bad_json = {"statement": "Только одно поле"}
-    good_json = {
+    good = {
         "statement": "Эйфелева башня летом растет на 15 см.",
         "is_true": True,
         "explanation": "Тепловое расширение металла увеличивает высоту башни.",
     }
-    with patch(
-        "games.truth.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        side_effect=[bad_json, good_json],
-    ) as mock_ai:
-        round_data = await generate_truth_round("🌍 Наука и мир")
+    client = fake_ai([{"statement": "Только одно поле"}, good])
 
-    assert round_data.statement == good_json["statement"]
-    assert mock_ai.await_count == 2
+    round_data = await generate_truth_round("🌍 Наука и мир")
+
+    assert round_data.statement == good["statement"]
+    assert len(client.calls) == 2
 
 
-async def test_generate_truth_round_failure_after_retries() -> None:
+@pytest.mark.parametrize(
+    ("is_true", "expected"),
+    [(True, True), ("false", False)],
+)
+async def test_generate_truth_round_parses_flag(
+    is_true: object,
+    expected: bool,
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Флаг ``is_true`` приходит и bool, и строкой — общий ``parse_bool``."""
+    fake_ai([{**ROUND_PAYLOAD, "is_true": is_true}])
+
+    round_data = await generate_truth_round("🌍 Наука и мир")
+
+    assert round_data.is_true is expected
+
+
+async def test_generate_truth_round_failure_after_retries(
+    fake_ai: FakeAiInstaller,
+) -> None:
     """KeyError, если обе попытки завершились битой структурой."""
-    bad_json = {"invalid": "data"}
-    with (
-        patch(
-            "games.truth.ai.ask_ai_json",
-            new_callable=AsyncMock,
-            return_value=bad_json,
-        ),
-        pytest.raises(KeyError),
-    ):
+    fake_ai([{"invalid": "data"}])
+
+    with pytest.raises(KeyError):
         await generate_truth_round("Кино")
 
 
-async def test_generate_truth_round_forbids_repeats_and_is_creative() -> None:
+async def test_generate_truth_round_forbids_repeats_and_is_creative(
+    fake_ai: FakeAiInstaller,
+) -> None:
     """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
-    fake_json = {"statement": "s", "is_true": True, "explanation": "e"}
-    with patch(
-        "games.truth.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value=fake_json,
-    ) as mock_ai:
-        await generate_truth_round("🎬 Кино", exclude_items=["Бананы радиоактивны"])
+    client = fake_ai([ROUND_PAYLOAD])
 
-    user_prompt = mock_ai.await_args.args[1]
-    assert "Бананы радиоактивны" in user_prompt
-    assert "СТРОГИЙ ЗАПРЕТ" in user_prompt
-    assert any(word in user_prompt for word in SEED_WORDS)
-    assert mock_ai.await_args.kwargs["temperature"] == 1.0
+    await generate_truth_round("🎬 Кино", exclude_items=["Бананы радиоактивны"])
+
+    prompt = client.calls[0].user_prompt
+    assert "Бананы радиоактивны" in prompt
+    assert "СТРОГИЙ ЗАПРЕТ" in prompt
+    assert any(word in prompt for word in SEED_WORDS)
+    assert client.calls[0].temperature == 1.0
 
 
 # ---------------------------------------------------------------------------
-# 3. Тесты логики хендлеров и FSM
+# 3. Логика хендлеров и FSM
 # ---------------------------------------------------------------------------
-
-
-ROUND_TRUE: dict[str, Any] = {
-    "topic": "🎬 Кино",
-    "statement": "Фильм снимался задом наперёд.",
-    "is_true": True,
-    "explanation": "Режиссёр действительно снял финал первым.",
-}
 
 
 @pytest.mark.parametrize(("choice", "expected"), [(True, "✅"), (False, "❌")])
-async def test_check_truth_answer_parses_choice(choice: bool, expected: str) -> None:
+async def test_check_truth_answer_parses_choice(
+    choice: bool,
+    expected: str,
+    router: Router,
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+) -> None:
     """Ответ сравнивается с is_true раунда; серия побед в FSM не пишется."""
-    callback = make_callback()
-    state = make_state({"truth_round": ROUND_TRUE})
+    state = fsm_context({"truth_round": ROUND_DATA})
 
-    await check_truth_answer(callback, TruthAnswerCallback(choice=choice), state)
+    pressed = await event_router.callback(
+        router, TruthAnswerCallback(choice=choice).pack(), state
+    )
 
     data = await state.get_data()
     assert "truth_streak" not in data
-    answer_text = callback.message.answers[-1]
+    answer_text = pressed.message.answers[-1]
     assert expected in answer_text
-    assert ROUND_TRUE["explanation"] in answer_text
+    assert ROUND_DATA["explanation"] in answer_text
     assert "Серия побед" not in answer_text
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        truth_after_answer_keyboard()
+    )
 
 
-async def test_check_truth_answer_expired_round() -> None:
-    """При отсутствии данных раунда в FSM выводится сообщение об устаревшем раунде."""
-    callback = make_callback()
-    state = make_state({})
+async def test_check_truth_answer_expired_round(
+    router: Router,
+    event_router: EventRouter,
+    fsm_state: FSMContext,
+) -> None:
+    """Без данных раунда в FSM выводится сообщение об устаревшем раунде."""
+    pressed = await event_router.callback(
+        router, TruthAnswerCallback(choice=True).pack(), fsm_state
+    )
 
-    await check_truth_answer(callback, TruthAnswerCallback(choice=True), state)
+    assert "Раунд устарел" in pressed.message.answers[-1]
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        truth_topics_keyboard()
+    )
 
-    assert "Раунд устарел" in callback.message.answers[-1]
 
-
-async def test_select_topic_and_start_round() -> None:
+async def test_select_topic_and_start_round(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
     """Выбор темы генерирует раунд, закрепляет тему и отправляет карточку."""
-    fake_round = TruthRound(
+    fresh = TruthRound(
         topic="📖 Русская литература",
         statement="Шерлок Холмс никогда не говорил «Элементарно, Ватсон».",
         is_true=True,
         explanation="Фраза появилась в театральных постановках.",
     )
-    callback = make_callback()
-    state = make_state({})
+    stub.async_function(GENERATE, result=fresh)
 
-    with patch(
-        "games.truth.handler.generate_truth_round",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ):
-        await select_topic_and_start_round(
-            callback, TruthTopicCallback(topic="ru_lit"), state
-        )
+    pressed = await event_router.callback(
+        router, TruthTopicCallback(topic="ru_lit").pack(), fsm_state
+    )
 
-    data = await state.get_data()
-    assert data["truth_topic"] == fake_round.topic
-    assert data["truth_round"]["statement"] == fake_round.statement
+    data = await fsm_state.get_data()
+    assert data["truth_topic"] == fresh.topic
+    assert data["truth_round"]["statement"] == fresh.statement
     assert "truth_streak" not in data
-    last_answer = callback.message.answers[-1]
+    last_answer = pressed.message.answers[-1]
     assert "Правда или ложь?" in last_answer
-    assert fake_round.statement in last_answer
+    assert fresh.statement in last_answer
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        truth_game_keyboard()
+    )
 
 
-async def test_next_truth_round_passes_history() -> None:
+async def test_next_truth_round_passes_history(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
     """Кнопка «Дальше» генерирует факт по сохранённой теме с историей."""
-    state = make_state(
-        initial_data={"truth_topic": "🎬 Кино", "truth_history": ["Было"]}
-    )
-    callback = make_callback()
-    fake_round = TruthRound(
-        topic="🎬 Кино", statement="Будет", is_true=True, explanation=""
-    )
+    await fsm_state.update_data({"truth_topic": "🎬 Кино", "truth_history": ["Было"]})
+    fresh = TruthRound(topic="🎬 Кино", statement="Будет", is_true=True, explanation="")
+    generate = stub.async_function(GENERATE, result=fresh)
 
-    with patch(
-        "games.truth.handler.generate_truth_round",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ) as mock_gen:
-        await next_truth_round(callback, state)
+    pressed = await event_router.callback(router, TruthCb.NEXT, fsm_state)
 
-    assert mock_gen.await_args.kwargs["exclude_items"] == ["Было"]
-    data = await state.get_data()
+    assert generate.await_args is not None
+    assert generate.await_args.kwargs["exclude_items"] == ["Было"]
+    data = await fsm_state.get_data()
     assert data["truth_round"]["statement"] == "Будет"
     assert data["truth_history"] == ["Было", "Будет"]
-    assert fake_round.statement in callback.message.answers[-1]
+    assert fresh.statement in pressed.message.answers[-1]
 
 
-async def test_next_truth_round_without_topic() -> None:
+async def test_next_truth_round_without_topic(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
     """Если тема не сохранена в FSM, кнопка «Дальше» предлагает выбрать тему."""
-    callback = make_callback()
-    state = make_state({})
+    generate = stub.async_function(GENERATE)
 
-    await next_truth_round(callback, state)
+    pressed = await event_router.callback(router, TruthCb.NEXT, fsm_state)
 
-    assert len(callback.message.edits) == 1
-    assert "Тема не найдена" in callback.message.edits[0]
+    generate.assert_not_awaited()
+    assert len(pressed.message.edits) == 1
+    assert "Тема не найдена" in pressed.message.edits[0]
+    assert callbacks_of(pressed.message.markups[-1]) == callbacks_of(
+        truth_topics_keyboard()
+    )
 
 
-async def test_change_topic_menu() -> None:
+async def test_change_topic_menu(
+    router: Router,
+    event_router: EventRouter,
+    fsm_state: FSMContext,
+) -> None:
     """Кнопка «Сменить тему» возвращает меню выбора тем."""
-    callback = make_callback()
-    await change_topic_menu(callback)
-    assert "Выбери тему викторины:" in callback.message.answers[-1]
+    pressed = await event_router.callback(router, TruthCb.CHOOSE_TOPIC, fsm_state)
+
+    assert "Выбери тему викторины:" in pressed.message.answers[-1]
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        truth_topics_keyboard()
+    )
 
 
 # ---------------------------------------------------------------------------
-# 4. Статусная плашка, защита от повторов и подпись модели
+# 4. Статусная плашка, история и подпись модели
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("from_topic", [True, False])
-async def test_truth_removes_status_when_ai_fails(from_topic: bool) -> None:
+async def test_truth_removes_status_when_ai_fails(
+    from_topic: bool,
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_context: FsmContextFactory,
+) -> None:
     """При сбое нейросети плашка «⏳ Генерирую факт...» всё равно удаляется."""
-    callback = AsyncMock()
-    callback.message = FakeMessage()
-    status = FakeMessage()
-    status_deleted = False
+    data = {} if from_topic else {"truth_topic": "🎬 Кино"}
+    state = fsm_context(data)
+    stub.async_function(GENERATE, error=RuntimeError("all models busy"))
+    message = FakeMessage()
 
-    async def delete() -> None:
-        nonlocal status_deleted
-        status_deleted = True
-
-    status.delete = delete  # type: ignore[method-assign]
-    callback.message.answer = AsyncMock(return_value=status)
-    state = make_state({} if from_topic else {"truth_topic": "🎬 Кино"})
-
-    with (
-        patch(
-            "games.truth.handler.generate_truth_round",
-            new_callable=AsyncMock,
-            side_effect=RuntimeError("all models busy"),
-        ),
-        pytest.raises(RuntimeError),
-    ):
+    with pytest.raises(RuntimeError):
         if from_topic:
-            await select_topic_and_start_round(
-                callback, TruthTopicCallback(topic="cinema"), state
+            await event_router.callback(
+                router, TruthTopicCallback(topic="cinema").pack(), state, message
             )
         else:
-            await next_truth_round(callback, state)
+            await event_router.callback(router, TruthCb.NEXT, state, message)
 
-    assert status_deleted is True
+    assert message.deleted == 1
 
 
-async def test_select_topic_passes_history_and_updates_it() -> None:
+@pytest.mark.parametrize(
+    "start",
+    [
+        pytest.param(("topic", "cinema"), id="from-topic"),
+        pytest.param(("next", ""), id="next-round"),
+    ],
+)
+async def test_truth_status_removed_on_success(
+    start: tuple[str, str],
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
+    """Обе кнопки генерации удаляют плашку «⏳» после успешного факта."""
+    stub.async_function(GENERATE, result=ROUND)
+    await fsm_state.update_data({"truth_topic": "🎬 Кино"})
+    message = FakeMessage()
+    action, topic = start
+
+    if action == "topic":
+        await event_router.callback(
+            router, TruthTopicCallback(topic=topic).pack(), fsm_state, message
+        )
+    else:
+        await event_router.callback(router, TruthCb.NEXT, fsm_state, message)
+
+    assert message.deleted == 1
+    assert message.answers[0].startswith("⏳")
+
+
+async def test_select_topic_passes_history_and_updates_it(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
     """История уходит в генератор, пополняется и не затирается при новом раунде."""
-    state = make_state(initial_data={"truth_history": ["Старое утверждение"]})
-    callback = make_callback()
-    fake_round = TruthRound(
+    await fsm_state.update_data({"truth_history": ["Старое утверждение"]})
+    fresh = TruthRound(
         topic="🎬 Кино",
         statement="Новое утверждение",
         is_true=True,
         explanation="Пояснение",
-        model_name="primary/gemini-3.5-flash-lite",
+        model_name=MODEL,
+    )
+    generate = stub.async_function(GENERATE, result=fresh)
+
+    pressed = await event_router.callback(
+        router, TruthTopicCallback(topic="cinema").pack(), fsm_state
     )
 
-    with patch(
-        "games.truth.handler.generate_truth_round",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ) as mock_gen:
-        await select_topic_and_start_round(
-            callback, TruthTopicCallback(topic="cinema"), state
-        )
-
-    assert mock_gen.await_args.kwargs["exclude_items"] == ["Старое утверждение"]
-    data = await state.get_data()
+    assert generate.await_args is not None
+    assert generate.await_args.kwargs["exclude_items"] == ["Старое утверждение"]
+    data = await fsm_state.get_data()
     assert data["truth_history"] == ["Старое утверждение", "Новое утверждение"]
-    assert (
-        "🤖 <code>primary/gemini-3.5-flash-lite</code>"
-        in (callback.message.answers[-1])
-    )
+    assert f"🤖 <code>{MODEL}</code>" in pressed.message.answers[-1]
 
 
-async def test_truth_history_keeps_last_fifteen_statements() -> None:
+async def test_truth_history_keeps_last_fifteen_statements(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
     """История обрезается до 15 последних утверждений."""
-    previous = [f"утверждение{i}" for i in range(15)]
-    state = make_state(initial_data={"truth_history": previous})
-    callback = make_callback()
-    fake_round = TruthRound(
-        topic="🎬 Кино", statement="новое", is_true=False, explanation=""
+    previous = [f"утверждение{index}" for index in range(15)]
+    await fsm_state.update_data({"truth_history": previous})
+    stub.async_function(
+        GENERATE,
+        result=TruthRound(
+            topic="🎬 Кино", statement="новое", is_true=False, explanation=""
+        ),
     )
 
-    with patch(
-        "games.truth.handler.generate_truth_round",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ):
-        await select_topic_and_start_round(
-            callback, TruthTopicCallback(topic="cinema"), state
-        )
+    await event_router.callback(
+        router, TruthTopicCallback(topic="cinema").pack(), fsm_state
+    )
 
-    data = await state.get_data()
+    data = await fsm_state.get_data()
     assert data["truth_history"] == previous[1:] + ["новое"]

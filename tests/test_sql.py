@@ -8,15 +8,12 @@ from aiogram.fsm.context import FSMContext
 from conftest import callbacks_of, texts_of
 
 from common_keyboards import MainButton, MainCb, it_menu_keyboard
-from games.sql import ai as sql_ai
 from games.sql import handler as sql_handler
 from games.sql.ai import (
     SQL_TASK_TYPES,
     SQL_TOPICS,
     SqlTask,
     SqlVerdict,
-    check_sql_answer,
-    generate_sql_task,
     verdict_label,
 )
 from games.sql.keyboards import (
@@ -35,118 +32,6 @@ def test_sql_topics_cover_all_six_areas() -> None:
     assert len(SQL_TOPICS) == 6
     assert len(set(SQL_TOPICS)) == 6
     assert SQL_TOPICS[-1] == "Поиск багов в SQL-запросах"
-
-
-async def test_generate_sql_task_builds_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Ответ LLM превращается в SqlTask с темой, форматом, условием и эталоном."""
-    captured: dict[str, str] = {}
-
-    async def fake_ask_ai_json(
-        system_prompt: str,
-        user_prompt: str,
-        *,
-        temperature: float = 0.8,
-    ) -> dict[str, str]:
-        captured["system"] = system_prompt
-        captured["user"] = user_prompt
-        return {
-            "topic": SQL_TOPICS[1],
-            "task_type": "🐞 найди баг",
-            "prompt_text": "SELECT ... FROM orders o LEFT JOIN users u ...",
-            "answer": "<code>SELECT ...</code> В чём баг: NULL.",
-            "_model": "primary/test-model",
-        }
-
-    monkeypatch.setattr(sql_ai, "ask_ai_json", fake_ask_ai_json)
-    monkeypatch.setattr(sql_ai, "pick_seed_word", lambda: "мост")
-
-    task = await generate_sql_task(SQL_TOPICS[1], exclude_tasks=["старая задача"])
-
-    assert isinstance(task, SqlTask)
-    assert task.topic == SQL_TOPICS[1]
-    assert task.task_type == SQL_TASK_TYPES[1]
-    assert "<code>" in task.answer
-    assert task.model_name == "primary/test-model"
-    # Диалект PostgreSQL и история задач обязательны в промпте.
-    assert "PostgreSQL" in captured["system"]
-    assert "PostgreSQL" in captured["user"]
-    assert SQL_TOPICS[1] in captured["user"]
-    assert "«мост»" in captured["user"]
-    assert "СТРОГИЙ ЗАПРЕТ" in captured["user"]
-
-
-async def test_generate_sql_task_falls_back_to_random_topic(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Неизвестная тема заменяется случайной из SQL_TOPICS."""
-    captured: dict[str, str] = {}
-
-    async def fake_ask_ai_json(
-        system_prompt: str,
-        user_prompt: str,
-        *,
-        temperature: float = 0.8,
-    ) -> dict[str, str]:
-        captured["user"] = user_prompt
-        return {
-            "topic": "",
-            "task_type": "✍️ напиши",
-            "prompt_text": "Схема и условие",
-            "answer": "<code>SELECT 1;</code>",
-        }
-
-    monkeypatch.setattr(sql_ai, "ask_ai_json", fake_ask_ai_json)
-
-    task = await generate_sql_task("несуществующая тема")
-
-    assert task.topic in SQL_TOPICS
-    assert task.task_type == SQL_TASK_TYPES[0]
-    assert any(topic in captured["user"] for topic in SQL_TOPICS)
-
-
-async def test_check_sql_answer_parses_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Флаги вердикта разбираются общим parse_bool, частичный — не верный."""
-    monkeypatch.setattr(
-        sql_ai,
-        "ask_ai_json",
-        AsyncMock(
-            return_value={
-                "is_correct": "false",
-                "is_partial": "да",
-                "reply": "Верная идея, но NULL не обработан.",
-            }
-        ),
-    )
-
-    verdict = await check_sql_answer(
-        task_text="Найди клиентов без заказов",
-        reference_answer="<code>SELECT ...</code>",
-        user_answer="SELECT * FROM clients",
-    )
-
-    assert isinstance(verdict, SqlVerdict)
-    assert verdict.is_correct is False
-    assert verdict.is_partial is True
-    assert verdict.reply == "Верная идея, но NULL не обработан."
-
-    monkeypatch.setattr(
-        sql_ai,
-        "ask_ai_json",
-        AsyncMock(
-            return_value={
-                "is_correct": True,
-                "is_partial": True,
-                "reply": "Отлично!",
-            }
-        ),
-    )
-
-    strict = await check_sql_answer("q", "a", "a")
-    # Верный ответ не может быть одновременно частичным.
-    assert strict.is_correct is True
-    assert strict.is_partial is False
 
 
 def test_verdict_label_distinguishes_states() -> None:

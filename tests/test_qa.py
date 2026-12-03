@@ -6,10 +6,14 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiogram import types
 from aiogram.fsm.context import FSMContext
-from conftest import callbacks_of, texts_of
+from conftest import (
+    FakeAiInstaller,
+    Stubber,
+    callbacks_of,
+    texts_of,
+)
 
 from common_keyboards import MainButton, MainCb
-from games.qa import ai as qa_ai
 from games.qa import handler as qa_handler
 from games.qa.ai import (
     QaQuestion,
@@ -120,55 +124,58 @@ def test_load_kb_sections_returns_empty_on_missing_file(tmp_path: Path) -> None:
 
 
 async def test_generate_qa_question_builds_model(
-    monkeypatch: pytest.MonkeyPatch,
+    fake_ai: FakeAiInstaller,
+    stub: Stubber,
 ) -> None:
     """Ответ LLM превращается в QaQuestion с темой, вопросом и эталоном."""
-    captured: dict[str, str] = {}
-
-    async def fake_ask_ai_json(
-        system_prompt: str,
-        user_prompt: str,
-        *,
-        temperature: float = 0.8,
-    ) -> dict[str, str]:
-        captured["system"] = system_prompt
-        captured["user"] = user_prompt
-        return {
-            "topic": "Идемпотентность",
-            "question": "Что произойдёт при повторном DELETE?",
-            "answer": "Состояние сервера не изменится.",
-            "_model": "primary/test-model",
-        }
-
-    monkeypatch.setattr(qa_ai, "ask_ai_json", fake_ask_ai_json)
-    monkeypatch.setattr(qa_ai, "pick_seed_word", lambda: "мост")
+    client = fake_ai(
+        [
+            {
+                "topic": "Идемпотентность",
+                "question": "Что произойдёт при повторном DELETE?",
+                "answer": "Состояние сервера не изменится.",
+            }
+        ],
+        model_name="primary/test-model",
+    )
+    stub.value("games.qa.ai.pick_seed_word", lambda: "мост")
 
     section = KbSection(title="HTTP-методы", content="DELETE идемпотентен.")
     question = await generate_qa_question(section, exclude_questions=["старый вопрос"])
 
+    call = client.calls[0]
     assert isinstance(question, QaQuestion)
     assert question.topic == "Идемпотентность"
     assert question.question.startswith("Что произойдёт")
     assert question.answer
     assert question.model_name == "primary/test-model"
-    assert "HTTP-методы" in captured["user"]
-    assert "«мост»" in captured["user"]
-    assert "СТРОГИЙ ЗАПРЕТ" in captured["user"]
+    assert "HTTP-методы" in call.user_prompt
+    assert "«мост»" in call.user_prompt
+    assert "СТРОГИЙ ЗАПРЕТ" in call.user_prompt
 
 
-async def test_check_qa_answer_parses_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Флаги вердикта разбираются общим parse_bool, частичный — не верный."""
-    monkeypatch.setattr(
-        qa_ai,
-        "ask_ai_json",
-        AsyncMock(
-            return_value={
-                "is_correct": "false",
-                "is_partial": "да",
-                "reply": "Хорошее начало.",
-            }
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        pytest.param(
+            {"is_correct": "false", "is_partial": "да", "reply": "Хорошее начало."},
+            (False, True),
+            id="partial",
         ),
-    )
+        pytest.param(
+            {"is_correct": True, "is_partial": True, "reply": "Отлично!"},
+            (True, False),
+            id="correct-wins",
+        ),
+    ],
+)
+async def test_check_qa_answer_parses_verdict(
+    payload: dict[str, object],
+    expected: tuple[bool, bool],
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Флаги вердикта разбираются общим parse_bool; верный > частичного."""
+    fake_ai([payload])
 
     verdict = await check_qa_answer(
         question="Зачем нужен индекс?",
@@ -177,26 +184,8 @@ async def test_check_qa_answer_parses_verdict(monkeypatch: pytest.MonkeyPatch) -
     )
 
     assert isinstance(verdict, QaVerdict)
-    assert verdict.is_correct is False
-    assert verdict.is_partial is True
-    assert verdict.reply == "Хорошее начало."
-
-    monkeypatch.setattr(
-        qa_ai,
-        "ask_ai_json",
-        AsyncMock(
-            return_value={
-                "is_correct": True,
-                "is_partial": True,
-                "reply": "Отлично!",
-            }
-        ),
-    )
-
-    strict = await check_qa_answer("q", "a", "a")
-    # Верный ответ не может быть одновременно частичным.
-    assert strict.is_correct is True
-    assert strict.is_partial is False
+    assert (verdict.is_correct, verdict.is_partial) == expected
+    assert verdict.reply == payload["reply"]
 
 
 def test_verdict_label_distinguishes_states() -> None:

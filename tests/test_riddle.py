@@ -1,12 +1,23 @@
-"""Тесты для игры «Детективная логика»: клавиатуры, AI и хендлеры."""
+"""Тесты «Детективной логики»: клавиатуры, генерация и проверка версий.
+
+Общие моки Telegram, FSM и подмена ИИ-функций живут в ``conftest.py``; здесь
+только механика игры: старт дела, сдача, верная и неверная версия, история
+загадок и подпись сработавшей модели.
+"""
 
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
-from aiogram import types
-from conftest import FakeMessage as BaseFakeMessage
-from conftest import callbacks_of
+from aiogram import Router
+from aiogram.fsm.context import FSMContext
+from conftest import (
+    EventRouter,
+    FakeAiInstaller,
+    FakeMessage,
+    FsmContextFactory,
+    Stubber,
+    callbacks_of,
+)
 
 from common_keyboards import MainCb
 from games.riddle.ai import (
@@ -17,10 +28,7 @@ from games.riddle.ai import (
 )
 from games.riddle.handler import (
     RiddleStates,
-    give_up_riddle,
-    process_riddle_guess,
-    rule_riddle,
-    start_riddle,
+    riddle_router,
 )
 from games.riddle.keyboards import (
     RiddleButton,
@@ -31,123 +39,60 @@ from games.riddle.keyboards import (
 )
 from services.ai_client import SEED_WORDS
 
-# ---------------------------------------------------------------------------
-# Тестовые моки и фикстуры
-# ---------------------------------------------------------------------------
+# Дело для тестов и данные FSM в том же виде, что сохраняет хендлер.
+ROUND = RiddleRound(
+    title="Тайна сейфа",
+    question="Сейф был открыт ключом изнутри.",
+    answer="Ключ уронили в вентиляцию.",
+)
+ROUND_PAYLOAD: dict[str, Any] = {
+    "title": ROUND.title,
+    "question": ROUND.question,
+    "answer": ROUND.answer,
+}
+ROUND_DATA: dict[str, Any] = {
+    "title": ROUND.title,
+    "question": ROUND.question,
+    "answer": ROUND.answer,
+}
+MODEL = "primary/test-model"
+
+# Функции хендлера, которые подменяются в сценариях FSM.
+GENERATE = "games.riddle.handler.generate_riddle"
+CHECK = "games.riddle.handler.check_riddle_attempt"
 
 
-class FakeMessage(BaseFakeMessage):
-    """Общий FakeMessage: ответ-превью — этот же объект."""
-
-    async def answer(
-        self,
-        text: str,
-        reply_markup: types.InlineKeyboardMarkup | None = None,
-        **kwargs: Any,
-    ) -> "FakeMessage":
-        await super().answer(text, reply_markup, **kwargs)
-        return self
-
-    async def edit_text(
-        self,
-        text: str,
-        reply_markup: types.InlineKeyboardMarkup | None = None,
-        **kwargs: Any,
-    ) -> "FakeMessage":
-        await super().edit_text(text, reply_markup, **kwargs)
-        return self
-
-
-@pytest.fixture(autouse=True)
-def fake_message_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Подменяет types.Message на FakeMessage."""
-    monkeypatch.setattr(types, "Message", FakeMessage)
-
-
-def make_callback() -> AsyncMock:
-    """Создаёт мок CallbackQuery."""
-    callback = AsyncMock()
-    callback.message = FakeMessage()
-    return callback
-
-
-def make_message(text: str = "") -> AsyncMock:
-    """Создаёт мок входящего текстового сообщения."""
-    message = AsyncMock(spec=FakeMessage)
-    message.text = text
-    message.answers = []
-
-    async def answer(t: str, **kwargs: Any) -> FakeMessage:
-        message.answers.append(t)
-        return message
-
-    message.answer.side_effect = answer
-    return message
-
-
-def make_state(
-    initial_data: dict[str, Any] | None = None,
-    initial_state: str | None = None,
-) -> AsyncMock:
-    """Создаёт мок FSMContext с сохранением данных и состояния."""
-    state = AsyncMock()
-    stored_data = dict(initial_data or {})
-    current_state: str | None = initial_state
-
-    async def get_data() -> dict[str, Any]:
-        return stored_data
-
-    async def update_data(**kwargs: Any) -> None:
-        stored_data.update(kwargs)
-
-    async def get_state() -> str | None:
-        return current_state
-
-    async def set_state(s: Any) -> None:
-        nonlocal current_state
-        current_state = s.state if hasattr(s, "state") else s
-
-    state.get_data.side_effect = get_data
-    state.update_data.side_effect = update_data
-    state.get_state.side_effect = get_state
-    state.set_state.side_effect = set_state
-    return state
-
-
-def make_failing_callback() -> tuple[AsyncMock, dict[str, bool]]:
-    """Мок CallbackQuery, у которого статусная плашка фиксирует удаление."""
-    state: dict[str, bool] = {"deleted": False}
-
-    async def delete() -> None:
-        state["deleted"] = True
-
-    status = FakeMessage()
-    status.delete = delete  # type: ignore[method-assign]
-    callback = AsyncMock()
-    callback.message = FakeMessage()
-    callback.message.answer = AsyncMock(return_value=status)
-    return callback, state
+@pytest.fixture
+def router() -> Router:
+    """Роутер игры: фильтры ``F.data`` и состояние FSM работают как в бою."""
+    return riddle_router
 
 
 # ---------------------------------------------------------------------------
-# 1. Тесты клавиатур
+# 1. Клавиатуры
 # ---------------------------------------------------------------------------
 
 
 def test_riddle_keyboards() -> None:
-    """Меню ведёт в раздел логики, раунд и финал — в меню игры."""
+    """Меню ведёт в раздел логики, раунд и финал — в меню самой игры."""
     assert callbacks_of(riddle_menu_kb()) == {
         RiddleButton.START.cb,
         RiddleButton.RULES.cb,
         MainCb.MENU_LOGIC_LAB,
     }
-    assert callbacks_of(riddle_round_kb()) == {RiddleCb.START, MainCb.MENU_RIDDLE}
-    assert callbacks_of(riddle_solving_kb()) == {RiddleCb.GIVE_UP, MainCb.MENU_RIDDLE}
-    assert callbacks_of(riddle_round_kb()) == {RiddleCb.START, MainCb.MENU_RIDDLE}
+    assert callbacks_of(riddle_round_kb()) == {
+        RiddleButton.BACK.cb,
+        RiddleButton.START.cb,
+    }
+    assert callbacks_of(riddle_solving_kb()) == {
+        RiddleButton.BACK.cb,
+        RiddleButton.GIVE_UP.cb,
+    }
+    assert "menu:main" not in callbacks_of(riddle_menu_kb())
 
 
 def test_riddle_button_has_no_duplicate_start_signal() -> None:
-    """Внутри RiddleButton нет двух кнопок с одинаковым сигналом старта."""
+    """Внутри RiddleButton нет двух кнопок с одинаковым сигналом."""
     callbacks = [button.cb for button in RiddleButton]
 
     assert len(callbacks) == len(set(callbacks))
@@ -155,48 +100,32 @@ def test_riddle_button_has_no_duplicate_start_signal() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. Тесты AI-моделей и генерации
+# 2. Генерация и проверка через ИИ
 # ---------------------------------------------------------------------------
 
 
-async def test_generate_riddle_success() -> None:
-    """Успешная генерация детективной загадки."""
-    fake_json = {
-        "title": "Дело о мокром зонте",
-        "question": "Почему зонт был сухим внутри сейфа?",
-        "answer": "Он никогда не был под дождем.",
-    }
-    with patch(
-        "games.riddle.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value=fake_json,
-    ) as mock_ai:
-        riddle = await generate_riddle()
+async def test_generate_riddle_success(fake_ai: FakeAiInstaller) -> None:
+    """Успешный разбор JSON детективной загадки."""
+    client = fake_ai([ROUND_PAYLOAD])
+
+    riddle = await generate_riddle()
 
     assert isinstance(riddle, RiddleRound)
-    assert riddle.title == fake_json["title"]
-    assert riddle.question == fake_json["question"]
-    assert riddle.answer == fake_json["answer"]
-    mock_ai.assert_awaited_once()
+    assert riddle.title == ROUND_PAYLOAD["title"]
+    assert riddle.question == ROUND_PAYLOAD["question"]
+    assert riddle.answer == ROUND_PAYLOAD["answer"]
+    assert len(client.calls) == 1
 
 
-async def test_generate_riddle_retry() -> None:
+async def test_generate_riddle_retry(fake_ai: FakeAiInstaller) -> None:
     """Ретрай при сбое структуры первой попытки."""
-    bad_json = {"invalid": "data"}
-    good_json = {
-        "title": "Дело о часах",
-        "question": "Часы остановились в полдень.",
-        "answer": "Села батарейка.",
-    }
-    with patch(
-        "games.riddle.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        side_effect=[bad_json, good_json],
-    ) as mock_ai:
-        riddle = await generate_riddle()
+    good = {**ROUND_PAYLOAD, "title": "Дело о часах"}
+    client = fake_ai([{"invalid": "data"}, good])
 
-    assert riddle.title == good_json["title"]
-    assert mock_ai.await_count == 2
+    riddle = await generate_riddle()
+
+    assert riddle.title == good["title"]
+    assert len(client.calls) == 2
 
 
 @pytest.mark.parametrize(
@@ -207,232 +136,247 @@ async def test_generate_riddle_retry() -> None:
     ],
 )
 async def test_check_riddle_attempt_parses_verdict(
-    is_correct: bool, reply: str, expected: bool
+    is_correct: bool,
+    reply: str,
+    expected: bool,
+    fake_ai: FakeAiInstaller,
 ) -> None:
     """Оценка догадки парсится в RiddleVerdict без потери разбора."""
-    with patch(
-        "games.riddle.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value={"is_correct": is_correct, "reply": reply},
-    ):
-        verdict = await check_riddle_attempt(
-            riddle={"question": "q", "answer": "a"},
-            user_guess="ложная догадка",
-            attempt_num=2,
-        )
+    fake_ai([{"is_correct": is_correct, "reply": reply}])
+
+    verdict = await check_riddle_attempt(
+        riddle={"question": "q", "answer": "a"},
+        user_guess="ложная догадка",
+        attempt_num=2,
+    )
 
     assert isinstance(verdict, RiddleVerdict)
     assert verdict.is_correct is expected
     assert verdict.reply == reply
 
 
-# ---------------------------------------------------------------------------
-# 3. Тесты хендлеров
-# ---------------------------------------------------------------------------
+async def test_generate_riddle_forbids_repeats_and_is_creative(
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
+    client = fake_ai([ROUND_PAYLOAD])
+
+    await generate_riddle(exclude_items=["Тайна сейфа", "Алиби под дождём"])
+
+    prompt = client.calls[0].user_prompt
+    assert "Тайна сейфа; Алиби под дождём" in prompt
+    assert "СТРОГИЙ ЗАПРЕТ" in prompt
+    assert any(word in prompt for word in SEED_WORDS)
+    assert client.calls[0].temperature == 1.0
 
 
-async def test_start_riddle_handler() -> None:
-    """Старт раунда: генерация загадки, сохранение FSM и отправка сообщения."""
-    fake_round = RiddleRound(
-        title="Тайна сейфа",
-        question="Сейф был открыт ключом изнутри.",
-        answer="Ключ уронили в вентиляцию.",
+async def test_check_riddle_attempt_uses_low_temperature(
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Проверка версии идёт при temperature=0.2 (стабильнее)."""
+    client = fake_ai([{"is_correct": False, "reply": "мимо"}])
+
+    await check_riddle_attempt(
+        riddle={"question": "q", "answer": "a"},
+        user_guess="попытка",
+        attempt_num=1,
     )
-    callback = make_callback()
-    state = make_state()
 
-    with patch(
-        "games.riddle.handler.generate_riddle",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ):
-        await start_riddle(callback, state)
+    assert client.calls[0].temperature == 0.2
 
-    data = await state.get_data()
-    assert data["riddle_round"]["title"] == fake_round.title
+
+# ---------------------------------------------------------------------------
+# 3. Хендлеры и FSM
+# ---------------------------------------------------------------------------
+
+
+async def test_start_riddle_handler(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
+    """Старт: загадка уходит в FSM, а игрок получает дело и сборку ответа."""
+    stub.async_function(GENERATE, result=ROUND)
+
+    pressed = await event_router.callback(router, RiddleCb.START, fsm_state)
+
+    data = await fsm_state.get_data()
+    assert data["riddle_round"]["title"] == ROUND.title
     assert data["attempts"] == 0
-    assert await state.get_state() == RiddleStates.solving.state
-    assert fake_round.title in callback.message.answers[-1]
-
-
-async def test_give_up_riddle_handler() -> None:
-    """Сдача: сброс состояния FSM и раскрытие канонического ответа."""
-    round_dict = {
-        "title": "Тайна сейфа",
-        "question": "Загадка про сейф",
-        "answer": "Вентиляция была причиной.",
-    }
-    callback = make_callback()
-    state = make_state(
-        initial_data={"riddle_round": round_dict},
-        initial_state=RiddleStates.solving.state,
+    assert await fsm_state.get_state() == RiddleStates.solving.state
+    text = pressed.message.answers[-1]
+    assert ROUND.title in text
+    assert ROUND.question in text
+    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
+        riddle_solving_kb()
     )
 
-    await give_up_riddle(callback, state)
+
+async def test_give_up_riddle_handler(
+    router: Router,
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Сдача: каноническая разгадка правит сообщение, FSM сбрасывается."""
+    state = fsm_context({"riddle_round": ROUND_DATA}, RiddleStates.solving)
+
+    pressed = await event_router.callback(router, RiddleCb.GIVE_UP, state)
 
     assert await state.get_state() is None
-    assert len(callback.message.edits) == 1
-    assert round_dict["answer"] in callback.message.edits[0]
+    assert ROUND_DATA["answer"] in pressed.message.edits[-1]
+    assert callbacks_of(pressed.message.markups[-1]) == callbacks_of(riddle_round_kb())
 
 
-async def test_process_riddle_guess_correct() -> None:
-    """Верный ответ: сброс FSM, похвала ведущего и сохранённая разгадка."""
-    round_dict = {
-        "title": "Тайна сейфа",
-        "question": "Загадка",
-        "answer": "Ключ уронили в вентиляцию.",
-    }
-    state = make_state(
-        initial_data={"riddle_round": round_dict, "attempts": 2},
-        initial_state=RiddleStates.solving.state,
+async def test_process_riddle_guess_correct(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Верная версия: сброс FSM, похвала судьи и каноническая разгадка."""
+    state = fsm_context(
+        {"riddle_round": ROUND_DATA, "attempts": 2}, RiddleStates.solving
     )
-    message = make_message("Ключ в вентиляции")
-    fake_verdict = RiddleVerdict(is_correct=True, reply="Блестяще! Дело закрыто.")
+    verdict = RiddleVerdict(is_correct=True, reply="Блестяще! Дело закрыто.")
+    stub.async_function(CHECK, result=verdict)
 
-    with patch(
-        "games.riddle.handler.check_riddle_attempt",
-        new_callable=AsyncMock,
-        return_value=fake_verdict,
-    ):
-        await process_riddle_guess(message, state)
+    message = await event_router.message(router, "Ключ в вентиляции", state)
 
     assert await state.get_state() is None
     text = message.answers[-1]
     assert "Попыток: 3" in text
     # Похвала ведущего и каноническая разгадка из FSM идут в одном сообщении.
-    assert fake_verdict.reply in text
-    assert round_dict["answer"] in text
+    assert verdict.reply in text
+    assert ROUND_DATA["answer"] in text
 
 
-async def test_process_riddle_guess_wrong() -> None:
-    """Неверный ответ: попытка увеличивается, состояние FSM активно."""
-    round_dict = {"title": "Тайна сейфа", "question": "Загадка", "answer": "Ответ"}
-    state = make_state(
-        initial_data={"riddle_round": round_dict, "attempts": 0},
-        initial_state=RiddleStates.solving.state,
+async def test_process_riddle_guess_wrong(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Неверная версия: попытка увеличивается, состояние FSM активно."""
+    state = fsm_context(
+        {"riddle_round": ROUND_DATA, "attempts": 0}, RiddleStates.solving
     )
-    message = make_message("Неверная версия")
-    fake_verdict = RiddleVerdict(is_correct=False, reply="Неверно.")
+    stub.async_function(CHECK, result=RiddleVerdict(is_correct=False, reply="Неверно."))
 
-    with patch(
-        "games.riddle.handler.check_riddle_attempt",
-        new_callable=AsyncMock,
-        return_value=fake_verdict,
-    ):
-        await process_riddle_guess(message, state)
+    message = await event_router.message(router, "Неверная версия", state)
 
     assert await state.get_state() == RiddleStates.solving.state
-    data = await state.get_data()
-    assert data["attempts"] == 1
+    assert (await state.get_data())["attempts"] == 1
     assert "Попытка #1" in message.answers[-1]
+    assert callbacks_of(message.answer_markups[-1]) == callbacks_of(riddle_solving_kb())
 
 
-async def test_rule_riddle_handler() -> None:
-    """Показ правил редактирует сообщение."""
-    callback = make_callback()
+async def test_guess_without_round_asks_to_restart(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Пустой FSM: состояние снимается, игрок начинает дело заново."""
+    state = fsm_context({}, RiddleStates.solving)
+    check = stub.async_function(CHECK)
 
-    await rule_riddle(callback)
+    message = await event_router.message(router, "версия", state)
 
-    assert len(callback.message.edits) == 1
-    assert "Правила игры" in callback.message.edits[0]
-
-
-# ---------------------------------------------------------------------------
-# 4. Статусная плашка, защита от повторов и подпись модели
-# ---------------------------------------------------------------------------
-
-
-async def test_start_riddle_removes_status_when_ai_fails() -> None:
-    """Если нейросеть упала, статусная плашка всё равно удаляется (finally)."""
-    callback, status = make_failing_callback()
-    state = make_state()
-
-    with (
-        patch(
-            "games.riddle.handler.generate_riddle",
-            new_callable=AsyncMock,
-            side_effect=RuntimeError("all models busy"),
-        ),
-        pytest.raises(RuntimeError),
-    ):
-        await start_riddle(callback, state)
-
-    assert status["deleted"] is True
+    check.assert_not_awaited()
     assert await state.get_state() is None
+    assert "не найдено" in message.answers[-1]
+    assert callbacks_of(message.answer_markups[-1]) == callbacks_of(riddle_menu_kb())
 
 
-async def test_start_riddle_passes_history_and_updates_it() -> None:
-    """История уходит в генератор, пополняется и не затирается при новом раунде."""
-    state = make_state(initial_data={"riddle_history": ["Старая загадка"]})
-    callback = make_callback()
-    fake_round = RiddleRound(
+async def test_rule_riddle_handler(
+    router: Router,
+    event_router: EventRouter,
+    fsm_state: FSMContext,
+) -> None:
+    """Показ правил редактирует сообщение и показывает клавиатуру раунда."""
+    pressed = await event_router.callback(router, RiddleCb.RULES, fsm_state)
+
+    assert "Правила игры «Детективная логика»" in pressed.message.edits[-1]
+    assert callbacks_of(pressed.message.markups[-1]) == callbacks_of(riddle_round_kb())
+
+
+# ---------------------------------------------------------------------------
+# 4. Статусная плашка, история и подпись модели
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "generate",
+    [
+        pytest.param({"result": ROUND}, id="success"),
+        pytest.param({"error": RuntimeError("модель недоступна")}, id="ai-error"),
+    ],
+)
+async def test_start_riddle_removes_status_plate(
+    generate: dict[str, Any],
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
+    """Плашка «⏳» удаляется и при успехе, и при ошибке генерации дела."""
+    stub.async_function(GENERATE, **generate)
+    failed = "error" in generate
+    message = FakeMessage()
+
+    if failed:
+        with pytest.raises(RuntimeError):
+            await event_router.callback(router, RiddleCb.START, fsm_state, message)
+    else:
+        await event_router.callback(router, RiddleCb.START, fsm_state, message)
+
+    assert message.deleted == 1
+    assert (await fsm_state.get_state() is None) is failed
+
+
+async def test_start_riddle_passes_history_and_updates_it(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
+    """История уходит в генератор, пополняется и не затирается при новом деле."""
+    await fsm_state.update_data({"riddle_history": ["Старая загадка"]})
+    fresh = RiddleRound(
         title="Новое дело",
         question="Новая загадка",
         answer="Ответ",
-        model_name="primary/gemini-3.5-flash-lite",
+        model_name=MODEL,
+    )
+    generate = stub.async_function(GENERATE, result=fresh)
+
+    pressed = await event_router.callback(router, RiddleCb.START, fsm_state)
+
+    assert generate.await_args is not None
+    assert generate.await_args.kwargs["exclude_items"] == ["Старая загадка"]
+    data = await fsm_state.get_data()
+    assert data["riddle_history"] == ["Старая загадка", "Новая загадка"]
+    # Подпись сработавшей модели выводится в конце сообщения с делом.
+    assert f"🤖 <code>{MODEL}</code>" in pressed.message.answers[-1]
+
+
+async def test_riddle_history_keeps_last_fifteen_riddles(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_state: FSMContext,
+) -> None:
+    """История обрезается до 15 последних загадок."""
+    previous = [f"загадка{index}" for index in range(15)]
+    await fsm_state.update_data({"riddle_history": previous})
+    stub.async_function(
+        GENERATE,
+        result=RiddleRound(title="Т", question="новая", answer="О"),
     )
 
-    with patch(
-        "games.riddle.handler.generate_riddle",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ) as mock_gen:
-        await start_riddle(callback, state)
+    pressed = await event_router.callback(router, RiddleCb.START, fsm_state)
 
-    assert mock_gen.await_args.kwargs["exclude_items"] == ["Старая загадка"]
-    data = await state.get_data()
-    assert data["riddle_history"] == ["Старая загадка", "Новая загадка"]
-    # Подпись сработавшей модели выводится в конце сообщения с загадкой.
-    assert "primary/gemini-3.5-flash-lite" in callback.message.answers[-1]
-
-
-async def test_riddle_history_keeps_last_fifteen_riddles() -> None:
-    """История обрезается до 15 последних загадок."""
-    previous = [f"загадка{i}" for i in range(15)]
-    state = make_state(initial_data={"riddle_history": previous})
-    callback = make_callback()
-    fake_round = RiddleRound(title="Т", question="новая", answer="О")
-
-    with patch(
-        "games.riddle.handler.generate_riddle",
-        new_callable=AsyncMock,
-        return_value=fake_round,
-    ):
-        await start_riddle(callback, state)
-
-    data = await state.get_data()
+    data = await fsm_state.get_data()
     assert data["riddle_history"] == previous[1:] + ["новая"]
-
-
-async def test_generate_riddle_forbids_repeats_and_is_creative() -> None:
-    """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
-    fake_json = {"title": "Т", "question": "В", "answer": "О"}
-    with patch(
-        "games.riddle.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value=fake_json,
-    ) as mock_ai:
-        await generate_riddle(exclude_items=["Тайна сейфа", "Алиби под дождём"])
-
-    user_prompt = mock_ai.await_args.args[1]
-    assert "Тайна сейфа; Алиби под дождём" in user_prompt
-    assert "СТРОГИЙ ЗАПРЕТ" in user_prompt
-    assert any(word in user_prompt for word in SEED_WORDS)
-    assert mock_ai.await_args.kwargs["temperature"] == 1.0
-
-
-async def test_check_riddle_attempt_uses_low_temperature() -> None:
-    """Проверка версии идёт при temperature=0.2 (стабильнее)."""
-    fake_json = {"is_correct": False, "reply": "мимо"}
-    with patch(
-        "games.riddle.ai.ask_ai_json",
-        new_callable=AsyncMock,
-        return_value=fake_json,
-    ) as mock_ai:
-        await check_riddle_attempt(
-            riddle={"question": "q", "answer": "a"},
-            user_guess="попытка",
-            attempt_num=1,
-        )
-
-    assert mock_ai.await_args.kwargs["temperature"] == 0.2
+    assert "новая" in pressed.message.answers[-1]
