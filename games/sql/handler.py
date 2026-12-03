@@ -203,9 +203,11 @@ async def rule_sql(callback: types.CallbackQuery) -> None:
         "4. <b>Оценка:</b> ИИ примет любой эквивалентный PostgreSQL-запрос "
         "(CTE, подзапрос, JOIN) и укажет на краевые случаи: NULL, дубликаты, "
         "ограничения, индексы.\n"
-        "5. <b>Эталон:</b> "
-        f"«{SqlButton.SHOW_ANSWER.text}» открывает разбор, "
-        "а «➡️ Ещё по теме» продолжает ту же тему.",
+        "5. <b>Эталон:</b> после каждого твоего ответа ИИ сравнивает его с эталоном "
+        "и сразу показывает эталонный SQL-запрос и разбор, а до ответа их можно "
+        f"открыть досрочно кнопкой «{SqlButton.SHOW_ANSWER.text}». Потом возьми "
+        "\n«➡️ Ещё по теме», чтобы продолжить в той же теме, "
+        "или\n«🎲 Случайная задача» — для новой темы.",
         reply_markup=sql_rule_kb(),
         parse_mode="HTML",
     )
@@ -335,15 +337,17 @@ async def process_sql_answer(message: types.Message, state: FSMContext) -> None:
         ),
     )
 
-    # Ответ разобран: раунд закрыт, но эталон можно открыть кнопкой.
+    # Ответ разобран: раунд закрыт, эталон уже показан игроку.
     # Последний разбор ИИ держим в FSM — владелец может отправить его в копилку.
     await state.set_state(None)
-    await state.update_data({REVIEW_KEY: verdict.reply})
+    await state.update_data({REVIEW_KEY: verdict.reply, ANSWER_SHOWN_KEY: True})
     pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
     user = message.from_user
+    reference = safe_html_with_code(str(round_data.get("answer", "")))
     await message.answer(
         f"{verdict_label(verdict)}\n\n"
-        f"{safe_html_with_code(verdict.reply)}"
+        f"{safe_html_with_code(verdict.reply)}\n\n"
+        f"📖 <b>Эталон</b>\n\n{reference}"
         f"{format_model_footer(verdict.model_name)}",
         reply_markup=sql_finished_kb(
             can_save=_is_admin(user.id if user else None),

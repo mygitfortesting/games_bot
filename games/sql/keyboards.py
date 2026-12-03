@@ -65,7 +65,7 @@ class SqlButton(Enum):
     # Возврат на стартовый экран самой игры (открывается сигналом MainCb.IT_SQL).
     # В cb кладём именно строковый сигнал, а не Enum MainButton: иначе в
     # callback_data уйдёт кортеж ("('🗄 SQL-тренажёр', ...)") и кнопка сломается.
-    BACK_TO_SQL_MENU = (BACK_BUTTON_TEXT, MainCb.IT_SQL, None)
+    BACK = (BACK_BUTTON_TEXT, MainCb.IT_SQL, None)
 
     def __init__(self, text: str, cb: str, style: str | None) -> None:
         self.text = text
@@ -82,8 +82,8 @@ def sql_menu_kb() -> InlineKeyboardMarkup:
     return build_menu(
         SqlButton.START,
         SqlButton.TOPICS,
-        SqlButton.RULES,
         MainButton.BACK_TO_IT,
+        SqlButton.RULES,
         sizes=(2, 2),
     )
 
@@ -98,7 +98,7 @@ def sql_topics_kb(total: int) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     add_number_buttons(builder, total, SqlTopicCallback)
     add_button(builder, SqlButton.START)
-    add_button(builder, SqlButton.BACK_TO_SQL_MENU)
+    add_button(builder, SqlButton.BACK)
     builder.adjust(*number_rows(total), 1, 1)
     return builder.as_markup()
 
@@ -108,7 +108,7 @@ def sql_rule_kb() -> InlineKeyboardMarkup:
     return build_menu(
         SqlButton.START,
         SqlButton.TOPICS,
-        SqlButton.BACK_TO_SQL_MENU,
+        SqlButton.BACK,
         sizes=(2, 1),
     )
 
@@ -118,7 +118,7 @@ def sql_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
     buttons: list[ButtonSpec] = [SqlButton.SHOW_ANSWER]
     if in_topic:
         buttons.append(SqlButton.NEXT_IN_TOPIC)
-    buttons.extend((SqlButton.START, SqlButton.BACK_TO_SQL_MENU))
+    buttons.extend((SqlButton.BACK, SqlButton.START))
     return build_menu(*buttons, sizes=(2, 2))
 
 
@@ -143,7 +143,7 @@ def sql_finished_kb(
         add_button(builder, SqlButton.NEXT_IN_TOPIC)
     add_button(builder, SqlButton.START)
     add_button(builder, SqlButton.TOPICS)
-    add_button(builder, SqlButton.BACK_TO_SQL_MENU)
+    add_button(builder, SqlButton.BACK)
     # «🎲 Случайная задача» и «📚 Выбрать тему» стоят в одном ряду.
     rows: list[int] = []
     if can_save:

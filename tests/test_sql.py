@@ -25,7 +25,7 @@ from games.sql.ai import (
     generate_sql_task,
     verdict_label,
 )
-from games.sql.handler import sql_router
+from games.sql.handler import SqlStates, sql_router
 from games.sql.keyboards import (
     SqlButton,
     SqlCb,
@@ -127,7 +127,7 @@ def test_sql_buttons_keep_menu_and_round_signals_apart() -> None:
     assert SqlButton.START.cb == SqlCb.START != MainCb.IT_SQL
     assert MainButton.BACK_TO_IT.cb == MainCb.MENU_IT_GAMES
     # Возврат в меню игры — строковый сигнал, а не кортеж из MainButton.
-    assert SqlButton.BACK_TO_SQL_MENU.cb == MainCb.IT_SQL
+    assert SqlButton.BACK.cb == MainCb.IT_SQL
 
 
 def test_sql_finished_kb_hides_save_button_for_players() -> None:
@@ -187,7 +187,7 @@ def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
     assert rows == [
         ["1", "2", "3", "4", "5", "6"],
         [SqlButton.START.text],
-        [SqlButton.BACK_TO_SQL_MENU.text],
+        [SqlButton.BACK.text],
     ]
     assert callbacks_of(markup) == {
         *(SqlTopicCallback(index=index).pack() for index in range(len(SQL_TOPICS))),
@@ -494,3 +494,76 @@ async def test_save_sql_card_escapes_html_from_llm(
     assert "a &lt; b" in card
     # Служебные теги карточки остаются настоящими.
     assert "<b>Эталон:</b>" in card
+
+
+# ---------------------------------------------------------------------------
+# 4. Проверка ответа: вердикт и всегда показанный эталон
+# ---------------------------------------------------------------------------
+
+CHECK = "games.sql.handler.check_sql_answer"
+
+
+@pytest.mark.parametrize(
+    ("verdict", "header"),
+    [
+        pytest.param(SqlVerdict(True, False, "Запрос верный."), "✅ Верно", id="ok"),
+        pytest.param(
+            SqlVerdict(False, True, "Есть верные мысли."),
+            "🟡 Частично верно",
+            id="partial",
+        ),
+        pytest.param(
+            SqlVerdict(False, False, "Мимо."),
+            "❌ Неверно",
+            id="wrong",
+        ),
+    ],
+)
+async def test_process_sql_answer_always_shows_reference(
+    verdict: SqlVerdict,
+    header: str,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
+) -> None:
+    """При любом вердикте рядом с разбором ИИ показывается эталонный SQL."""
+    stub.async_function(CHECK, result=verdict)
+    state = fsm_context({sql_handler.ROUND_KEY: ROUND_DATA}, SqlStates.answering)
+
+    message = await event_router.message(sql_router, "SELECT ...", state)
+
+    text = message.answers[-1]
+    assert text.startswith(header)
+    assert verdict.reply in text
+    # Блок эталона — тот же формат, что у кнопки «📖 Показать эталон».
+    assert "📖 <b>Эталон</b>" in text
+    assert ROUND_DATA["answer"] in text
+    # Эталон уже показан: раунд закрыт, флаг выставлен, разбор в копилку сохранён.
+    assert await state.get_state() is None
+    data = await state.get_data()
+    assert data[sql_handler.ANSWER_SHOWN_KEY] is True
+    assert data[sql_handler.REVIEW_KEY] == verdict.reply
+
+
+async def test_process_sql_answer_escapes_reference_html(
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
+) -> None:
+    """Эталон с `<`/`>` в ответе на проверку экранируется, теги кода — нет."""
+    stub.async_function(CHECK, result=SqlVerdict(False, False, "a < b — ошибка"))
+    state = fsm_context(
+        {sql_handler.ROUND_KEY: {**ROUND_DATA, "answer": TRICKY_REFERENCE}},
+        SqlStates.answering,
+    )
+
+    message = await event_router.message(sql_router, "SELECT ...", state)
+
+    text = message.answers[-1]
+    assert "📖 <b>Эталон</b>" in text
+    assert "<code>SELECT * FROM users WHERE age &gt; 18" in text
+    assert "AND id &lt;&gt; 0;" in text
+    assert "a &lt; b — ошибка" in text
+    # Голых `<` / `>` вне тегов не осталось: разметка не сломается.
+    assert "id <" not in text and "age >" not in text
+    assert text.count("<code>") == text.count("</code>")
