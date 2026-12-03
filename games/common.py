@@ -7,6 +7,7 @@
 import contextlib
 import html
 import os
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
@@ -15,6 +16,20 @@ from aiogram.exceptions import TelegramBadRequest
 
 # Сколько последних раундов держим в истории: их игры не повторяют.
 HISTORY_LIMIT = 15
+
+# Блочные HTML-теги, которые иногда вставляет LLM: их нельзя показывать игроку
+# как текст, но и отправлять в Telegram нельзя — абзацы становятся переносами.
+_BR_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_BLOCK_CLOSE_TAG = re.compile(r"</(?:p|div)>\s*", re.IGNORECASE)
+_BLOCK_OPEN_TAG = re.compile(r"<(?:p|div)>\s*", re.IGNORECASE)
+_EXTRA_BLANK_LINES = re.compile(r"\n{3,}")
+_BLANK_LINES = "\n\n"
+# Код от LLM не трогаем: ``<p>`` / ``<br>`` внутри ``<code>`` или фенсов — часть
+# листинга, а не разметка абзацев.
+_CODE_SEGMENT = re.compile(
+    r"(<code>.*?</code>|```.*?```)",
+    re.IGNORECASE | re.DOTALL,
+)
 
 # Отказ, если не задан канал для сохранения карточек копилки.
 NO_SAVE_CHAT_TEXT = (
@@ -52,6 +67,33 @@ def append_history(history: list[str], item: str) -> list[str]:
     return [*history, item][-HISTORY_LIMIT:]
 
 
+def _normalize_prose(segment: str) -> str:
+    """Заменяет блочные HTML-теги обычного текста на переносы строк."""
+    normalized = _BR_TAG.sub("\n", segment)
+    normalized = _BLOCK_CLOSE_TAG.sub(_BLANK_LINES, normalized)
+    normalized = _BLOCK_OPEN_TAG.sub("", normalized)
+    return _EXTRA_BLANK_LINES.sub(_BLANK_LINES, normalized)
+
+
+def _normalize_llm_block_tags(text: str) -> str:
+    """Заменяет блочные HTML-теги LLM обычными переносами строк.
+
+    Модель иногда оформляет абзацы через ``<p>`` / ``<div>`` / ``<br>``. После
+    экранирования такие теги видны игроку как ``&lt;p&gt;``, поэтому до
+    экранирования ``<br>`` становится переносом, закрывающий тег блока — пустой
+    строкой, а открывающий удаляется. Содержимое ``<code>`` и фенсов не
+    меняется: там теги — часть листинга.
+    """
+    parts: list[str] = []
+    position = 0
+    for match in _CODE_SEGMENT.finditer(text):
+        parts.append(_normalize_prose(text[position : match.start()]))
+        parts.append(match.group(0))
+        position = match.end()
+    parts.append(_normalize_prose(text[position:]))
+    return "".join(parts).strip()
+
+
 def safe_html_with_code(text: str) -> str:
     """Безопасный HTML из текста LLM с сохранением парных тегов ``<code>``.
 
@@ -60,9 +102,11 @@ def safe_html_with_code(text: str) -> str:
     роняет отправку в ``TelegramBadRequest: can't parse entities``. Поэтому
     экранируем весь текст через ``html.escape``, а затем возвращаем парные
     ``&lt;code&gt;`` / ``&lt;/code&gt;`` обратно в настоящие теги — так код остаётся
-    моноширинным.
+    моноширинным. Блочные теги абзацев (``<p>``, ``<div>``, ``<br>``) до
+    экранирования нормализуются в обычные переносы строк.
     """
-    escaped = html.escape(text)
+    normalized = _normalize_llm_block_tags(text)
+    escaped = html.escape(normalized)
     # Восстанавливаем только ПАРНЫЕ теги: одиночный <code> оставляем экранированным,
     # иначе Telegram получит незакрытый тег и упадёт с «can't parse entities».
     if escaped.count("&lt;code&gt;") == escaped.count("&lt;/code&gt;"):

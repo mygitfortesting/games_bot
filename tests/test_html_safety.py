@@ -226,6 +226,50 @@ def test_safe_html_with_code_escapes_llm_tags() -> None:
 
 
 @pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param("<p>Текст</p><p>Второй</p>", "Текст\n\nВторой", id="p"),
+        pytest.param("Первая<br>Вторая", "Первая\nВторая", id="br"),
+        pytest.param("Первая<BR />Вторая", "Первая\nВторая", id="br-upper"),
+        pytest.param("Первая<br/>Вторая", "Первая\nВторая", id="br-slash"),
+        pytest.param("<div>Один</div><div>Два</div>", "Один\n\nДва", id="div"),
+    ],
+)
+def test_safe_html_with_code_turns_block_tags_into_line_breaks(
+    source: str,
+    expected: str,
+) -> None:
+    """Блочные теги LLM становятся переносами, а не видимыми ``&lt;p&gt;``."""
+    rendered = safe_html_with_code(source)
+
+    assert rendered == expected
+    assert "&lt;p&gt;" not in rendered
+    assert "&lt;br" not in rendered
+    assert "&lt;/p&gt;" not in rendered
+    assert "&lt;div&gt;" not in rendered
+    assert "<" not in rendered
+    assert ">" not in rendered
+
+
+def test_safe_html_with_code_normalizes_paragraphs_and_keeps_sql() -> None:
+    """Абзацы из ``<p>`` / ``<br>`` чистые, но ``a < b`` экранируется."""
+    rendered = safe_html_with_code(
+        "<p>Сравнение a < b</p><p>Второй<br>абзац id <> 0</p>"
+    )
+
+    assert rendered == "Сравнение a &lt; b\n\nВторой\nабзац id &lt;&gt; 0"
+    assert "\n\n\n" not in rendered
+    assert safe_html_with_code("<p>a</p>\n\n\n\n<p>b</p>") == "a\n\nb"
+
+
+def test_safe_html_with_code_keeps_block_tags_inside_code() -> None:
+    """Внутри ``<code>`` теги — часть листинга и не превращаются в переносы."""
+    rendered = safe_html_with_code("<code>x <b> y</code> a < b")
+
+    assert rendered == "<code>x &lt;b&gt; y</code> a &lt; b"
+
+
+@pytest.mark.parametrize(
     ("router", "target", "result", "kind", "event", "initial", "expected"),
     ROUND_SCENARIOS,
 )
