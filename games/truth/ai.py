@@ -83,7 +83,7 @@ async def generate_truth_round(
     повторять запрещено.
     """
     user_prompt = user_pick_prompt(
-        f"Тема: {topic}.{_topic_hint(topic)} Сгенерируй новый раунд "
+        f"<b>Тема:</b> {topic}.{_topic_hint(topic)} Сгенерируй новый раунд "
         "(случайно выбери, правда или правдоподобная выдумка).",
         pick_seed_word(),
     )

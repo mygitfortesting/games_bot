@@ -24,6 +24,7 @@ from common_keyboards import (
     lab_menu_prov_keyboard,
     main_menu_keyboard,
 )
+from games.ai_llm.handler import ai_llm_router
 from games.common import ItLevel, get_it_level, set_it_level
 from games.courage.handler import courage_router
 from games.courage.keyboards import courage_menu_kb
@@ -139,6 +140,7 @@ dp.include_router(python_router)
 dp.include_router(playwright_router)
 dp.include_router(linux_router)
 dp.include_router(git_router)
+dp.include_router(ai_llm_router)
 
 # Конфигурация экранов, открываемых по callback: callback_data → (текст, клавиатура).
 # Меню «💻 IT-игры» зависит от уровня сложности из FSM, поэтому вместо пары
@@ -153,8 +155,8 @@ MENU_SCREENS: dict[MainCb, ScreenTuple | Callable[[], ScreenTuple]] = {
         lab_menu_logic_keyboard(),
     ),
     MainCb.MENU_IT_GAMES: lambda: it_menu_screen(ItLevel.MIDDLE),
-    # Python, Playwright, Linux и Git открываются роутерами игр (как QA и SQL):
-    # в MENU_SCREENS их нет.
+    # Python, Playwright, Linux, Git и AI & LLM открываются роутерами игр
+    # (как QA и SQL): в MENU_SCREENS их нет.
     MainCb.LAB_DEVIL: (
         "🎭 Игра <b>Адвокат дьявола</b>.\n\nДля начала нажми «▶️ Начать».",
         devil_menu_kb(),
@@ -296,7 +298,9 @@ async def cmd_help(message: types.Message) -> None:
         "🐧 <b>Linux-тренажёр</b> — командная строка: навигация, потоки, права, "
         "процессы, сеть и systemd с разбором эталона.\n\n"
         "🌿 <b>Git-тренажёр</b> — контроль версий: ветки, merge и rebase, "
-        "откат, stash и reflog с разбором эталона."
+        "откат, stash и reflog с разбором эталона.\n\n"
+        "🤖 <b>AI & LLM тренажёр</b> — разработка и тестирование AI-фич: "
+        "вопросы, поиск проблем в промптах и планы проверки с разбором."
     )
     await message.answer(
         help_text,

@@ -43,6 +43,8 @@ from common_keyboards import (
     MainCb,
     main_menu_keyboard,
 )
+from games.ai_llm.ai import AI_LLM_TOPICS, AiLlmTask
+from games.ai_llm.keyboards import AiLlmCb
 from games.common import IT_LEVEL_KEY, ItLevel
 from games.courage.keyboards import CourageCb
 from games.devils_advocate.keyboards import DevilCb
@@ -71,6 +73,7 @@ PYTHON_GENERATE = "games.python.handler.generate_python_task"
 PLAYWRIGHT_GENERATE = "games.playwright.handler.generate_playwright_task"
 LINUX_GENERATE = "games.linux.handler.generate_linux_task"
 GIT_GENERATE = "games.git.handler.generate_git_task"
+AI_LLM_GENERATE = "games.ai_llm.handler.generate_ai_llm_task"
 
 
 class MenuMessage(FakeMessage):
@@ -303,6 +306,7 @@ GAME_CALLBACKS: tuple[type[StrEnum], ...] = (
     PlaywrightCb,
     LinuxCb,
     GitCb,
+    AiLlmCb,
     FortCb,
     RiddleCb,
     MozgCb,
@@ -502,6 +506,14 @@ GIT_TASK = GitTask(
 )
 GIT_START_SCREEN = "Git-тренажёр"
 
+AI_LLM_TASK = AiLlmTask(
+    topic=AI_LLM_TOPICS[2],
+    task_type="🐞 Найди проблему в AI-кейсе / промпте",
+    prompt_text="Почему RAG без реранкера отдаёт нерелевантные чанки?",
+    answer='<code>{"scope": "docs"}</code> — JSON-контракт обязателен.',
+)
+AI_LLM_START_SCREEN = "AI &amp; LLM тренажёр"
+
 
 @pytest.mark.parametrize(
     ("signal", "generate_key", "payload", "screen_text"),
@@ -535,6 +547,13 @@ GIT_START_SCREEN = "Git-тренажёр"
             GIT_TASK,
             GIT_START_SCREEN,
             id="git",
+        ),
+        pytest.param(
+            AiLlmCb.START,
+            AI_LLM_GENERATE,
+            AI_LLM_TASK,
+            AI_LLM_START_SCREEN,
+            id="ai-llm",
         ),
     ],
 )
@@ -586,6 +605,12 @@ async def test_dispatcher_routes_start_to_round(
             GIT_GENERATE,
             GIT_START_SCREEN,
             id="git",
+        ),
+        pytest.param(
+            MainCb.IT_AI_LLM,
+            AI_LLM_GENERATE,
+            AI_LLM_START_SCREEN,
+            id="ai-llm",
         ),
     ],
 )

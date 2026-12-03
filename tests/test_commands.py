@@ -75,6 +75,7 @@ async def test_set_main_menu_registers_all_commands() -> None:
                 MainCb.IT_PLAYWRIGHT,
                 MainCb.IT_LINUX,
                 MainCb.IT_GIT,
+                MainCb.IT_AI_LLM,
                 MainCb.MENU_MAIN,
                 *IT_LEVEL_SIGNALS,
             },
@@ -112,6 +113,7 @@ async def test_cmd_help() -> None:
     assert "Правда или ложь" in text
     assert "Детективная логика" in text
     assert "Загадки Старца Фура" in text
+    assert "AI & LLM тренажёр" in text
     assert MainCb.MENU_MAIN in callbacks_of(message.answer_markups[0])
 
 

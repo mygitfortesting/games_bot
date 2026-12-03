@@ -92,6 +92,7 @@ class MainCb(StrEnum):
     IT_PLAYWRIGHT = "it:playwright"
     IT_LINUX = "it:linux"
     IT_GIT = "it:git"
+    IT_AI_LLM = "it:ai-llm"
 
 
 # Кнопки меню: значение — кортеж (текст, callback_data, стиль).
@@ -123,6 +124,7 @@ class MainButton(Enum):
     IT_PLAYWRIGHT = ("🎭 Playwright-тренажёр", MainCb.IT_PLAYWRIGHT, None)
     IT_LINUX = ("🐧 Linux-тренажёр", MainCb.IT_LINUX, None)
     IT_GIT = ("🌿 Git-тренажёр", MainCb.IT_GIT, None)
+    IT_AI_LLM = ("🤖 AI &amp; LLM тренажёр", MainCb.IT_AI_LLM, None)
 
     # Общие кнопки возврата в свой раздел: их используют все игры вместо
     # локальных дублей в games/*/keyboards.py (сигнал ведёт на экран из MENU_SCREENS).
@@ -273,10 +275,12 @@ def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
 def it_menu_keyboard(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardMarkup:
     """Меню раздела «💻 IT-игры»: тренажёры, ряд уровней и возврат.
 
-    Шесть тренажёров выстроены в ровную сетку 2 × 3; ряд «🟢 Junior / 🟡 Middle /
-    🔴 Senior» переключает сложность сразу для всех IT-тренажёров.
+    «🤖 AI & LLM тренажёр» стоит первым, шесть остальных тренажёров — сеткой
+    2 × 3; ряд «🟢 Junior / 🟡 Middle / 🔴 Senior» переключает сложность сразу
+    для всех IT-тренажёров.
     """
     builder = InlineKeyboardBuilder()
+    add_button(builder, MainButton.IT_AI_LLM)
     add_it_level_row(builder, current_level, "menu")
     add_button(builder, MainButton.IT_QA)
     add_button(builder, MainButton.IT_SQL)
@@ -285,5 +289,5 @@ def it_menu_keyboard(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardM
     add_button(builder, MainButton.IT_LINUX)
     add_button(builder, MainButton.IT_GIT)
     add_button(builder, MainButton.BACK_TO_MAIN)
-    builder.adjust(3, 2, 2, 2, 1)
+    builder.adjust(1, 3, 2, 2, 2, 1)
     return builder.as_markup()

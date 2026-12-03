@@ -177,7 +177,7 @@ async def _ask_question(
         f"🐞 <b>Вопрос по теме «{safe_html_with_code(question.topic)}»</b>\n"
         f"🎯 <b>Уровень:</b> {level.label}\n\n"
         f"{safe_html_with_code(question.question)}\n\n"
-        "Напиши свой ответ в чат сообщением:"
+        "<b>Напиши свой ответ в чат сообщением:</b>"
         f"{format_model_footer(question.model_name)}",
         reply_markup=qa_solving_kb(in_topic=in_topic),
         parse_mode="HTML",

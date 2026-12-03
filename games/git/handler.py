@@ -154,9 +154,9 @@ async def _ask_task(
     in_topic = bool(data.get(PINNED_TOPIC_KEY))
     await message.answer(
         f"🌿 <b>{safe_html_with_code(task.task_type)}</b>\n"
-        f"Тема: «{safe_html_with_code(task.topic)}» · 🎯 {level.label}\n\n"
+        f"<b>Тема:</b> «{safe_html_with_code(task.topic)}» · 🎯 {level.label}\n\n"
         f"{safe_html_with_code(task.prompt_text)}\n\n"
-        "Напиши свой ответ в чат сообщением:"
+        "<b>Напиши свой ответ в чат сообщением:</b>"
         f"{format_model_footer(task.model_name)}",
         reply_markup=git_solving_kb(in_topic=in_topic),
         parse_mode="HTML",

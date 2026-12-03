@@ -12,6 +12,7 @@ from common_keyboards import (
     main_menu_keyboard,
     rules_button,
 )
+from games.ai_llm.keyboards import AiLlmButton, AiLlmCb
 from games.common import ItLevel
 from games.courage.keyboards import (
     CourageButton,
@@ -29,7 +30,7 @@ from games.echo.keyboards import (
     lab_eho_keyboard,
 )
 from games.fort.keyboards import FortButton, FortCb
-from games.git.keyboards import GitButton
+from games.git.keyboards import GitButton, GitCb
 from games.linux.keyboards import LinuxButton
 from games.manipulation.keyboards import ManipulationButton, ManipulationCb
 from games.mozgoboynya.keyboards import MozgButton, MozgCb
@@ -56,6 +57,7 @@ GAME_BUTTON_ENUMS = (
     PlaywrightButton,
     LinuxButton,
     GitButton,
+    AiLlmButton,
 )
 
 
@@ -99,7 +101,7 @@ def test_lab_menu_prov_keyboard() -> None:
 
 
 def test_it_menu_keyboard() -> None:
-    """Меню IT-игр: шесть тренажёров, ряд уровней и главное меню."""
+    """Меню IT-игр: семь тренажёров, ряд уровней и главное меню."""
     level_signals = {
         ItLevelCallback(level=level, scope="menu").pack() for level in ItLevel
     }
@@ -110,6 +112,7 @@ def test_it_menu_keyboard() -> None:
         MainCb.IT_PLAYWRIGHT,
         MainCb.IT_LINUX,
         MainCb.IT_GIT,
+        MainCb.IT_AI_LLM,
         MainCb.MENU_MAIN,
         *level_signals,
     }
@@ -123,8 +126,9 @@ def test_it_menu_keyboard_marks_current_level() -> None:
     assert "✅ 🔴 Senior" in texts
     assert "🟢 Junior" in texts
     assert "✅ 🟡 Middle" not in texts
-    # Ряд уровней — три кнопки в одном ряду, шесть тренажёров сеткой 2 × 3.
-    assert [len(row) for row in markup.inline_keyboard] == [3, 2, 2, 2, 1]
+    # Ряд уровней — три кнопки в ряд, а AI & LLM и остальные тренажёры —
+    # сеткой 2 × 3 под ним.
+    assert [len(row) for row in markup.inline_keyboard] == [1, 3, 2, 2, 2, 1]
 
 
 def test_echo_keyboards() -> None:
@@ -174,6 +178,8 @@ RULES_BUTTONS: tuple[tuple[object, str], ...] = (
     (SqlButton.RULES, SqlCb.RULES),
     (PythonButton.RULES, PythonCb.RULES),
     (PlaywrightButton.RULES, PlaywrightCb.RULES),
+    (GitButton.RULES, GitCb.RULES),
+    (AiLlmButton.RULES, AiLlmCb.RULES),
 )
 
 

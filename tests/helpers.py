@@ -348,6 +348,7 @@ class FsmContextFactory(Protocol):
 
 # Пакеты игр, чьи ``ai.py`` вызывают ``ask_ai_json`` из ``services.ai_client``.
 GAME_PACKAGES = (
+    "ai_llm",
     "courage",
     "devils_advocate",
     "echo",
