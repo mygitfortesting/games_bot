@@ -97,9 +97,12 @@ def sql_topics_kb(total: int) -> InlineKeyboardMarkup:
     """
     builder = InlineKeyboardBuilder()
     add_number_buttons(builder, total, SqlTopicCallback)
-    add_button(builder, SqlButton.START)
     add_button(builder, SqlButton.BACK)
-    builder.adjust(*number_rows(total), 1, 1)
+    add_button(builder, SqlButton.START)
+    builder.adjust(
+        *number_rows(total),
+        2,
+    )
     return builder.as_markup()
 
 

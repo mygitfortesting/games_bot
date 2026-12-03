@@ -186,8 +186,7 @@ def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
 
     assert rows == [
         ["1", "2", "3", "4", "5", "6"],
-        [SqlButton.START.text],
-        [SqlButton.BACK.text],
+        [SqlButton.BACK.text, SqlButton.START.text],
     ]
     assert callbacks_of(markup) == {
         *(SqlTopicCallback(index=index).pack() for index in range(len(SQL_TOPICS))),
