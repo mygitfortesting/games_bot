@@ -73,8 +73,7 @@ async def _current_level(state: FSMContext) -> ItLevel:
 def _menu_text(level: ItLevel) -> str:
     """Стартовая карточка игры с выбранным уровнем сложности."""
     return (
-        "🗄 <b>SQL-тренажёр (PostgreSQL)</b>\n"
-        f"🎯 <b>Уровень сложности:</b> {level.label}\n\n"
+        f"🗄 <b>SQL-тренажёр (PostgreSQL)</b>: {level.label}\n\n"
         "Практика SQL на диалекте PostgreSQL: схема таблиц и бизнес-условие, "
         "поиск бага в запросе или предсказание результата операции.\n\n"
         "«🎲 Случайная задача» — любая тема, «📚 Выбрать тему» — тренировка "

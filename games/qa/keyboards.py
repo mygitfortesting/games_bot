@@ -71,7 +71,7 @@ def qa_menu_kb(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardMarkup:
     add_button(builder, QaButton.TOPICS)
     add_button(builder, QaButton.RULES)
     add_button(builder, MainButton.BACK_TO_IT)
-    builder.adjust(2, 3, 2)
+    builder.adjust(3, 2, 2)
     return builder.as_markup()
 
 
