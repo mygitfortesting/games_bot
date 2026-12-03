@@ -117,11 +117,15 @@ def sql_rule_kb() -> InlineKeyboardMarkup:
 
 
 def sql_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
-    """Клавиатура во время ответа: эталон, следующая кнопка и возврат."""
-    buttons: list[ButtonSpec] = [SqlButton.SHOW_ANSWER]
+    """Клавиатура во время ответа: эталон, следующая кнопка и возврат.
+
+    Возврат в меню игры («🔙 В начало») всегда замыкает клавиатуру отдельным
+    нижним рядом: раунд закрывается кнопкой, а не уходом из игры.
+    """
+    buttons: list[ButtonSpec] = [SqlButton.SHOW_ANSWER, SqlButton.START]
     if in_topic:
         buttons.append(SqlButton.NEXT_IN_TOPIC)
-    buttons.extend((SqlButton.BACK, SqlButton.START))
+    buttons.append(SqlButton.BACK)
     return build_menu(*buttons, sizes=(2, 2))
 
 
