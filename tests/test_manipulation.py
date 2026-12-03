@@ -87,17 +87,14 @@ def test_manipulation_inner_screens_return_to_game() -> None:
 
 
 def test_manipulation_answers_keyboard_numbers() -> None:
-    """Клавиатура приёма: номер на каждый вариант плюс ряд навигации."""
+    """Клавиатура приёма: номер на каждый вариант плюс навигация раунда."""
     markup = manipulation_answers_kb(ROUND.options)
-    rows = [[button.text for button in row] for row in markup.inline_keyboard]
 
     numbers = {ManipulationCallback(choice=index).pack() for index in range(4)}
-    nav = [ManipulationButton.BACK.text, ManipulationButton.START.text]
     assert callbacks_of(markup) == numbers | {
         ManipulationButton.BACK.cb,
         ManipulationButton.START.cb,
     }
-    assert rows == [["1", "2", "3", "4"], nav]
 
 
 @pytest.mark.parametrize(

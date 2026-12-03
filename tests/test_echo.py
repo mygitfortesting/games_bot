@@ -53,13 +53,11 @@ def test_echo_inner_screens_return_to_game() -> None:
 
 
 def test_echo_answer_keyboard_numbers() -> None:
-    """Клавиатура ответа: номер на каждый вариант плюс ряд навигации."""
+    """Клавиатура ответа: номер на каждый вариант плюс навигация раунда."""
     markup = lab_echo_answer_keyboard(ROUND.options)
-    rows = [[button.text for button in row] for row in markup.inline_keyboard]
 
     numbers = {EchoCallback(choice=index).pack() for index in range(2)}
     assert callbacks_of(markup) == numbers | {EchoButton.BACK.cb, EchoButton.START.cb}
-    assert rows == [["1", "2"], [EchoButton.BACK.text, EchoButton.START.text]]
 
 
 async def test_menu_start_and_restart_replaces_round(

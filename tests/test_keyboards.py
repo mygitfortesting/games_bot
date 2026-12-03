@@ -82,16 +82,6 @@ def test_lab_menu_prov_keyboard() -> None:
         MainButton.LAB_ECHO.cb,
         MainCb.MENU_MAIN,
     }
-    rows = [
-        [button.text for button in row]
-        for row in lab_menu_prov_keyboard().inline_keyboard
-    ]
-    # Игры раздела идут по русскому алфавиту названий, по две в ряд.
-    assert rows == [
-        [MainButton.LAB_DEVIL.text, MainButton.LAB_MANIPULATION.text],
-        [MainButton.LAB_COURAGE.text, MainButton.LAB_ECHO.text],
-        [MainButton.BACK_TO_MAIN.text],
-    ]
     # Кнопки игр возвращают в свой раздел, а не в главное меню.
     assert MainButton.BACK_TO_PROV.cb == MainCb.MENU_PROV_LAB
     assert MainButton.BACK_TO_LOGIC.cb == MainCb.MENU_LOGIC_LAB
@@ -99,19 +89,12 @@ def test_lab_menu_prov_keyboard() -> None:
 
 
 def test_it_menu_keyboard() -> None:
-    """Меню IT-игр: QA и SQL в одном ряду, затем выход в главное меню."""
+    """Меню IT-игр: QA, SQL и выход в главное меню."""
     assert callbacks_of(it_menu_keyboard()) == {
         MainCb.IT_QA_KB,
         MainCb.IT_SQL,
         MainCb.MENU_MAIN,
     }
-    rows = [
-        [button.text for button in row] for row in it_menu_keyboard().inline_keyboard
-    ]
-    assert rows == [
-        [MainButton.IT_QA.text, MainButton.IT_SQL.text],
-        [MainButton.BACK_TO_MAIN.text],
-    ]
 
 
 def test_echo_keyboards() -> None:

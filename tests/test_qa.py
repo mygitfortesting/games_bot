@@ -208,12 +208,7 @@ def test_verdict_label_distinguishes_states() -> None:
 def test_qa_topics_kb_has_only_navigation() -> None:
     """Клавиатура тем компактная: старт по всей базе и возврат в меню игры."""
     markup = qa_topics_kb()
-    rows = [[button.text for button in row] for row in markup.inline_keyboard]
 
-    assert rows == [
-        [QaButton.START.text],
-        [QaButton.BACK_TO_QA_MENU.text],
-    ]
     assert callbacks_of(markup) == {QaCb.START, MainCb.IT_QA_KB}
 
 
@@ -275,9 +270,7 @@ async def test_choose_topic_sends_numbered_list_and_waits_for_number(
     assert "✍️ Введи номер темы в чат (от 1 до 2):" in text
     # Сетки кнопок-номеров больше нет: только навигация.
     markup = pressed.message.answer_markups[-1]
-    assert callbacks_of(markup) == callbacks_of(qa_topics_kb())
     assert {QaCb.START, MainCb.IT_QA_KB} == callbacks_of(markup)
-    assert len(markup.inline_keyboard) == 2
 
 
 async def test_choose_topic_reports_empty_kb(

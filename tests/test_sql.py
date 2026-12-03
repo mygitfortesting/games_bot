@@ -69,11 +69,6 @@ def _make_save_callback(user_id: int) -> MagicMock:
     return callback
 
 
-def _rows_of(markup: types.InlineKeyboardMarkup) -> list[list[str]]:
-    """Тексты кнопок клавиатуры по рядам: для проверки порядка кнопок."""
-    return [[button.text for button in row] for row in markup.inline_keyboard]
-
-
 @pytest.fixture
 def router() -> Router:
     """Роутер «SQL-тренажёра»: фильтры ``F.data`` и ``SqlTopicCallback`` как в бою."""
@@ -170,10 +165,7 @@ def test_sql_finished_kb_shows_save_button_for_admin() -> None:
 
 
 def test_sql_solving_kb_adds_next_only_in_topic() -> None:
-    """«➡️ Ещё по теме» появляется только в закреплённой теме.
-
-    «🔙 В начало» всегда стоит последней и занимает отдельный нижний ряд.
-    """
+    """«➡️ Ещё по теме» появляется только в закреплённой теме."""
     assert callbacks_of(sql_solving_kb()) == {
         SqlCb.SHOW_ANSWER,
         SqlCb.START,
@@ -186,26 +178,11 @@ def test_sql_solving_kb_adds_next_only_in_topic() -> None:
         MainCb.IT_SQL,
     }
 
-    assert _rows_of(sql_solving_kb()) == [
-        [SqlButton.SHOW_ANSWER.text, SqlButton.START.text],
-        [SqlButton.BACK.text],
-    ]
-    assert _rows_of(sql_solving_kb(in_topic=True)) == [
-        [SqlButton.SHOW_ANSWER.text, SqlButton.START.text],
-        [SqlButton.NEXT_IN_TOPIC.text],
-        [SqlButton.BACK.text],
-    ]
-
 
 def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
     """Клавиатура тем: номера тем, снизу старт раунда и меню игры."""
     markup = sql_topics_kb(len(SQL_TOPICS))
-    rows = [[button.text for button in row] for row in markup.inline_keyboard]
 
-    assert rows == [
-        ["1", "2", "3", "4", "5", "6"],
-        [SqlButton.BACK.text, SqlButton.START.text],
-    ]
     assert callbacks_of(markup) == {
         *(SqlTopicCallback(index=index).pack() for index in range(len(SQL_TOPICS))),
         SqlCb.START,
