@@ -81,9 +81,9 @@ def router() -> Router:
 # ---------------------------------------------------------------------------
 
 
-def test_playwright_topics_cover_all_six_areas() -> None:
-    """Темы тренажёра заданы, уникальны и их шесть; форматов — три."""
-    assert len(PLAYWRIGHT_TOPICS) == 6
+def test_playwright_topics_cover_all_ten_skills() -> None:
+    """Темы тренажёра заданы, уникальны и их десять; форматов — три."""
+    assert len(PLAYWRIGHT_TOPICS) == 10
     assert len(set(PLAYWRIGHT_TOPICS)) == len(PLAYWRIGHT_TOPICS)
     assert len(PLAYWRIGHT_TASK_TYPES) == 3
 

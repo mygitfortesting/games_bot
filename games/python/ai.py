@@ -13,13 +13,18 @@ from services.ai_client import (
 )
 
 # Темы тренажёра: название темы уходит в промпт и в закрепление темы в FSM.
+# Каждая тема — один конкретный навык с собеседования по Python.
 PYTHON_TOPICS: tuple[str, ...] = (
-    "Типы данных, коллекции и comprehension (list, dict, set, tuple, срезы)",
-    "Функции, замыкания, декораторы и области видимости (LEGB, mutable defaults)",
-    "Итераторы, генераторы и контекстные менеджеры (yield, with)",
-    "ООП, dataclasses и исключения (@dataclass, dunder-методы, try/except)",
-    "Асинхронность (asyncio, async/await, gather, блокирующий I/O)",
-    "Тестирование на Pytest (фикстуры, parametrize, monkeypatch, AsyncMock)",
+    "Списки, кортежи, множества и словари (list, tuple, set, dict)",
+    "Срезы, распаковка (*args/**kwargs) и comprehensions",
+    "Ссылки, копирование и изменяемые аргументы по умолчанию",
+    "Области видимости (LEGB) и замыкания (closure, late binding)",
+    "Декораторы и функции высшего порядка (@wraps, zip, enumerate)",
+    "Итераторы, генераторы и ключевое слово yield",
+    "Контекстные менеджеры (with, @contextmanager) и pathlib",
+    "ООП, @dataclass и базовые dunder-методы",
+    "Исключения (try/except/else/finally) и строгая типизация",
+    "Асинхронность (asyncio, gather) и тестирование на Pytest",
 )
 
 # Три живых формата задачи: подсказка модели и подпись в сообщении игроку.

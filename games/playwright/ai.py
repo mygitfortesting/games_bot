@@ -13,13 +13,18 @@ from services.ai_client import (
 )
 
 # Темы тренажёра: название темы уходит в промпт и в закрепление темы в FSM.
+# Каждая тема — один конкретный навык с собеседования по UI-автотестам.
 PLAYWRIGHT_TOPICS: tuple[str, ...] = (
-    "Локаторы и strict mode (get_by_role, get_by_test_id, filter, цепочки локаторов)",
-    "Автоожидания, веб-ассерты expect и борьба с flakiness",
-    "Сеть и моки (page.route, route.fulfill, expect_response, перехват запросов)",
-    "Page Object Model (POM), компоненты и фикстуры pytest-playwright",
-    "Авторизация (storage_state), iframe, новые вкладки и файлы",
-    "API + UI (APIRequestContext), Trace Viewer и запуск в Docker / CI",
+    "Локаторы и strict mode (get_by_role, get_by_test_id, get_by_label)",
+    "Фильтрация и цепочки локаторов (.filter, .locator, списки элементов)",
+    "Автоожидания (auto-waiting) и веб-ассерты expect",
+    "Борьба с нестабильными тестами (flakiness, гонки состояний, анимации)",
+    "Мокирование сети (page.route, route.fulfill, route.abort)",
+    "Ожидание и проверка сетевых запросов (expect_response, expect_request)",
+    "Page Object Model (POM) и Page Component",
+    "Фикстуры pytest-playwright и изоляция BrowserContext",
+    "Авторизация (storage_state), iframe, вкладки и работа с файлами",
+    "Гибридные тесты API + UI (APIRequestContext), Trace Viewer и CI",
 )
 
 # Три живых формата задачи: подсказка модели и подпись в сообщении игроку.

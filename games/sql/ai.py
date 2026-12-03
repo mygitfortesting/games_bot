@@ -13,13 +13,18 @@ from services.ai_client import (
 )
 
 # Темы тренажёра: название темы уходит в промпт и в закрепление темы в FSM.
+# Каждая тема — один конкретный навык с собеседования по PostgreSQL.
 SQL_TOPICS: tuple[str, ...] = (
-    "Таблицы и данные (DDL / DML: CREATE, INSERT, UPDATE, DELETE, ограничения)",
-    "JOIN и агрегации (GROUP BY, HAVING, FILTER)",
-    "Подзапросы и CTE (WITH)",
-    "Оконные функции (ROW_NUMBER, RANK, LAG/LEAD, PARTITION BY)",
-    "Ловушки NULL, типы данных и индексы PostgreSQL",
-    "Поиск багов в SQL-запросах",
+    "Проектирование таблиц и ограничения (DDL: PK, FK, UNIQUE, CHECK, CASCADE)",
+    "Изменение данных (DML: INSERT, UPDATE, DELETE, RETURNING, ON CONFLICT)",
+    "Виды JOIN и соединение таблиц (INNER, LEFT, FULL, SELF JOIN)",
+    "Группировка и агрегации (GROUP BY, HAVING, COUNT(col), FILTER)",
+    "Подзапросы и EXISTS (IN, NOT IN с NULL, EXISTS, коррелированные подзапросы)",
+    "CTE и табличные выражения (WITH, цепочки CTE, WITH RECURSIVE)",
+    "Оконные функции ранжирования и смещения (ROW_NUMBER, RANK, LAG, LEAD)",
+    "Оконные агрегаты и рамки окна (PARTITION BY, ROWS BETWEEN)",
+    "Ловушки NULL и типы данных PostgreSQL (COALESCE, NULLIF, CAST, JSONB)",
+    "Индексы, EXPLAIN ANALYZE и транзакции (B-Tree, уровни изоляции)",
 )
 
 # Три живых формата задачи: подсказка модели и подпись в сообщении игроку.

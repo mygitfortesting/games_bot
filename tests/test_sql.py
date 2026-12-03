@@ -85,9 +85,9 @@ def router() -> Router:
 # ---------------------------------------------------------------------------
 
 
-def test_sql_topics_cover_all_six_areas() -> None:
-    """Темы тренажёра заданы и уникальны."""
-    assert SQL_TOPICS
+def test_sql_topics_cover_all_ten_skills() -> None:
+    """Темы тренажёра заданы, уникальны и их десять."""
+    assert len(SQL_TOPICS) == 10
     assert len(set(SQL_TOPICS)) == len(SQL_TOPICS)
 
 
