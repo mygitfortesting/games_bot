@@ -8,6 +8,8 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.types import BotCommand, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from games.common import ItLevel
+
 
 class ButtonSpec(Protocol):
     """Любой Enum кнопки с полями text, cb и style."""
@@ -52,6 +54,22 @@ def rules_button(cb: str) -> TextButtonSpec:
 def back_button(cb: str) -> TextButtonSpec:
     """Кнопка правил с общим текстом ``BACK_BUTTON_TEXT``."""
     return text_button(BACK_BUTTON_TEXT, cb)
+
+
+# Метка выбранного уровня сложности в кнопках IT-тренажёров.
+LEVEL_MARK = "✅ "
+
+
+class ItLevelCallback(CallbackData, prefix="it_lvl"):
+    """Переключение уровня сложности IT-тренажёров.
+
+    ``scope`` говорит, откуда нажали: ``"menu"`` — общий раздел «💻 IT-игры»,
+    ``"qa"`` / ``"sql"`` — меню конкретного тренажёра (задел под будущие
+    ``python`` / ``playwright``).
+    """
+
+    level: ItLevel = ItLevel.MIDDLE
+    scope: str = "menu"
 
 
 # Все callback_data главного меню в одном месте.
@@ -144,6 +162,25 @@ def add_button(builder: InlineKeyboardBuilder, item: ButtonSpec) -> None:
     builder.button(text=item.text, callback_data=item.cb, style=item.style)
 
 
+def add_it_level_row(
+    builder: InlineKeyboardBuilder,
+    current_level: ItLevel,
+    scope: str,
+) -> None:
+    """Добавляет ряд из трёх кнопок переключения уровня сложности IT-тренажёров.
+
+    Выбранный уровень помечается галочкой («✅ 🟡 Middle»), остальные — обычной
+    подписью («🟢 Junior», «🔴 Senior»). ``scope`` уезжает в ``callback_data``,
+    чтобы хендлер знал, какую клавиатуру перерисовывать.
+    """
+    for level in ItLevel:
+        text = f"{LEVEL_MARK}{level.label}" if level is current_level else level.label
+        builder.button(
+            text=text,
+            callback_data=ItLevelCallback(level=level, scope=scope).pack(),
+        )
+
+
 def build_menu(
     *buttons: ButtonSpec, sizes: tuple[int, ...] = (1,)
 ) -> InlineKeyboardMarkup:
@@ -225,11 +262,16 @@ def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
     )
 
 
-def it_menu_keyboard() -> InlineKeyboardMarkup:
-    """Меню раздела «💻 IT-игры»: тренажёры по русскому алфавиту названий."""
-    return build_menu(
-        MainButton.IT_QA,
-        MainButton.IT_SQL,
-        MainButton.BACK_TO_MAIN,
-        sizes=(2, 1),
-    )
+def it_menu_keyboard(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardMarkup:
+    """Меню раздела «💻 IT-игры»: тренажёры, ряд уровней и возврат.
+
+    Тренажёры идут по русскому алфавиту названий; ряд «🟢 Junior / 🟡 Middle /
+    🔴 Senior» переключает сложность сразу для всех IT-тренажёров.
+    """
+    builder = InlineKeyboardBuilder()
+    add_button(builder, MainButton.IT_QA)
+    add_button(builder, MainButton.IT_SQL)
+    add_it_level_row(builder, current_level, "menu")
+    add_button(builder, MainButton.BACK_TO_MAIN)
+    builder.adjust(2, 3, 1)
+    return builder.as_markup()

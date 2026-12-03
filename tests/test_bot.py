@@ -20,6 +20,8 @@ from helpers import (
     FakeCallbackQuery,
     FakeMessage,
     callbacks_of,
+    make_fsm_context,
+    make_storage_key,
 )
 
 import bot as bot_module
@@ -33,8 +35,15 @@ from bot import (
     bot_start,
     on_ai_overload,
     open_menu_screen,
+    switch_it_level,
 )
-from common_keyboards import MainButton, MainCb, main_menu_keyboard
+from common_keyboards import (
+    ItLevelCallback,
+    MainButton,
+    MainCb,
+    main_menu_keyboard,
+)
+from games.common import IT_LEVEL_KEY, ItLevel
 from games.courage.keyboards import CourageCb
 from games.devils_advocate.keyboards import DevilCb
 from games.echo.keyboards import EchoCb
@@ -145,17 +154,79 @@ async def test_menu_screens_send_configured_text(
     signal: MainCb,
     fake_message_type: type[FakeMessage],
 ) -> None:
-    """Каждый callback из MENU_SCREENS открывает свой экран с клавиатурой."""
+    """Каждый callback из MENU_SCREENS открывает свой экран с клавиатурой.
+
+    Экран может быть статической парой (текст, клавиатура) или фабрикой,
+    которая собирает их по уровню сложности IT-тренажёров.
+    """
     message = FakeMessage()
     callback = FakeCallbackQuery(signal, message)
+    state = MagicMock()
+    state.get_data = AsyncMock(return_value={})
 
-    await open_menu_screen(callback)  # type: ignore[arg-type]
+    await open_menu_screen(callback, state)  # type: ignore[arg-type]
 
     callback.answer.assert_awaited_once()
-    expected_text, keyboard_factory = MENU_SCREENS[signal]
+    screen = MENU_SCREENS[signal]
+    if signal == MainCb.MENU_IT_GAMES:
+        # Меню IT-игр — фабрика по уровню из FSM: без состояния это Middle.
+        expected_text = bot_module.it_menu_text(ItLevel.MIDDLE)
+        expected_markup = bot_module.it_menu_keyboard(ItLevel.MIDDLE)
+    else:
+        assert isinstance(screen, tuple)
+        expected_text, expected_markup = screen
     assert message.answers == [expected_text]
     # Экран показывает именно клавиатуру из конфигурации.
-    assert callbacks_of(message.answer_markups[0]) == callbacks_of(keyboard_factory())
+    assert callbacks_of(message.answer_markups[0]) == callbacks_of(expected_markup)
+
+
+# ---------------------------------------------------------------------------
+# Уровень сложности IT-тренажёров
+# ---------------------------------------------------------------------------
+
+
+def level_callbacks(scope: str) -> set[str]:
+    """Сигналы ряда «🟢 Junior / 🟡 Middle / 🔴 Senior» для одного экрана."""
+    return {ItLevelCallback(level=level, scope=scope).pack() for level in ItLevel}
+
+
+def test_level_callback_round_trip() -> None:
+    """Сигнал уровня хранит уровень и место нажатия: меню, QA или SQL."""
+    packed = ItLevelCallback(level=ItLevel.SENIOR, scope="sql").pack()
+
+    unpacked = ItLevelCallback.unpack(packed)
+
+    assert (unpacked.level, unpacked.scope) == (ItLevel.SENIOR, "sql")
+    assert level_callbacks("menu") <= callbacks_of(bot_module.it_menu_keyboard())
+
+
+async def test_it_menu_shows_and_switches_level(
+    fake_message_type: type[FakeMessage],
+) -> None:
+    """Меню IT-игр печатает уровень, а клик по нему правит текст и галочку."""
+    message = MenuMessage()
+    state = make_fsm_context(make_storage_key())
+
+    await open_menu_screen(  # type: ignore[arg-type]
+        FakeCallbackQuery(MainCb.MENU_IT_GAMES, message), state
+    )
+
+    assert "🎯 Текущий уровень: 🟡 Middle" in message.answers[-1]
+
+    signal = ItLevelCallback(level=ItLevel.SENIOR, scope="menu").pack()
+    await switch_it_level(  # type: ignore[arg-type]
+        FakeCallbackQuery(signal, message),
+        ItLevelCallback.unpack(signal),
+        state,
+    )
+
+    assert (await state.get_data())[IT_LEVEL_KEY] == ItLevel.SENIOR
+    assert "🎯 Текущий уровень: 🔴 Senior" in message.edits[-1]
+    markup = message.markups[-1]
+    texts = {button.text for row in markup.inline_keyboard for button in row}
+    assert "✅ 🔴 Senior" in texts
+    assert "🟢 Junior" in texts
+    assert "✅ 🟡 Middle" not in texts
 
 
 def test_section_headers_use_uniform_divider() -> None:
@@ -243,8 +314,29 @@ def _storage_key(bot_id: int, user_id: int) -> StorageKey:
     return StorageKey(bot_id=bot_id, chat_id=user_id, user_id=user_id)
 
 
-def make_callback_update(data: str, user_id: int = 42) -> types.Update:
-    """Собирает Update с нажатием инлайн-кнопки (как от Telegram)."""
+def make_callback_update(
+    data: str,
+    user_id: int = 42,
+    message: types.Message | None = None,
+) -> types.Update:
+    """Собирает Update с нажатием инлайн-кнопки (как от Telegram).
+
+    ``message`` по умолчанию — обычное сообщение игрока; тест переключения
+    уровня передаёт сообщение бота, чтобы его можно было редактировать.
+    """
+    if message is not None:
+        return types.Update.model_construct(
+            update_id=100500,
+            callback_query=types.CallbackQuery.model_construct(
+                id="cb-1",
+                chat_instance="1",
+                data=data,
+                from_user=types.User.model_construct(
+                    id=user_id, is_bot=False, first_name="Аня"
+                ),
+                message=message,
+            ),
+        )
     return types.Update.model_validate(
         {
             "update_id": 100500,
@@ -296,7 +388,13 @@ def make_routing_bot() -> tuple[AsyncMock, list[str]]:
     return bot, sent_texts
 
 
-async def _feed_callback(data: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+async def _feed_callback(
+    data: str,
+    monkeypatch: pytest.MonkeyPatch,
+    initial_data: dict[str, Any] | None = None,
+    *,
+    editable: bool = False,
+) -> list[str]:
     """Прогоняет клик через настоящий ``Dispatcher`` из ``bot.py``.
 
     Используется именно глобальный ``dp``: в нём уже подключены роутеры игр и
@@ -305,13 +403,30 @@ async def _feed_callback(data: str, monkeypatch: pytest.MonkeyPatch) -> list[str
 
     Тихая лента событий отключается: у неё свой фоновый ``send_message`` в
     ``LOG_CHAT_ID`` из ``.env``, который только мешает проверить маршрут.
+    ``initial_data`` кладётся в FSM до клика (например, сохранённый уровень),
+    ``editable`` делает сообщение кнопки ботовым — такое можно редактировать.
     Возвращает тексты, которые таки ушли игроку в чат.
     """
     monkeypatch.setattr("bot.log_middleware.log_chat_id", "")
     user_id = 42
     bot, sent_texts = make_routing_bot()
     key = _storage_key(bot.id, user_id)
-    await bot_module.dp.feed_update(bot, make_callback_update(data, user_id))
+    await bot_module.dp.storage.set_data(key, dict(initial_data or {}))
+    update = make_callback_update(data, user_id)
+    if editable:
+        query = update.callback_query
+        assert query is not None and query.message is not None
+        # Меню отправил бот — его можно редактировать. Без автора-бота aiogram
+        # отдаёт InaccessibleMessage, и переключатель уровня не смог бы править.
+        # Поля модели frozen, поэтому Update собирается заново с нужным сообщением.
+        update = make_callback_update(
+            data,
+            user_id,
+            message=query.message.model_copy(
+                update={"from": {"id": 1, "is_bot": True, "first_name": "bot"}}
+            ),
+        )
+    await bot_module.dp.feed_update(bot, update)
     # Состояние живёт в глобальном MemoryStorage — убираем за собой.
     await bot_module.dp.storage.set_state(key, None)
     await bot_module.dp.storage.set_data(key, {})
@@ -389,6 +504,31 @@ async def test_dispatcher_routes_open_to_start_screen(
     generate.assert_not_awaited()
     sent_texts = _user_texts(raw_texts)
     assert any(screen_text in text for text in sent_texts)
+
+
+async def test_dispatcher_opens_it_menu_with_saved_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Меню IT-игр открывается с уровнем из FSM, а не с уровнем по умолчанию."""
+    raw_texts = await _feed_callback(
+        MainCb.MENU_IT_GAMES, monkeypatch, {IT_LEVEL_KEY: ItLevel.JUNIOR}
+    )
+
+    assert any("🎯 Текущий уровень: 🟢 Junior" in text for text in raw_texts)
+
+
+async def test_dispatcher_switches_it_menu_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Клик по уровню в меню IT-игр сохраняет его в FSM и правит меню."""
+    signal = ItLevelCallback(level=ItLevel.SENIOR, scope="menu").pack()
+
+    raw_texts = await _feed_callback(signal, monkeypatch, editable=True)
+
+    assert any("🔴 Senior" in text for text in raw_texts)
+    # _feed_callback очищает FSM после клика — значит, уровень в нём уже записан.
+    stored = await bot_module.dp.storage.get_data(_storage_key(1, 42))
+    assert stored == {}
 
 
 # ---------------------------------------------------------------------------

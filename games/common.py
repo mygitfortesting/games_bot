@@ -1,7 +1,8 @@
 """Общие хелперы хендлеров игр.
 
 Здесь живут статусная плашка, история раундов, HTML-экранирование текста LLM,
-проверка владельца бота и карточка копилки IT-игр (``#qa_база`` / ``#sql_база``).
+уровни сложности IT-тренажёров, проверка владельца бота и карточка копилки
+IT-игр (``#qa_база`` / ``#sql_база``).
 """
 
 import contextlib
@@ -9,10 +10,12 @@ import html
 import os
 import re
 from collections.abc import Awaitable, Callable, Sequence
+from enum import StrEnum
 from typing import Any
 
 from aiogram import types
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.fsm.context import FSMContext
 
 # Сколько последних раундов держим в истории: их игры не повторяют.
 HISTORY_LIMIT = 15
@@ -35,6 +38,75 @@ _CODE_SEGMENT = re.compile(
 NO_SAVE_CHAT_TEXT = (
     "Не задан QA_SAVE_CHAT_ID или LOG_CHAT_ID — сохранять карточки некуда"
 )
+#: Ключ FSM, в котором хранится выбранный уровень сложности IT-тренажёров.
+IT_LEVEL_KEY = "it_level"
+
+
+class ItLevel(StrEnum):
+    """Уровень сложности IT-тренажёров (QA, SQL и будущих Python / Playwright)."""
+
+    JUNIOR = "junior"
+    MIDDLE = "middle"
+    SENIOR = "senior"
+
+    @property
+    def label(self) -> str:
+        """Подпись уровня для сообщений игроку: «🟡 Middle»."""
+        return IT_LEVEL_LABELS[self]
+
+    @property
+    def tag(self) -> str:
+        """Короткая метка уровня для тегов копилки: «Middle»."""
+        return IT_LEVEL_TAGS[self]
+
+
+IT_LEVEL_LABELS: dict[ItLevel, str] = {
+    ItLevel.JUNIOR: "🟢 Junior",
+    ItLevel.MIDDLE: "🟡 Middle",
+    ItLevel.SENIOR: "🔴 Senior",
+}
+
+IT_LEVEL_TAGS: dict[ItLevel, str] = {
+    ItLevel.JUNIOR: "Junior",
+    ItLevel.MIDDLE: "Middle",
+    ItLevel.SENIOR: "Senior",
+}
+
+IT_LEVEL_HINTS: dict[ItLevel, str] = {
+    ItLevel.JUNIOR: (
+        "Уровень сложности — Junior: базовый синтаксис, фундаментальные понятия "
+        "и типовые сценарии без экзотических ловушек."
+    ),
+    ItLevel.MIDDLE: (
+        "Уровень сложности — Middle: реальные рабочие кейсы, подводные камни "
+        "и типичные баги продакшена."
+    ),
+    ItLevel.SENIOR: (
+        "Уровень сложности — Senior: архитектура, производительность, "
+        "оптимизация и сложные граничные случаи."
+    ),
+}
+
+
+_DEFAULT_IT_LEVEL: ItLevel = ItLevel.MIDDLE
+
+
+def get_it_level(data: dict[str, Any]) -> ItLevel:
+    """Возвращает выбранный уровень из данных FSM (Middle, если не задан)."""
+    try:
+        return ItLevel(str(data.get(IT_LEVEL_KEY) or _DEFAULT_IT_LEVEL))
+    except ValueError:
+        return _DEFAULT_IT_LEVEL
+
+
+async def set_it_level(state: FSMContext, level: ItLevel) -> None:
+    """Сохраняет уровень сложности в FSM, не трогая остальные данные игры."""
+    await state.update_data({IT_LEVEL_KEY: str(level)})
+
+
+def build_level_hint(level: ItLevel) -> str:
+    """Директива уровня для промптов генерации и проверки ответа."""
+    return IT_LEVEL_HINTS[level]
 
 
 async def run_with_status[RoundT](

@@ -16,7 +16,8 @@ from helpers import (
     texts_of,
 )
 
-from common_keyboards import MainCb
+from common_keyboards import ItLevelCallback, MainCb
+from games.common import IT_LEVEL_KEY, ItLevel, build_level_hint
 from games.qa import handler as qa_handler
 from games.qa.ai import (
     QaQuestion,
@@ -37,6 +38,7 @@ from games.qa.keyboards import (
     QaButton,
     QaCb,
     qa_finished_kb,
+    qa_menu_kb,
     qa_topics_kb,
     saved_button,
 )
@@ -198,6 +200,116 @@ async def test_check_qa_answer_parses_verdict(
     assert verdict.reply == payload["reply"]
 
 
+@pytest.mark.parametrize("level", list(ItLevel))
+async def test_generate_qa_question_has_level_directive(
+    level: ItLevel,
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Промпт генерации содержит директиву выбранного уровня сложности."""
+    client = fake_ai(
+        [
+            {
+                "topic": "Термины",
+                "question": "Вопрос?",
+                "answer": "Эталон.",
+            }
+        ]
+    )
+
+    await generate_qa_question(KbSection(title="Тема", content="Текст"), level=level)
+
+    assert build_level_hint(level) in client.calls[0].user_prompt
+
+
+async def test_check_qa_answer_sends_level_directive(
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Проверка ответа передаёт уровень сложности в промпт модели."""
+    client = fake_ai([{"is_correct": True, "is_partial": False, "reply": "ok"}])
+
+    await check_qa_answer(
+        question="Зачем нужен индекс?",
+        reference_answer="Индекс ускоряет чтение.",
+        user_answer="Искать быстрее",
+        level=ItLevel.SENIOR,
+    )
+
+    assert build_level_hint(ItLevel.SENIOR) in client.calls[0].user_prompt
+
+
+# ---------------------------------------------------------------------------
+# 2. Уровень сложности: меню игры, переключение и копилка
+# ---------------------------------------------------------------------------
+
+
+def test_qa_menu_kb_adds_level_row() -> None:
+    """Меню QA содержит ряд уровней с сигналами своего экрана (``qa``)."""
+    callbacks = callbacks_of(qa_menu_kb())
+
+    assert {
+        ItLevelCallback(level=level, scope="qa").pack() for level in ItLevel
+    } <= callbacks
+    assert "✅ 🟡 Middle" in texts_of(qa_menu_kb())
+
+
+async def test_open_qa_shows_level(
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Стартовая карточка QA показывает сохранённый уровень сложности."""
+    state = fsm_context({IT_LEVEL_KEY: ItLevel.SENIOR})
+
+    pressed = await event_router.callback(qa_router, MainCb.IT_QA_KB, state)
+
+    assert "🎯 <b>Уровень сложности:</b> 🔴 Senior" in pressed.message.answers[-1]
+
+
+async def test_switch_qa_level_saves_and_redraws(
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Клик по уровню в меню QA сохраняет его в FSM и правит стартовую карточку."""
+    state = fsm_context()
+    signal = ItLevelCallback(level=ItLevel.JUNIOR, scope="qa").pack()
+
+    pressed = await event_router.callback(qa_router, signal, state)
+
+    assert (await state.get_data())[IT_LEVEL_KEY] == ItLevel.JUNIOR
+    assert "🎯 <b>Уровень сложности:</b> 🟢 Junior" in pressed.message.edits[-1]
+    assert "✅ 🟢 Junior" in texts_of(pressed.message.markups[-1])
+
+
+async def test_ask_question_passes_level_and_shows_it(
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+) -> None:
+    """Раунд генерирует вопрос под сохранённый уровень и подписывает его."""
+    levels: list[ItLevel] = []
+
+    async def fake_generate(
+        section: KbSection,
+        exclude_questions: list[str] | None = None,
+        *,
+        temperature: float = 0.9,
+        level: ItLevel = ItLevel.MIDDLE,
+    ) -> QaQuestion:
+        levels.append(level)
+        return QaQuestion(topic="SQL", question="Вопрос?", answer="Эталон.")
+
+    stub.value(GENERATE, fake_generate)
+    stub.value(
+        LOAD_KB,
+        lambda: [KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH)],
+    )
+    state = fsm_context({IT_LEVEL_KEY: ItLevel.SENIOR})
+
+    pressed = await event_router.callback(qa_router, QaCb.START, state)
+
+    assert levels == [ItLevel.SENIOR]
+    assert "🎯 <b>Уровень:</b> 🔴 Senior" in pressed.message.answers[-1]
+
+
 def test_verdict_label_distinguishes_states() -> None:
     """Ярлык вердикта зависит от пары флагов."""
     assert verdict_label(QaVerdict(True, False, "ok")).startswith("✅")
@@ -241,7 +353,7 @@ def test_qa_finished_kb_shows_save_button_for_admin() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. Выбор темы и запуск раунда через event_router
+# 3. Выбор темы и запуск раунда через event_router
 # ---------------------------------------------------------------------------
 
 
@@ -410,6 +522,7 @@ async def test_ask_question_excludes_asked_questions(
         exclude_questions: list[str] | None = None,
         *,
         temperature: float = 0.9,
+        level: ItLevel = ItLevel.MIDDLE,
     ) -> QaQuestion:
         captured["excluded"] = list(exclude_questions or [])
         return QaQuestion(
@@ -450,7 +563,7 @@ async def test_ask_question_excludes_asked_questions(
 
 
 # ---------------------------------------------------------------------------
-# 3. Проверка ответа: вердикт и всегда показанный эталон
+# 4. Проверка ответа: вердикт и всегда показанный эталон
 # ---------------------------------------------------------------------------
 
 
@@ -519,7 +632,7 @@ async def test_process_qa_answer_escapes_reference_html(
 
 
 # ---------------------------------------------------------------------------
-# 4. Копилка и HTML-безопасность
+# 5. Копилка и HTML-безопасность
 # ---------------------------------------------------------------------------
 
 
@@ -578,7 +691,8 @@ async def test_save_qa_card_sends_html_card_to_channel(
     assert kwargs["parse_mode"] == "HTML"
     assert kwargs["disable_notification"] is True
     card: str = kwargs["text"]
-    assert card.startswith("#qa_база")
+    level_card = f"{qa_handler.SAVE_CARD_TAG} · {ItLevel.MIDDLE.tag}"
+    assert card.startswith(level_card)
     assert ROUND_DATA["question"] in card
     assert ROUND_DATA["answer"] in card
     assert "Разбор ответа ИИ" in card
@@ -587,6 +701,27 @@ async def test_save_qa_card_sends_html_card_to_channel(
     assert saved_button(QaCb.SAVE).text in texts_of(saved_markup)
     assert QaButton.SAVE.text not in texts_of(saved_markup)
     callback.answer.assert_awaited_once_with("Сохранено в канал ✅")
+
+
+async def test_save_qa_card_tags_level(
+    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Тег карточки копилки содержит выбранный уровень: «#qa_база · Senior»."""
+    monkeypatch.setenv("ADMIN_ID", "777")
+    monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
+    callback = _make_save_callback(user_id=777)
+    state = fsm_context(
+        {
+            qa_handler.ROUND_KEY: ROUND_DATA,
+            IT_LEVEL_KEY: ItLevel.SENIOR,
+        }
+    )
+
+    await qa_handler.save_qa_card(callback, state)
+
+    card: str = callback.bot.send_message.await_args.kwargs["text"]
+    assert card.startswith("#qa_база · Senior")
 
 
 async def test_show_reference_and_save_card_escape_comparisons(

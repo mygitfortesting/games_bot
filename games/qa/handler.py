@@ -9,10 +9,12 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
-from common_keyboards import MainCb
+from common_keyboards import ItLevelCallback, MainCb
 from games.common import (
     NO_SAVE_CHAT_TEXT,
+    ItLevel,
     append_history,
+    get_it_level,
     is_admin,
     load_history,
     numbered_topics_text,
@@ -20,6 +22,7 @@ from games.common import (
     safe_html_with_code,
     save_card_body,
     save_chat_id,
+    set_it_level,
 )
 from games.qa.ai import (
     QaQuestion,
@@ -58,7 +61,27 @@ PINNED_TOPIC_KEY = "qa_pinned_topic"
 QUESTIONS_HISTORY_KEY = "qa_question_history"
 
 # Тег первой строки карточки: по нему удобно искать вопросы копилки в канале.
+# К тегу добавляется короткая метка уровня: «#qa_база · Middle».
 SAVE_CARD_TAG = "#qa_база"
+
+
+async def _current_level(state: FSMContext) -> ItLevel:
+    """Уровень сложности из FSM (Middle, если игрок ещё не выбирал)."""
+    return get_it_level(await state.get_data())
+
+
+def _menu_text(level: ItLevel) -> str:
+    """Стартовая карточка игры с выбранным уровнем сложности."""
+    return (
+        "🐞 <b>QA по базе знаний</b>\n\n"
+        "Тренажёр собеседования: бот берёт тему из конспекта QA и задаёт "
+        "каверзный вопрос или практический кейс по ней.\n\n"
+        "«🎲 По всей базе» — случайная тема, «📚 Выбрать тему» — тренировка "
+        "по выбранному разделу с продолжением «➡️ Ещё по теме».\n\n"
+        "Ответь своими словами — ИИ сравнит ответ с эталонным разбором "
+        "и подскажет, чего не хватило.\n\n"
+        f"🎯 <b>Уровень сложности:</b> {level.label}"
+    )
 
 
 def _is_admin(user_id: int | None) -> bool:
@@ -71,11 +94,12 @@ def _save_chat_id() -> str:
     return save_chat_id()
 
 
-def _save_card(round_data: dict, last_review: str) -> str:
+def _save_card(round_data: dict, last_review: str, level: ItLevel) -> str:
     """Собирает HTML-карточку вопроса для отправки в канал-копилку.
 
     Все тексты от LLM проходят через ``safe_html_with_code``: символы ``<`` и ``>``
-    (SQL-условия, листинги) не должны ломать HTML-разметку карточки.
+    (SQL-условия, листинги) не должны ломать HTML-разметку карточки. К тегу
+    добавляется короткая метка уровня: ``#qa_база · Middle``.
     """
     lines = (
         f"🐞 <b>Тема:</b> {safe_html_with_code(str(round_data.get('topic', '')))}",
@@ -86,7 +110,7 @@ def _save_card(round_data: dict, last_review: str) -> str:
         "📖 <b>Эталонный разбор:</b>",
         safe_html_with_code(str(round_data.get("answer", ""))),
     )
-    return save_card_body(SAVE_CARD_TAG, lines, last_review)
+    return save_card_body(f"{SAVE_CARD_TAG} · {level.tag}", lines, last_review)
 
 
 class QaStates(StatesGroup):
@@ -117,6 +141,7 @@ async def _ask_question(
 ) -> None:
     """Генерирует новый вопрос по выбранному или случайному разделу конспекта."""
     data = await state.get_data()
+    level = get_it_level(data)
     history = load_history(data, HISTORY_KEY)
     asked = load_history(data, QUESTIONS_HISTORY_KEY)
     if section is None:
@@ -126,7 +151,7 @@ async def _ask_question(
         await state.set_state(None)
         await message.answer(
             EMPTY_KB_MESSAGE,
-            reply_markup=qa_menu_kb(),
+            reply_markup=qa_menu_kb(level),
             parse_mode="HTML",
         )
         return
@@ -134,7 +159,7 @@ async def _ask_question(
     status_message = await message.answer(PREPARING_TEXT)
     question: QaQuestion = await run_with_status(
         status_message,
-        lambda: generate_qa_question(section, exclude_questions=asked),
+        lambda: generate_qa_question(section, exclude_questions=asked, level=level),
     )
 
     await state.update_data(
@@ -150,7 +175,8 @@ async def _ask_question(
 
     in_topic = bool(data.get(PINNED_TOPIC_KEY))
     await message.answer(
-        f"🐞 <b>Вопрос по теме «{safe_html_with_code(question.topic)}»</b>\n\n"
+        f"🐞 <b>Вопрос по теме «{safe_html_with_code(question.topic)}»</b>\n"
+        f"🎯 <b>Уровень:</b> {level.label}\n\n"
         f"{safe_html_with_code(question.question)}\n\n"
         "Напиши свой ответ в чат сообщением:"
         f"{format_model_footer(question.model_name)}",
@@ -198,20 +224,36 @@ async def open_qa(callback: types.CallbackQuery, state: FSMContext) -> None:
     if not isinstance(callback.message, types.Message):
         return
 
-    # Старый раунд закрываем, историю тем сохраняем: она защищает от повторов.
+    # Старый раунд закрываем, историю тем и уровень сложности сохраняем.
     await state.update_data({ROUND_KEY: None, ANSWER_SHOWN_KEY: False})
     await state.set_state(None)
+    level = await _current_level(state)
     await callback.message.answer(
-        "🐞 <b>QA по базе знаний</b>\n\n"
-        "Тренажёр собеседования: бот берёт тему из конспекта QA и задаёт "
-        "каверзный вопрос или практический кейс по ней.\n\n"
-        "«🎲 По всей базе» — случайная тема, «📚 Выбрать тему» — тренировка "
-        "по выбранному разделу с продолжением «➡️ Ещё по теме».\n\n"
-        "Ответь своими словами — ИИ сравнит ответ с эталонным разбором "
-        "и подскажет, чего не хватило до уровня Senior QA.",
-        reply_markup=qa_menu_kb(),
+        _menu_text(level),
+        reply_markup=qa_menu_kb(level),
         parse_mode="HTML",
     )
+
+
+@qa_router.callback_query(ItLevelCallback.filter(F.scope == "qa"))
+async def switch_qa_level(
+    callback: types.CallbackQuery,
+    callback_data: ItLevelCallback,
+    state: FSMContext,
+) -> None:
+    """Переключает уровень сложности в меню QA и перерисовывает стартовую карточку."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    level = callback_data.level
+    await set_it_level(state, level)
+    with contextlib.suppress(TelegramBadRequest):
+        await callback.message.edit_text(
+            _menu_text(level),
+            reply_markup=qa_menu_kb(level),
+            parse_mode="HTML",
+        )
 
 
 @qa_router.callback_query(F.data == QaCb.RULES)
@@ -281,7 +323,7 @@ async def choose_topic(callback: types.CallbackQuery, state: FSMContext) -> None
         await state.set_state(None)
         await callback.message.answer(
             EMPTY_KB_MESSAGE,
-            reply_markup=qa_menu_kb(),
+            reply_markup=qa_menu_kb(await _current_level(state)),
             parse_mode="HTML",
         )
         return
@@ -362,10 +404,11 @@ async def process_qa_answer(message: types.Message, state: FSMContext) -> None:
         await state.set_state(None)
         await message.answer(
             "Вопрос устарел или не найден. Запусти раунд заново:",
-            reply_markup=qa_menu_kb(),
+            reply_markup=qa_menu_kb(await _current_level(state)),
         )
         return
 
+    level = await _current_level(state)
     status_message = await message.answer("🔍 Сверяю твой ответ с эталоном...")
     verdict: QaVerdict = await run_with_status(
         status_message,
@@ -373,6 +416,7 @@ async def process_qa_answer(message: types.Message, state: FSMContext) -> None:
             question=str(round_data.get("question", "")),
             reference_answer=str(round_data.get("answer", "")),
             user_answer=message.text or "",
+            level=level,
         ),
     )
 
@@ -416,7 +460,11 @@ async def save_qa_card(callback: types.CallbackQuery, state: FSMContext) -> None
         )
         return
 
-    card = _save_card(round_data, str(data.get(REVIEW_KEY, "")))
+    card = _save_card(
+        round_data,
+        str(data.get(REVIEW_KEY, "")),
+        get_it_level(data),
+    )
     bot = callback.bot
     if bot is None:
         await callback.answer("Бот недоступен, попробуй ещё раз", show_alert=True)

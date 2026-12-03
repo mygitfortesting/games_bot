@@ -4,6 +4,7 @@ from helpers import callbacks_of
 
 from common_keyboards import (
     RULES_BUTTON_TEXT,
+    ItLevelCallback,
     MainButton,
     MainCb,
     it_menu_keyboard,
@@ -11,6 +12,7 @@ from common_keyboards import (
     main_menu_keyboard,
     rules_button,
 )
+from games.common import ItLevel
 from games.courage.keyboards import (
     CourageButton,
     CourageCb,
@@ -89,12 +91,28 @@ def test_lab_menu_prov_keyboard() -> None:
 
 
 def test_it_menu_keyboard() -> None:
-    """Меню IT-игр: QA, SQL и выход в главное меню."""
+    """Меню IT-игр: QA, SQL, ряд уровней и выход в главное меню."""
+    level_signals = {
+        ItLevelCallback(level=level, scope="menu").pack() for level in ItLevel
+    }
     assert callbacks_of(it_menu_keyboard()) == {
         MainCb.IT_QA_KB,
         MainCb.IT_SQL,
         MainCb.MENU_MAIN,
+        *level_signals,
     }
+
+
+def test_it_menu_keyboard_marks_current_level() -> None:
+    """Выбранный уровень помечен галочкой, остальные — обычной подписью."""
+    markup = it_menu_keyboard(ItLevel.SENIOR)
+    texts = {button.text for row in markup.inline_keyboard for button in row}
+
+    assert "✅ 🔴 Senior" in texts
+    assert "🟢 Junior" in texts
+    assert "✅ 🟡 Middle" not in texts
+    # Ряд уровней — три кнопки в одном ряду.
+    assert [len(row) for row in markup.inline_keyboard] == [2, 3, 1]
 
 
 def test_echo_keyboards() -> None:

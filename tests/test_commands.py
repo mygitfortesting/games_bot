@@ -10,10 +10,17 @@ from helpers import FakeMessage, callbacks_of
 from bot import cmd_help, cmd_it, cmd_logic, cmd_prov, set_main_menu
 from common_keyboards import (
     BOT_COMMANDS,
+    ItLevelCallback,
     MainCb,
     lab_menu_logic_keyboard,
     lab_menu_prov_keyboard,
 )
+from games.common import ItLevel
+
+# Сигналы ряда «🟢 Junior / 🟡 Middle / 🔴 Senior» раздела IT-игр.
+IT_LEVEL_SIGNALS = {
+    ItLevelCallback(level=level, scope="menu").pack() for level in ItLevel
+}
 
 
 def make_state() -> AsyncMock:
@@ -59,7 +66,10 @@ async def test_set_main_menu_registers_all_commands() -> None:
                 MainCb.MENU_MAIN,
             },
         ),
-        (cmd_it, {MainCb.IT_QA_KB, MainCb.IT_SQL, MainCb.MENU_MAIN}),
+        (
+            cmd_it,
+            {MainCb.IT_QA_KB, MainCb.IT_SQL, MainCb.MENU_MAIN, *IT_LEVEL_SIGNALS},
+        ),
     ],
 )
 async def test_section_commands_clear_state_and_open_own_section(
@@ -94,6 +104,15 @@ async def test_cmd_help() -> None:
     assert "Детективная логика" in text
     assert "Загадки Старца Фура" in text
     assert MainCb.MENU_MAIN in callbacks_of(message.answer_markups[0])
+
+
+async def test_cmd_it_opens_middle_level() -> None:
+    """Команда /it открывает раздел IT-игр со средним уровнем сложности."""
+    message = FakeMessage()
+
+    await cmd_it(message, make_state())  # type: ignore[arg-type]
+
+    assert "🎯 Текущий уровень: 🟡 Middle" in message.answers[-1]
 
 
 def test_section_keyboards_contain_their_games_and_back_button() -> None:

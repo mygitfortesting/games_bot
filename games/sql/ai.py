@@ -3,6 +3,7 @@
 import random
 from dataclasses import dataclass
 
+from games.common import ItLevel, build_level_hint
 from services.ai_client import (
     ask_ai_json,
     build_exclusion_hint,
@@ -122,17 +123,20 @@ async def generate_sql_task(
     exclude_tasks: list[str] | None = None,
     *,
     temperature: float = 0.9,
+    level: ItLevel = ItLevel.MIDDLE,
 ) -> SqlTask:
     """Генерирует одну задачу SQL-тренажёра на PostgreSQL.
 
     ``topic`` — выбранная тема из ``SQL_TOPICS`` (``None`` — любая тема);
-    ``exclude_tasks`` — уже сыгранные условия, их модель повторять не должна.
+    ``exclude_tasks`` — уже сыгранные условия, их модель повторять не должна;
+    ``level`` — уровень сложности задачи и разбора.
     """
     chosen_topic = topic if topic in SQL_TOPICS else random.choice(SQL_TOPICS)
     task_type = random.choice(SQL_TASK_TYPES)
     instruction = (
         "Придумай одну задачу по PostgreSQL "
         f"в формате «{task_type}» по теме «{chosen_topic}».\n"
+        f"{build_level_hint(level)}\n"
         f"Остальные темы тренажёра (для контекста): {'; '.join(SQL_TOPICS)}."
     )
     user_prompt = user_pick_prompt(instruction, pick_seed_word())
@@ -166,12 +170,18 @@ async def check_sql_answer(
     user_answer: str,
     *,
     temperature: float = 0.2,
+    level: ItLevel = ItLevel.MIDDLE,
 ) -> SqlVerdict:
-    """Оценивает ответ игрока с позиции Senior QA / Backend ревьюера."""
+    """Оценивает ответ игрока с позиции QA / Backend ревьюера нужного уровня.
+
+    ``level`` — уровень сложности: ревью и требования к краевым случаям
+    соответствуют кандидату этого уровня.
+    """
     user_prompt = (
         f"Условие задачи:\n{task_text}\n\n"
         f"Эталонный ответ:\n{reference_answer}\n\n"
         f"Ответ игрока:\n«{user_answer}»\n\n"
+        f"{build_level_hint(level)}\n\n"
         "Оцени ответ строго по инструкции."
     )
 

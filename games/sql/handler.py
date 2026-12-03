@@ -8,10 +8,12 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
-from common_keyboards import MainCb
+from common_keyboards import ItLevelCallback, MainCb
 from games.common import (
     NO_SAVE_CHAT_TEXT,
+    ItLevel,
     append_history,
+    get_it_level,
     is_admin,
     load_history,
     numbered_topics_text,
@@ -19,6 +21,7 @@ from games.common import (
     safe_html_with_code,
     save_card_body,
     save_chat_id,
+    set_it_level,
 )
 from games.sql.ai import (
     SQL_TOPICS,
@@ -58,7 +61,27 @@ PINNED_TOPIC_KEY = "sql_pinned_topic"
 TASKS_HISTORY_KEY = "sql_task_history"
 
 # Тег первой строки карточки: по нему удобно искать задачи копилки в канале.
+# К тегу добавляется короткая метка уровня: «#sql_база · Senior».
 SAVE_CARD_TAG = "#sql_база"
+
+
+async def _current_level(state: FSMContext) -> ItLevel:
+    """Уровень сложности из FSM (Middle, если игрок ещё не выбирал)."""
+    return get_it_level(await state.get_data())
+
+
+def _menu_text(level: ItLevel) -> str:
+    """Стартовая карточка игры с выбранным уровнем сложности."""
+    return (
+        "🗄 <b>SQL-тренажёр (PostgreSQL)</b>\n\n"
+        "Практика SQL на диалекте PostgreSQL: схема таблиц и бизнес-условие, "
+        "поиск бага в запросе или предсказание результата операции.\n\n"
+        "«🎲 Случайная задача» — любая тема, «📚 Выбрать тему» — тренировка "
+        "по выбранной теме с продолжением «➡️ Ещё по теме».\n\n"
+        "Ответь своим SQL-запросом или объяснением — ИИ-ревьюер сравнит "
+        "ответ с эталоном.\n\n"
+        f"🎯 <b>Уровень сложности:</b> {level.label}"
+    )
 
 
 def _is_admin(user_id: int | None) -> bool:
@@ -71,11 +94,12 @@ def _save_chat_id() -> str:
     return save_chat_id()
 
 
-def _save_card(round_data: dict, last_review: str) -> str:
+def _save_card(round_data: dict, last_review: str, level: ItLevel) -> str:
     """Собирает HTML-карточку задачи для отправки в канал-копилку.
 
     Все тексты от LLM проходят через ``safe_html_with_code``: символы ``<`` и ``>``
     в SQL (``age > 18``, ``id <> 0``) не должны ломать HTML-разметку карточки.
+    К тегу добавляется короткая метка уровня: ``#sql_база · Senior``.
     """
     lines = (
         f"🗄 <b>Тема:</b> {safe_html_with_code(str(round_data.get('topic', '')))}",
@@ -88,7 +112,7 @@ def _save_card(round_data: dict, last_review: str) -> str:
         "📖 <b>Эталон:</b>",
         safe_html_with_code(str(round_data.get("answer", ""))),
     )
-    return save_card_body(SAVE_CARD_TAG, lines, last_review)
+    return save_card_body(f"{SAVE_CARD_TAG} · {level.tag}", lines, last_review)
 
 
 class SqlStates(StatesGroup):
@@ -107,13 +131,14 @@ async def _ask_task(
         return
 
     data = await state.get_data()
+    level = get_it_level(data)
     history = load_history(data, HISTORY_KEY)
     asked = load_history(data, TASKS_HISTORY_KEY)
 
     status_message = await callback.message.answer(PREPARING_TEXT)
     task: SqlTask = await run_with_status(
         status_message,
-        lambda: generate_sql_task(topic, exclude_tasks=asked),
+        lambda: generate_sql_task(topic, exclude_tasks=asked, level=level),
     )
 
     await state.update_data(
@@ -130,7 +155,7 @@ async def _ask_task(
     in_topic = bool(data.get(PINNED_TOPIC_KEY))
     await callback.message.answer(
         f"🗄 <b>{safe_html_with_code(task.task_type)}</b>\n"
-        f"Тема: «{safe_html_with_code(task.topic)}»\n\n"
+        f"Тема: «{safe_html_with_code(task.topic)}» · 🎯 {level.label}\n\n"
         f"{safe_html_with_code(task.prompt_text)}\n\n"
         "Напиши свой ответ в чат сообщением:"
         f"{format_model_footer(task.model_name)}",
@@ -168,20 +193,36 @@ async def open_sql(callback: types.CallbackQuery, state: FSMContext) -> None:
     if not isinstance(callback.message, types.Message):
         return
 
-    # Старый раунд закрываем, историю задач сохраняем: она защищает от повторов.
+    # Старый раунд закрываем, историю задач и уровень сложности сохраняем.
     await state.update_data({ROUND_KEY: None, ANSWER_SHOWN_KEY: False})
     await state.set_state(None)
+    level = await _current_level(state)
     await callback.message.answer(
-        "🗄 <b>SQL-тренажёр (PostgreSQL)</b>\n\n"
-        "Практика SQL на диалекте PostgreSQL: схема таблиц и бизнес-условие, "
-        "поиск бага в запросе или предсказание результата операции.\n\n"
-        "«🎲 Случайная задача» — любая тема, «📚 Выбрать тему» — тренировка "
-        "по выбранной теме с продолжением «➡️ Ещё по теме».\n\n"
-        "Ответь своим SQL-запросом или объяснением — ИИ-ревьюер уровня "
-        "Senior QA / Backend сравнит ответ с эталоном.",
-        reply_markup=sql_menu_kb(),
+        _menu_text(level),
+        reply_markup=sql_menu_kb(level),
         parse_mode="HTML",
     )
+
+
+@sql_router.callback_query(ItLevelCallback.filter(F.scope == "sql"))
+async def switch_sql_level(
+    callback: types.CallbackQuery,
+    callback_data: ItLevelCallback,
+    state: FSMContext,
+) -> None:
+    """Переключает уровень сложности в меню SQL и перерисовывает стартовую карточку."""
+    await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
+
+    level = callback_data.level
+    await set_it_level(state, level)
+    with contextlib.suppress(TelegramBadRequest):
+        await callback.message.edit_text(
+            _menu_text(level),
+            reply_markup=sql_menu_kb(level),
+            parse_mode="HTML",
+        )
 
 
 @sql_router.callback_query(F.data == SqlCb.RULES)
@@ -278,7 +319,7 @@ async def start_topic_task(
     if chosen_topic is None:
         await callback.message.answer(
             "Тема не найдена — открой список тем заново:",
-            reply_markup=sql_menu_kb(),
+            reply_markup=sql_menu_kb(await _current_level(state)),
         )
         return
 
@@ -323,17 +364,19 @@ async def process_sql_answer(message: types.Message, state: FSMContext) -> None:
         await state.set_state(None)
         await message.answer(
             "Задача устарела или не найдена. Запусти новую:",
-            reply_markup=sql_menu_kb(),
+            reply_markup=sql_menu_kb(await _current_level(state)),
         )
         return
 
-    status_message = await message.answer("🔍 Проверяю твой SQL с позиции Senior QA...")
+    level = await _current_level(state)
+    status_message = await message.answer("🔍 Проверяю твой SQL...")
     verdict: SqlVerdict = await run_with_status(
         status_message,
         lambda: check_sql_answer(
             task_text=str(round_data.get("prompt_text", "")),
             reference_answer=str(round_data.get("answer", "")),
             user_answer=message.text or "",
+            level=level,
         ),
     )
 
@@ -375,7 +418,11 @@ async def save_sql_card(callback: types.CallbackQuery, state: FSMContext) -> Non
         await callback.answer("Задача уже устарела — запусти новую", show_alert=True)
         return
 
-    card = _save_card(round_data, str(data.get(REVIEW_KEY, "")))
+    card = _save_card(
+        round_data,
+        str(data.get(REVIEW_KEY, "")),
+        get_it_level(data),
+    )
     bot = callback.bot
     if bot is None:
         await callback.answer("Бот недоступен, попробуй ещё раз", show_alert=True)

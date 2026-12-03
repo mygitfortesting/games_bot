@@ -14,11 +14,13 @@ from common_keyboards import (
     MainCb,
     TextButtonSpec,
     add_button,
+    add_it_level_row,
     add_number_buttons,
     build_menu,
     number_rows,
     text_button,
 )
+from games.common import ItLevel
 
 
 class SqlCb(StrEnum):
@@ -73,19 +75,21 @@ class SqlButton(Enum):
         self.style = style
 
 
-def sql_menu_kb() -> InlineKeyboardMarkup:
-    """Стартовое меню игры: случайная задача, выбор темы, правила и возврат.
+def sql_menu_kb(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardMarkup:
+    """Стартовое меню игры: задача, выбор темы, уровень, возврат и правила.
 
     Это меню игры, поэтому возврат ведёт в раздел «💻 IT-игры»
-    (``MainButton.BACK_TO_IT``), а не в саму игру.
+    (``MainButton.BACK_TO_IT``), а не в саму игру. Ряд уровней меняет сложность
+    задач и ревью (``scope="sql"``).
     """
-    return build_menu(
-        SqlButton.START,
-        SqlButton.TOPICS,
-        MainButton.BACK_TO_IT,
-        SqlButton.RULES,
-        sizes=(2, 2),
-    )
+    builder = InlineKeyboardBuilder()
+    add_button(builder, SqlButton.START)
+    add_button(builder, SqlButton.TOPICS)
+    add_it_level_row(builder, current_level, "sql")
+    add_button(builder, MainButton.BACK_TO_IT)
+    add_button(builder, SqlButton.RULES)
+    builder.adjust(2, 3, 2)
+    return builder.as_markup()
 
 
 def sql_topics_kb(total: int) -> InlineKeyboardMarkup:

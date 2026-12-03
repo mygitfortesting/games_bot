@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from games.common import ItLevel, build_level_hint
 from games.qa.kb_loader import KbSection
 from services.ai_client import (
     ask_ai_json,
@@ -84,15 +85,18 @@ async def generate_qa_question(
     exclude_questions: list[str] | None = None,
     *,
     temperature: float = 0.9,
+    level: ItLevel = ItLevel.MIDDLE,
 ) -> QaQuestion:
     """Генерирует один вопрос по выбранному разделу базы знаний.
 
     ``section`` — тема и текст фрагмента конспекта; ``exclude_questions`` — уже
-    заданные вопросы, их и близкие формулировки модель повторять не должна.
+    заданные вопросы, их и близкие формулировки модель повторять не должна;
+    ``level`` — уровень сложности вопроса и эталонного разбора.
     """
     instruction = (
         "Придумай один каверзный вопрос с собеседования или практический кейс "
         f"по теме «{section.title}».\n\n"
+        f"{build_level_hint(level)}\n\n"
         f"Материал базы знаний:\n{section.content}"
     )
     user_prompt = user_pick_prompt(instruction, pick_seed_word())
@@ -124,12 +128,18 @@ async def check_qa_answer(
     user_answer: str,
     *,
     temperature: float = 0.2,
+    level: ItLevel = ItLevel.MIDDLE,
 ) -> QaVerdict:
-    """Оценивает ответ игрока по эталонному разбору (верно / частично / неверно)."""
+    """Оценивает ответ игрока по эталонному разбору (верно / частично / неверно).
+
+    ``level`` — уровень сложности: обратная связь адресована кандидату этого
+    уровня, требования к ответу ему соответствуют.
+    """
     user_prompt = (
         f"Вопрос: {question}\n"
         f"Эталонный разбор: {reference_answer}\n"
         f"Ответ игрока: «{user_answer}»\n\n"
+        f"{build_level_hint(level)}\n\n"
         f"Оцени ответ игрока строго по инструкции."
     )
 

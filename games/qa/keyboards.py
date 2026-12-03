@@ -13,9 +13,11 @@ from common_keyboards import (
     MainCb,
     TextButtonSpec,
     add_button,
+    add_it_level_row,
     build_menu,
     text_button,
 )
+from games.common import ItLevel
 
 
 class QaCb(StrEnum):
@@ -56,19 +58,21 @@ class QaButton(Enum):
         self.style = style
 
 
-def qa_menu_kb() -> InlineKeyboardMarkup:
-    """Стартовое меню игры: вопрос по всей базе, выбор темы, правила и возврат.
+def qa_menu_kb(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardMarkup:
+    """Стартовое меню игры: вопрос, выбор темы, уровень, правила и возврат.
 
-    Это меню игры, поэтому возврат ведёт в раздел «💻 IT-игру»
-    (``MainButton.BACK_TO_IT``), а не в саму игру.
+    Это меню игры, поэтому возврат ведёт в раздел «💻 IT-игры»
+    (``MainButton.BACK_TO_IT``), а не в саму игру. Ряд уровней меняет сложность
+    вопросов и разбора ответа (``scope="qa"``).
     """
-    return build_menu(
-        QaButton.START,
-        QaButton.TOPICS,
-        QaButton.RULES,
-        MainButton.BACK_TO_IT,
-        sizes=(2, 2),
-    )
+    builder = InlineKeyboardBuilder()
+    add_button(builder, QaButton.START)
+    add_button(builder, QaButton.TOPICS)
+    add_it_level_row(builder, current_level, "qa")
+    add_button(builder, QaButton.RULES)
+    add_button(builder, MainButton.BACK_TO_IT)
+    builder.adjust(2, 3, 2)
+    return builder.as_markup()
 
 
 def qa_topics_kb() -> InlineKeyboardMarkup:

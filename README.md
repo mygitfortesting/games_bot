@@ -46,6 +46,13 @@
   Эталон с разбором открывается кнопкой «📖 Показать эталон», владельцу доступна
   копилка «💾 В копилку» с тегом `#sql_база`.
 
+#### 🎯 Уровни сложности
+В разделе «💻 IT-игры» и в меню каждого тренажёра есть ряд
+`🟢 Junior / 🟡 Middle / 🔴 Senior` (по умолчанию Middle): выбранный уровень
+отмечается галочкой и хранится в FSM (`it_level`). Уровень управляет сложностью
+вопросов и задач, требованиями к разбору ответа (директивы `build_level_hint`)
+и меткой в теге копилки: `#qa_база · Middle`, `#sql_база · Senior`.
+
 ## Команды Telegram-бота
 
 - `/start` — 🏠 Главное меню бота.
@@ -65,6 +72,7 @@ study_bot/
 │   └── analytics.py        # TelegramLogMiddleware: тихая лента событий в приватный канал
 ├── games/
 │   ├── common.py           # run_with_status, load/append_history, safe_html_with_code,
+│   │                       # ItLevel + get/set_it_level/build_level_hint,
 │   │                       # is_admin/save_chat_id, save_card_body, numbered_topics_text
 │   ├── echo/               # игра «🪞 Эхо-механизм»
 │   │   ├── ai.py           # модель EchoRound, промпт, генерация раунда

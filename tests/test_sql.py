@@ -15,13 +15,15 @@ from helpers import (
     texts_of,
 )
 
-from common_keyboards import MainButton, MainCb
+from common_keyboards import ItLevelCallback, MainButton, MainCb
+from games.common import IT_LEVEL_KEY, ItLevel, build_level_hint
 from games.sql import handler as sql_handler
 from games.sql.ai import (
     SQL_TASK_TYPES,
     SQL_TOPICS,
     SqlTask,
     SqlVerdict,
+    check_sql_answer,
     generate_sql_task,
     verdict_label,
 )
@@ -32,6 +34,7 @@ from games.sql.keyboards import (
     SqlTopicCallback,
     saved_button,
     sql_finished_kb,
+    sql_menu_kb,
     sql_solving_kb,
     sql_topics_kb,
 )
@@ -190,6 +193,106 @@ def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
     }
 
 
+def test_sql_menu_kb_adds_level_row() -> None:
+    """Меню SQL содержит ряд уровней с сигналами своего экрана (``sql``)."""
+    callbacks = callbacks_of(sql_menu_kb())
+
+    assert {
+        ItLevelCallback(level=level, scope="sql").pack() for level in ItLevel
+    } <= callbacks
+    assert "✅ 🟡 Middle" in texts_of(sql_menu_kb())
+
+
+# ---------------------------------------------------------------------------
+# 2. Уровень сложности: меню игры, переключение, копилка и промпты
+# ---------------------------------------------------------------------------
+
+
+async def test_open_sql_shows_level(
+    router: Router,
+    fsm_context: FsmContextFactory,
+    event_router: EventRouter,
+) -> None:
+    """Стартовая карточка SQL показывает сохранённый уровень сложности."""
+    state = fsm_context({IT_LEVEL_KEY: ItLevel.JUNIOR})
+
+    pressed = await event_router.callback(router, MainCb.IT_SQL, state)
+
+    assert "🎯 <b>Уровень сложности:</b> 🟢 Junior" in pressed.message.answers[-1]
+
+
+async def test_switch_sql_level_saves_and_redraws(
+    router: Router,
+    fsm_context: FsmContextFactory,
+    event_router: EventRouter,
+) -> None:
+    """Клик по уровню в меню SQL сохраняет его и перерисовывает стартовую карточку."""
+    state = fsm_context()
+    signal = ItLevelCallback(level=ItLevel.SENIOR, scope="sql").pack()
+
+    pressed = await event_router.callback(router, signal, state)
+
+    assert (await state.get_data())[IT_LEVEL_KEY] == ItLevel.SENIOR
+    assert "🎯 <b>Уровень сложности:</b> 🔴 Senior" in pressed.message.edits[-1]
+    assert "✅ 🔴 Senior" in texts_of(pressed.message.markups[-1])
+
+
+async def test_ask_task_passes_level_and_shows_it(
+    router: Router,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
+) -> None:
+    """Раунд генерирует задачу под сохранённый уровень и подписывает её."""
+    levels: list[ItLevel] = []
+
+    async def fake_generate(
+        topic: str | None = None,
+        exclude_tasks: list[str] | None = None,
+        *,
+        temperature: float = 0.9,
+        level: ItLevel = ItLevel.MIDDLE,
+    ) -> SqlTask:
+        levels.append(level)
+        return TASK
+
+    stub.value(GENERATE, fake_generate)
+    state = fsm_context({IT_LEVEL_KEY: ItLevel.SENIOR})
+
+    pressed = await event_router.callback(router, SqlCb.START, state)
+
+    assert levels == [ItLevel.SENIOR]
+    assert "🎯 🔴 Senior" in pressed.message.answers[-1]
+
+
+async def test_generate_and_check_sql_use_level(
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Директива уровня уезжает и в генерацию задачи, и в проверку ответа."""
+    client = fake_ai(
+        [
+            {
+                "topic": SQL_TOPICS[0],
+                "task_type": SQL_TASK_TYPES[0],
+                "prompt_text": "Создай таблицу",
+                "answer": "<code>CREATE TABLE t (id int);</code>",
+            },
+            {"is_correct": True, "is_partial": False, "reply": "ok"},
+        ]
+    )
+
+    await generate_sql_task(SQL_TOPICS[0], level=ItLevel.JUNIOR)
+    await check_sql_answer(
+        task_text="Создай таблицу",
+        reference_answer="CREATE TABLE t (id int);",
+        user_answer="CREATE TABLE t (id int);",
+        level=ItLevel.SENIOR,
+    )
+
+    assert build_level_hint(ItLevel.JUNIOR) in client.calls[0].user_prompt
+    assert build_level_hint(ItLevel.SENIOR) in client.calls[1].user_prompt
+
+
 # ---------------------------------------------------------------------------
 # 2. Выбор темы и запуск раунда через event_router
 # ---------------------------------------------------------------------------
@@ -303,6 +406,7 @@ async def test_ask_task_excludes_previous_tasks(
         exclude_tasks: list[str] | None = None,
         *,
         temperature: float = 0.9,
+        level: ItLevel = ItLevel.MIDDLE,
     ) -> SqlTask:
         captured["excluded"] = list(exclude_tasks or [])
         return TASK
@@ -333,7 +437,7 @@ async def test_ask_task_excludes_previous_tasks(
 
 
 # ---------------------------------------------------------------------------
-# 3. Копилка и HTML-безопасность
+# 4. Копилка и HTML-безопасность
 # ---------------------------------------------------------------------------
 
 # Эталон с символами `<` и `>`: раньше такие сообщения роняли отправку с
@@ -399,7 +503,7 @@ async def test_save_sql_card_sends_html_card_to_channel(
     assert kwargs["parse_mode"] == "HTML"
     assert kwargs["disable_notification"] is True
     card: str = kwargs["text"]
-    assert card.startswith("#sql_база")
+    assert card.startswith(f"{sql_handler.SAVE_CARD_TAG} · {ItLevel.MIDDLE.tag}")
     assert ROUND_DATA["prompt_text"] in card
     assert ROUND_DATA["answer"] in card
     assert "Разбор ответа ИИ" in card
@@ -452,6 +556,7 @@ async def test_ask_task_escapes_prompt_text(
         exclude_tasks: list[str] | None = None,
         *,
         temperature: float = 0.9,
+        level: ItLevel = ItLevel.MIDDLE,
     ) -> SqlTask:
         return tricky_task
 
@@ -491,7 +596,7 @@ async def test_save_sql_card_escapes_html_from_llm(
 
 
 # ---------------------------------------------------------------------------
-# 4. Проверка ответа: вердикт и всегда показанный эталон
+# 5. Проверка ответа: вердикт и всегда показанный эталон
 # ---------------------------------------------------------------------------
 
 CHECK = "games.sql.handler.check_sql_answer"

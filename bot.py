@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 
 from common_keyboards import (
     BOT_COMMANDS,
+    ItLevelCallback,
     MainButton,
     MainCb,
     build_menu,
@@ -23,6 +24,7 @@ from common_keyboards import (
     lab_menu_prov_keyboard,
     main_menu_keyboard,
 )
+from games.common import ItLevel, get_it_level, set_it_level
 from games.courage.handler import courage_router
 from games.courage.keyboards import courage_menu_kb
 from games.devils_advocate.handler import devils_advocate_router
@@ -66,6 +68,29 @@ MAIN_MENU_TEXT = f"<b>🎮 ИГРОВАЯ ЛАБОРАТОРИЯ</b>\n{MENU_DIVI
 PROV_MENU_TEXT = f"<b>🧠 ПРОВОКАТИВНЫЕ ИГРЫ</b>\n{MENU_DIVIDER}\nВыбери тренажёр:"
 LOGIC_MENU_TEXT = f"<b>🧩 ЛОГИЧЕСКИЕ ИГРЫ</b>\n{MENU_DIVIDER}\nВыбери игру:"
 IT_MENU_TEXT = f"<b>💻 IT-ИГРЫ</b>\n{MENU_DIVIDER}\nВыбери тренажёр:"
+# Строка текущего уровня сложности под списком тренажёров IT-раздела.
+IT_LEVEL_LINE = "🎯 Текущий уровень: {level_label}"
+
+
+def it_menu_text(level: ItLevel) -> str:
+    """Текст меню «💻 IT-игры» с выбранным уровнем сложности."""
+    return f"{IT_MENU_TEXT}\n{IT_LEVEL_LINE.format(level_label=level.label)}"
+
+
+ScreenTuple = tuple[str, types.InlineKeyboardMarkup]
+
+
+def it_menu_screen(level: ItLevel) -> ScreenTuple:
+    """Текст и клавиатура экрана «💻 IT-игры» для текущего уровня."""
+    return it_menu_text(level), it_menu_keyboard(level)
+
+
+def _screen_of(signal: MainCb) -> ScreenTuple:
+    """Текст и готовая клавиатура статического экрана из ``MENU_SCREENS``."""
+    screen = MENU_SCREENS[signal]
+    if isinstance(screen, tuple):
+        return screen
+    return screen()
 
 
 @dp.errors()
@@ -107,46 +132,45 @@ dp.include_router(mozg_router)
 dp.include_router(qa_router)
 dp.include_router(sql_router)
 
-# Конфигурация экранов, открываемых по callback: callback_data → (текст, фабрика клавиатуры).
-MENU_SCREENS: dict[MainCb, tuple[str, Callable[[], types.InlineKeyboardMarkup]]] = {
+# Конфигурация экранов, открываемых по callback: callback_data → (текст, клавиатура).
+# Меню «💻 IT-игры» зависит от уровня сложности из FSM, поэтому вместо пары
+# хранится фабрика: ``open_menu_screen`` собирает экран по сохранённому уровню.
+MENU_SCREENS: dict[MainCb, ScreenTuple | Callable[[], ScreenTuple]] = {
     MainCb.MENU_PROV_LAB: (
         PROV_MENU_TEXT,
-        lab_menu_prov_keyboard,
+        lab_menu_prov_keyboard(),
     ),
     MainCb.MENU_LOGIC_LAB: (
         LOGIC_MENU_TEXT,
-        lab_menu_logic_keyboard,
+        lab_menu_logic_keyboard(),
     ),
-    MainCb.MENU_IT_GAMES: (
-        IT_MENU_TEXT,
-        it_menu_keyboard,
-    ),
+    MainCb.MENU_IT_GAMES: lambda: it_menu_screen(ItLevel.MIDDLE),
     MainCb.LAB_DEVIL: (
         "🎭 Игра <b>Адвокат дьявола</b>.\n\nДля начала нажми «▶️ Начать».",
-        devil_menu_kb,
+        devil_menu_kb(),
     ),
-    MainCb.LAB_ECHO: ("🪞 Игра <b>Эхо</b>:", lab_eho_keyboard),
+    MainCb.LAB_ECHO: ("🪞 Игра <b>Эхо</b>:", lab_eho_keyboard()),
     MainCb.LAB_COURAGE: (
         "🥷 Игра <b>Тренажёр смелости</b>:",
-        courage_menu_kb,
+        courage_menu_kb(),
     ),
     MainCb.LAB_MANIPULATION: (
         "🧊 Игра <b>Детектор манипуляций</b>:\n\n"
         "Узнай приём манипулятора и потренируй экологичный ответ "
         "без вины, оправданий и агрессии.",
-        manipulation_menu_kb,
+        manipulation_menu_kb(),
     ),
     MainCb.MENU_TRUTH: (
         "✅❌ <b>Правда или ложь</b>\n\nВыбери тему викторины:",
-        truth_topics_keyboard,
+        truth_topics_keyboard(),
     ),
     MainCb.MENU_RIDDLE: (
         "🕵️ <b>Детективная логика</b>\n\n"
         "Тебя ждут запутанные детективные и логические дела. "
         "Разгадай тайну своими силами без единой подсказки!",
-        riddle_menu_kb,
+        riddle_menu_kb(),
     ),
-    MainCb.LAB_FORT: ("🗝 <b>Загадки Старца Фура!</b>\n\n", fort_menu_kb),
+    MainCb.LAB_FORT: ("🗝 <b>Загадки Старца Фура!</b>\n\n", fort_menu_kb()),
 }
 
 
@@ -183,13 +207,13 @@ async def _send_section(
     message: types.Message,
     state: FSMContext,
     text: str,
-    keyboard_factory: Callable[[], types.InlineKeyboardMarkup],
+    reply_markup: types.InlineKeyboardMarkup,
 ) -> None:
-    """Сбрасывает FSM и отправляет экран раздела с клавиатурой."""
+    """Сбрасывает FSM и отправляет экран раздела с готовой клавиатурой."""
     await state.clear()
     await message.answer(
         text,
-        reply_markup=keyboard_factory(),
+        reply_markup=reply_markup,
         parse_mode="HTML",
     )
 
@@ -201,7 +225,7 @@ async def cmd_prov(message: types.Message, state: FSMContext) -> None:
         message,
         state,
         PROV_MENU_TEXT,
-        lab_menu_prov_keyboard,
+        lab_menu_prov_keyboard(),
     )
 
 
@@ -212,18 +236,21 @@ async def cmd_logic(message: types.Message, state: FSMContext) -> None:
         message,
         state,
         LOGIC_MENU_TEXT,
-        lab_menu_logic_keyboard,
+        lab_menu_logic_keyboard(),
     )
 
 
 @dp.message(Command("it"))
 async def cmd_it(message: types.Message, state: FSMContext) -> None:
-    """Команда /it: открывает раздел 💻 IT-игр."""
+    """Команда /it: открывает раздел 💻 IT-игр со средним уровнем.
+
+    FSM сбрасывается, поэтому раздел всегда стартует с уровня Middle.
+    """
     await _send_section(
         message,
         state,
-        IT_MENU_TEXT,
-        it_menu_keyboard,
+        it_menu_text(ItLevel.MIDDLE),
+        it_menu_keyboard(ItLevel.MIDDLE),
     )
 
 
@@ -281,18 +308,50 @@ async def back_to_main_menu(callback: types.CallbackQuery, state: FSMContext) ->
 
 
 @dp.callback_query(F.data.in_(MENU_SCREENS))
-async def open_menu_screen(callback: types.CallbackQuery) -> None:
-    """Открывает экран раздела/игры по конфигурации MENU_SCREENS."""
+async def open_menu_screen(callback: types.CallbackQuery, state: FSMContext) -> None:
+    """Открывает экран раздела/игры по конфигурации MENU_SCREENS.
+
+    Статический экран берётся из конфигурации, а экран-фабрика (меню IT-игр)
+    собирается по FSM: уровень сложности живёт там, а не в конфигурации.
+    """
     if callback.data is None:
         return
-    text, keyboard_factory = MENU_SCREENS[MainCb(callback.data)]
+    signal = MainCb(callback.data)
     await callback.answer()
+    if signal == MainCb.MENU_IT_GAMES:
+        text, markup = it_menu_screen(get_it_level(await state.get_data()))
+    else:
+        text, markup = _screen_of(signal)
     if isinstance(callback.message, types.Message):
         await callback.message.answer(
             text,
-            reply_markup=keyboard_factory(),
+            reply_markup=markup,
             parse_mode="HTML",
         )
+
+
+@dp.callback_query(ItLevelCallback.filter(F.scope == "menu"))
+async def switch_it_level(
+    callback: types.CallbackQuery,
+    callback_data: ItLevelCallback,
+    state: FSMContext,
+) -> None:
+    """Переключает уровень сложности IT-тренажёров из меню «💻 IT-игры».
+
+    Новый уровень сохраняется в FSM и сразу виден на перерисованном меню:
+    в тексте «🎯 Текущий уровень» и галочкой на выбранной кнопке.
+    """
+    await callback.answer()
+    level = callback_data.level
+    await set_it_level(state, level)
+    text, markup = it_menu_screen(level)
+    if not isinstance(callback.message, types.Message):
+        return
+    try:
+        await callback.message.edit_text(text, reply_markup=markup, parse_mode="HTML")
+    except TelegramBadRequest:
+        # Сообщение устарело или не редактируется — отправляем новое.
+        await callback.message.answer(text, reply_markup=markup, parse_mode="HTML")
 
 
 async def set_main_menu(bot: Bot) -> None:
