@@ -99,7 +99,7 @@ def qa_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
     buttons: list[ButtonSpec] = [QaButton.SHOW_ANSWER]
     if in_topic:
         buttons.append(QaButton.NEXT_IN_TOPIC)
-    buttons.extend((QaButton.START, QaButton.BACK_TO_QA_MENU))
+    buttons.extend((QaButton.BACK_TO_QA_MENU, QaButton.START))
     return build_menu(*buttons, sizes=(2, 2))
 
 
