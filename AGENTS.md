@@ -8,7 +8,7 @@
 Разделы и игры:
 - **Провокативные:** «🪞 Эхо-механизм» (`echo`), «🥷 Тренажёр смелости» (`courage`), «🧊 Детектор манипуляций» (`manipulation`).
 - **Логические:** «🕵️ Детективная логика» (`riddle`), «🗝 Загадки Старца Фура» (`fort`), «🧠 Мозгобойня» (`mozgoboynya`), «✅❌ Правда или ложь» (`truth`).
-- **IT-игры:** «🐞 QA по базе знаний» (`qa`, конспект `data/qa_kb.md`), «🗄 SQL-тренажёр» (`sql`, PostgreSQL).
+- **IT-игры:** «🐞 QA по базе знаний» (`qa`, конспект `data/qa_kb.md`), «🗄 SQL-тренажёр» (`sql`, PostgreSQL), «🐍 Python-тренажёр» (`python`).
 
 ## Архитектура: по фичам, а не по слоям
 
@@ -27,7 +27,7 @@ games/<game_name>/
 ### Общие модули (не дублировать в играх!)
 - **`bot.py`** — точка входа: `Dispatcher`, `MemoryStorage`, `MENU_SCREENS`, глобальный `@dp.errors()` и healthcheck `aiohttp` на `PORT`. Вызов `state.clear()` допустим **только здесь** (команды и возврат в меню).
 - **`common_keyboards.py`** — `MainCb`, `MainButton`, `BOT_COMMANDS`:
-  - Уровень сложности: `ItLevelCallback(prefix="it_lvl", level=..., scope=...)` (`scope` — `"menu"` / `"qa"` / `"sql"`, задел под `python` / `playwright`), `LEVEL_MARK = "✅ "` и `add_it_level_row(builder, current_level, scope)` — ряд из трёх кнопок с галочкой (`"✅ 🟡 Middle"`).
+  - Уровень сложности: `ItLevelCallback(prefix="it_lvl", level=..., scope=...)` (`scope` — `"menu"` / `"qa"` / `"sql"` / `"python"`, задел под `playwright`), `LEVEL_MARK = "✅ "` и `add_it_level_row(builder, current_level, scope)` — ряд из трёх кнопок с галочкой (`"✅ 🟡 Middle"`).
   - Общие кнопки возврата: `MainButton.BACK_TO_PROV`, `BACK_TO_LOGIC`, `BACK_TO_IT` (локальные дубли в играх запрещены; смешанные списки аннотировать как `list[ButtonSpec]`).
   - Сборка: `build_menu(*buttons, sizes=...)`, `add_button`, `add_number_buttons` (лимит `NUMBER_BUTTONS_PER_ROW = 8`, ряды через `number_rows`), `text_button(text, cb, style)`.
   - Кнопка правил — **только** общая: константа `RULES_BUTTON_TEXT = "🧭 Правила"` и фабрика `rules_button(cb) -> TextButtonSpec` (= `text_button(RULES_BUTTON_TEXT, cb)`). В играх `RULES = (RULES_BUTTON_TEXT, <Name>Cb.RULES, None)`, а тексты `"Правила игры"` / `"📜 Правила игры"` хардкодить запрещено.
@@ -44,10 +44,10 @@ games/<game_name>/
   - `load_history(state_data, key)` / `append_history(history, item)` (`HISTORY_LIMIT = 15`).
   - `safe_html_with_code(text)` — **обязателен** для любого текста от LLM в HTML-сообщениях (`prompt_text`, `answer`, `reply`, поля `_save_card`): экранирует `<` / `>` (`age > 18`, `id <> 0`, иначе `TelegramBadRequest: can't parse entities`) и возвращает в теги только **парные** `&lt;code&gt;` / `&lt;/code&gt;`; одиночный тег остаётся экранированным. Локальных `html.escape(...)` для этих полей не пишем.
   - `is_admin(user_id)` / `save_chat_id()` — проверка владельца по `ADMIN_ID` и канал копилки (`QA_SAVE_CHAT_ID` → `LOG_CHAT_ID`); `NO_SAVE_CHAT_TEXT` — общий отказ, если канала нет.
-  - `save_card_body(tag, lines, last_review="")` — карточка копилки IT-игр (`#qa_база`, `#sql_база`): тег первой строкой, строки раунда (уже прогнаны через `safe_html_with_code`) и опциональный блок «Разбор ответа ИИ».
+  - `save_card_body(tag, lines, last_review="")` — карточка копилки IT-игр (`#qa_база`, `#sql_база`, `#python_база`): тег первой строкой, строки раунда (уже прогнаны через `safe_html_with_code`) и опциональный блок «Разбор ответа ИИ».
   - `numbered_topics_text(title, titles, escape=...)` — заголовок и нумерованный список тем для экрана выбора темы; IT-игры передают `escape=safe_html_with_code`.
   - `format_model_footer(...)` (`services/ai_client.py`) — обязательная подпись модели в **конце** любого сообщения с генерацией/разбором от ИИ.
-- **`services/analytics.py`** — `TelegramLogMiddleware` в `LOG_CHAT_ID` (владелец `ADMIN_ID` не логируется). Карточки копилки из IT-игр (`#qa_база`, `#sql_база`) отправляются владельцем в `QA_SAVE_CHAT_ID` (по умолчанию `LOG_CHAT_ID`).
+- **`services/analytics.py`** — `TelegramLogMiddleware` в `LOG_CHAT_ID` (владелец `ADMIN_ID` не логируется). Карточки копилки из IT-игр (`#qa_база`, `#sql_база`, `#python_база`) отправляются владельцем в `QA_SAVE_CHAT_ID` (по умолчанию `LOG_CHAT_ID`).
 
 ## Правила кода и кнопок
 - **Запрещено хардкодить** подписи кнопок, команды и `callback_data` в хендлерах — всё берётся из `MainButton`/`MainCb`, `<Name>Button`/`<Name>Cb` и `BOT_COMMANDS`.

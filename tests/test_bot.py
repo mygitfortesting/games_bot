@@ -50,6 +50,8 @@ from games.echo.keyboards import EchoCb
 from games.fort.keyboards import FortCb
 from games.manipulation.keyboards import ManipulationCb
 from games.mozgoboynya.keyboards import MozgCb
+from games.python.ai import PYTHON_TOPICS, PythonTask
+from games.python.keyboards import PythonCb
 from games.qa.ai import QaQuestion
 from games.qa.keyboards import QaCb
 from games.riddle.keyboards import RiddleCb
@@ -59,6 +61,7 @@ from games.sql.keyboards import SqlCb
 # Ключи подмены генераторов игр, которые проверяются в маршрутизации.
 QA_GENERATE = "games.qa.handler.generate_qa_question"
 SQL_GENERATE = "games.sql.handler.generate_sql_task"
+PYTHON_GENERATE = "games.python.handler.generate_python_task"
 
 
 class MenuMessage(FakeMessage):
@@ -287,6 +290,7 @@ def make_bot_mock() -> MagicMock:
 GAME_CALLBACKS: tuple[type[StrEnum], ...] = (
     QaCb,
     SqlCb,
+    PythonCb,
     FortCb,
     RiddleCb,
     MozgCb,
@@ -454,12 +458,27 @@ SQL_TASK = SqlTask(
 )
 SQL_START_SCREEN = "SQL-тренажёр (PostgreSQL)"
 
+PYTHON_TASK = PythonTask(
+    topic=PYTHON_TOPICS[2],
+    task_type="🐞 Найди баг в коде",
+    prompt_text="Почему acc растёт после второго вызова?",
+    answer="<code>def f(x=None): ...</code>",
+)
+PYTHON_START_SCREEN = "Python-тренажёр"
+
 
 @pytest.mark.parametrize(
     ("signal", "generate_key", "payload", "screen_text"),
     [
         pytest.param(QaCb.START, QA_GENERATE, QA_QUESTION, QA_START_SCREEN, id="qa"),
         pytest.param(SqlCb.START, SQL_GENERATE, SQL_TASK, SQL_START_SCREEN, id="sql"),
+        pytest.param(
+            PythonCb.START,
+            PYTHON_GENERATE,
+            PYTHON_TASK,
+            PYTHON_START_SCREEN,
+            id="python",
+        ),
     ],
 )
 async def test_dispatcher_routes_start_to_round(
@@ -487,6 +506,12 @@ async def test_dispatcher_routes_start_to_round(
     [
         pytest.param(MainCb.IT_QA_KB, QA_GENERATE, QA_START_SCREEN, id="qa"),
         pytest.param(MainCb.IT_SQL, SQL_GENERATE, SQL_START_SCREEN, id="sql"),
+        pytest.param(
+            MainCb.IT_PYTHON,
+            PYTHON_GENERATE,
+            PYTHON_START_SCREEN,
+            id="python",
+        ),
     ],
 )
 async def test_dispatcher_routes_open_to_start_screen(

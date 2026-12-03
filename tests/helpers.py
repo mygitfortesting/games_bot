@@ -355,6 +355,7 @@ GAME_PACKAGES = (
     "manipulation",
     "mozgoboynya",
     "qa",
+    "python",
     "riddle",
     "sql",
     "truth",

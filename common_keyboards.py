@@ -64,8 +64,8 @@ class ItLevelCallback(CallbackData, prefix="it_lvl"):
     """Переключение уровня сложности IT-тренажёров.
 
     ``scope`` говорит, откуда нажали: ``"menu"`` — общий раздел «💻 IT-игры»,
-    ``"qa"`` / ``"sql"`` — меню конкретного тренажёра (задел под будущие
-    ``python`` / ``playwright``).
+    ``"qa"`` / ``"sql"`` / ``"python"`` — меню конкретного тренажёра (задел под
+    ``playwright``).
     """
 
     level: ItLevel = ItLevel.MIDDLE
@@ -88,6 +88,7 @@ class MainCb(StrEnum):
     LAB_MOZG = "lab:mozg"
     IT_QA_KB = "it:qa-start"
     IT_SQL = "it:sql-open"
+    IT_PYTHON = "it:python"
 
 
 # Кнопки меню: значение — кортеж (текст, callback_data, стиль).
@@ -115,6 +116,7 @@ class MainButton(Enum):
 
     IT_QA = ("🐞 QA по базе знаний", MainCb.IT_QA_KB, None)
     IT_SQL = ("🗄 SQL-тренажёр", MainCb.IT_SQL, None)
+    IT_PYTHON = ("🐍 Python-тренажёр", MainCb.IT_PYTHON, None)
 
     # Общие кнопки возврата в свой раздел: их используют все игры вместо
     # локальных дублей в games/*/keyboards.py (сигнал ведёт на экран из MENU_SCREENS).
@@ -272,6 +274,7 @@ def it_menu_keyboard(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardM
     add_it_level_row(builder, current_level, "menu")
     add_button(builder, MainButton.IT_QA)
     add_button(builder, MainButton.IT_SQL)
+    add_button(builder, MainButton.IT_PYTHON)
     add_button(builder, MainButton.BACK_TO_MAIN)
-    builder.adjust(3, 2, 1)
+    builder.adjust(3, 3, 1)
     return builder.as_markup()

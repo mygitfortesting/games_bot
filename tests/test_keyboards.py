@@ -31,6 +31,7 @@ from games.echo.keyboards import (
 from games.fort.keyboards import FortButton, FortCb
 from games.manipulation.keyboards import ManipulationButton, ManipulationCb
 from games.mozgoboynya.keyboards import MozgButton, MozgCb
+from games.python.keyboards import PythonButton, PythonCb
 from games.qa.keyboards import QaButton, QaCb
 from games.riddle.keyboards import RiddleButton, RiddleCb
 from games.sql.keyboards import SqlButton, SqlCb
@@ -47,6 +48,7 @@ GAME_BUTTON_ENUMS = (
     MozgButton,
     TruthButton,
     QaButton,
+    PythonButton,
     SqlButton,
 )
 
@@ -91,13 +93,14 @@ def test_lab_menu_prov_keyboard() -> None:
 
 
 def test_it_menu_keyboard() -> None:
-    """Меню IT-игр: QA, SQL, ряд уровней и выход в главное меню."""
+    """Меню IT-игр: QA, SQL, Python, ряд уровней и выход в главное меню."""
     level_signals = {
         ItLevelCallback(level=level, scope="menu").pack() for level in ItLevel
     }
     assert callbacks_of(it_menu_keyboard()) == {
         MainCb.IT_QA_KB,
         MainCb.IT_SQL,
+        MainCb.IT_PYTHON,
         MainCb.MENU_MAIN,
         *level_signals,
     }
@@ -111,8 +114,8 @@ def test_it_menu_keyboard_marks_current_level() -> None:
     assert "✅ 🔴 Senior" in texts
     assert "🟢 Junior" in texts
     assert "✅ 🟡 Middle" not in texts
-    # Ряд уровней — три кнопки в одном ряду.
-    assert [len(row) for row in markup.inline_keyboard] == [3, 2, 1]
+    # Ряд уровней — три кнопки в одном ряду, по три тренажёра в ряду.
+    assert [len(row) for row in markup.inline_keyboard] == [3, 3, 1]
 
 
 def test_echo_keyboards() -> None:
@@ -160,6 +163,7 @@ RULES_BUTTONS: tuple[tuple[object, str], ...] = (
     (RiddleButton.RULES, RiddleCb.RULES),
     (QaButton.RULES, QaCb.RULES),
     (SqlButton.RULES, SqlCb.RULES),
+    (PythonButton.RULES, PythonCb.RULES),
 )
 
 

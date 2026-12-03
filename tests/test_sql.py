@@ -58,6 +58,7 @@ ROUND_DATA: dict[str, str] = {
 # Функции модулей, которые подменяются в сценариях.
 ASK_TASK = "games.sql.handler._ask_task"
 GENERATE = "games.sql.handler.generate_sql_task"
+CHECK = "games.sql.handler.check_sql_answer"
 
 
 def _make_save_callback(user_id: int) -> MagicMock:
@@ -668,8 +669,6 @@ async def test_save_sql_card_escapes_html_from_llm(
 # ---------------------------------------------------------------------------
 # 5. Проверка ответа: вердикт и всегда показанный эталон
 # ---------------------------------------------------------------------------
-
-CHECK = "games.sql.handler.check_sql_answer"
 
 
 @pytest.mark.parametrize(

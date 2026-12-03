@@ -36,6 +36,7 @@ from games.fort.keyboards import fort_menu_kb
 from games.manipulation.handler import manipulation_router
 from games.manipulation.keyboards import manipulation_menu_kb
 from games.mozgoboynya.handler import mozg_router
+from games.python.handler import python_router
 from games.qa.handler import qa_router
 from games.riddle.handler import riddle_router
 from games.riddle.keyboards import riddle_menu_kb
@@ -131,6 +132,7 @@ dp.include_router(fort_router)
 dp.include_router(mozg_router)
 dp.include_router(qa_router)
 dp.include_router(sql_router)
+dp.include_router(python_router)
 
 # Конфигурация экранов, открываемых по callback: callback_data → (текст, клавиатура).
 # Меню «💻 IT-игры» зависит от уровня сложности из FSM, поэтому вместо пары
@@ -145,6 +147,7 @@ MENU_SCREENS: dict[MainCb, ScreenTuple | Callable[[], ScreenTuple]] = {
         lab_menu_logic_keyboard(),
     ),
     MainCb.MENU_IT_GAMES: lambda: it_menu_screen(ItLevel.MIDDLE),
+    # Python открывается роутером игры (как QA и SQL): в MENU_SCREENS его нет.
     MainCb.LAB_DEVIL: (
         "🎭 Игра <b>Адвокат дьявола</b>.\n\nДля начала нажми «▶️ Начать».",
         devil_menu_kb(),
@@ -278,7 +281,9 @@ async def cmd_help(message: types.Message) -> None:
         "🐞 <b>QA по базе знаний</b> — вопросы с собеседования и кейсы "
         "по конспекту QA с разбором ответа под выбранный уровень сложности.\n\n"
         "🗄 <b>SQL-тренажёр</b> — практика PostgreSQL: написание запросов, "
-        "поиск багов, предсказание результата и разбор краевых случаев."
+        "поиск багов, предсказание результата и разбор краевых случаев.\n\n"
+        "🐍 <b>Python-тренажёр</b> — практика Python 3.12: написание кода, "
+        "поиск багов в листингах и предсказание результата с разбором."
     )
     await message.answer(
         help_text,
