@@ -64,8 +64,8 @@ class ItLevelCallback(CallbackData, prefix="it_lvl"):
     """Переключение уровня сложности IT-тренажёров.
 
     ``scope`` говорит, откуда нажали: ``"menu"`` — общий раздел «💻 IT-игры»,
-    ``"qa"`` / ``"sql"`` / ``"python"`` — меню конкретного тренажёра (задел под
-    ``playwright``).
+    ``"qa"`` / ``"sql"`` / ``"python"`` / ``"playwright"`` — меню конкретного
+    тренажёра.
     """
 
     level: ItLevel = ItLevel.MIDDLE
@@ -89,6 +89,7 @@ class MainCb(StrEnum):
     IT_QA_KB = "it:qa-start"
     IT_SQL = "it:sql-open"
     IT_PYTHON = "it:python"
+    IT_PLAYWRIGHT = "it:playwright"
 
 
 # Кнопки меню: значение — кортеж (текст, callback_data, стиль).
@@ -117,6 +118,7 @@ class MainButton(Enum):
     IT_QA = ("🐞 QA по базе знаний", MainCb.IT_QA_KB, None)
     IT_SQL = ("🗄 SQL-тренажёр", MainCb.IT_SQL, None)
     IT_PYTHON = ("🐍 Python-тренажёр", MainCb.IT_PYTHON, None)
+    IT_PLAYWRIGHT = ("🎭 Playwright-тренажёр", MainCb.IT_PLAYWRIGHT, None)
 
     # Общие кнопки возврата в свой раздел: их используют все игры вместо
     # локальных дублей в games/*/keyboards.py (сигнал ведёт на экран из MENU_SCREENS).
@@ -267,7 +269,7 @@ def lab_menu_logic_keyboard() -> InlineKeyboardMarkup:
 def it_menu_keyboard(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardMarkup:
     """Меню раздела «💻 IT-игры»: тренажёры, ряд уровней и возврат.
 
-    Тренажёры идут по русскому алфавиту названий; ряд «🟢 Junior / 🟡 Middle /
+    Четыре тренажёра выстроены в ровную сетку 2 × 2; ряд «🟢 Junior / 🟡 Middle /
     🔴 Senior» переключает сложность сразу для всех IT-тренажёров.
     """
     builder = InlineKeyboardBuilder()
@@ -275,6 +277,7 @@ def it_menu_keyboard(current_level: ItLevel = ItLevel.MIDDLE) -> InlineKeyboardM
     add_button(builder, MainButton.IT_QA)
     add_button(builder, MainButton.IT_SQL)
     add_button(builder, MainButton.IT_PYTHON)
+    add_button(builder, MainButton.IT_PLAYWRIGHT)
     add_button(builder, MainButton.BACK_TO_MAIN)
-    builder.adjust(3, 3, 1)
+    builder.adjust(3, 2, 2, 1)
     return builder.as_markup()

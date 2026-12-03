@@ -72,6 +72,7 @@ async def test_set_main_menu_registers_all_commands() -> None:
                 MainCb.IT_QA_KB,
                 MainCb.IT_SQL,
                 MainCb.IT_PYTHON,
+                MainCb.IT_PLAYWRIGHT,
                 MainCb.MENU_MAIN,
                 *IT_LEVEL_SIGNALS,
             },

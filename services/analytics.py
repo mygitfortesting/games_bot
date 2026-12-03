@@ -51,6 +51,7 @@ from games.courage.keyboards import CourageButton
 from games.echo.keyboards import EchoButton, EchoCallback
 from games.fort.keyboards import FortButton
 from games.mozgoboynya.keyboards import MozgButton
+from games.playwright.keyboards import PlaywrightButton, PlaywrightTopicCallback
 from games.python.keyboards import PythonButton, PythonTopicCallback
 from games.qa.keyboards import QaButton
 from games.riddle.keyboards import RiddleButton
@@ -74,6 +75,7 @@ BUTTON_ENUMS: tuple[Iterable[ButtonSpec], ...] = (
     QaButton,
     SqlButton,
     PythonButton,
+    PlaywrightButton,
 )
 
 CALLBACK_TITLES: dict[str, str] = {}
@@ -91,6 +93,7 @@ PARAM_TITLES: dict[type[CallbackData], str] = {
     EchoCallback: "🪞 Выбор паттерна в Эхо: вариант {choice_text}",
     SqlTopicCallback: "📚 Выбор темы в SQL-тренажёре",
     PythonTopicCallback: "📚 Выбор темы в Python-тренажёре",
+    PlaywrightTopicCallback: "📚 Выбор темы в Playwright-тренажёре",
 }
 
 # Ответ «Правда или ложь» словами: названия берём из кнопок TruthButton.
@@ -125,6 +128,7 @@ GAME_LAUNCHES: dict[str, str] = {
         MainButton.IT_QA,
         MainButton.IT_SQL,
         MainButton.IT_PYTHON,
+        MainButton.IT_PLAYWRIGHT,
     )
 }
 

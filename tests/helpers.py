@@ -356,6 +356,7 @@ GAME_PACKAGES = (
     "mozgoboynya",
     "qa",
     "python",
+    "playwright",
     "riddle",
     "sql",
     "truth",

@@ -50,6 +50,8 @@ from games.echo.keyboards import EchoCb
 from games.fort.keyboards import FortCb
 from games.manipulation.keyboards import ManipulationCb
 from games.mozgoboynya.keyboards import MozgCb
+from games.playwright.ai import PLAYWRIGHT_TOPICS, PlaywrightTask
+from games.playwright.keyboards import PlaywrightCb
 from games.python.ai import PYTHON_TOPICS, PythonTask
 from games.python.keyboards import PythonCb
 from games.qa.ai import QaQuestion
@@ -62,6 +64,7 @@ from games.sql.keyboards import SqlCb
 QA_GENERATE = "games.qa.handler.generate_qa_question"
 SQL_GENERATE = "games.sql.handler.generate_sql_task"
 PYTHON_GENERATE = "games.python.handler.generate_python_task"
+PLAYWRIGHT_GENERATE = "games.playwright.handler.generate_playwright_task"
 
 
 class MenuMessage(FakeMessage):
@@ -291,6 +294,7 @@ GAME_CALLBACKS: tuple[type[StrEnum], ...] = (
     QaCb,
     SqlCb,
     PythonCb,
+    PlaywrightCb,
     FortCb,
     RiddleCb,
     MozgCb,
@@ -466,6 +470,14 @@ PYTHON_TASK = PythonTask(
 )
 PYTHON_START_SCREEN = "Python-тренажёр"
 
+PLAYWRIGHT_TASK = PlaywrightTask(
+    topic=PLAYWRIGHT_TOPICS[2],
+    task_type="🐞 Найди баг в коде",
+    prompt_text="Почему page.route настроен после goto?",
+    answer="<code>page.route(...)</code> до goto.",
+)
+PLAYWRIGHT_START_SCREEN = "Playwright-тренажёр"
+
 
 @pytest.mark.parametrize(
     ("signal", "generate_key", "payload", "screen_text"),
@@ -478,6 +490,13 @@ PYTHON_START_SCREEN = "Python-тренажёр"
             PYTHON_TASK,
             PYTHON_START_SCREEN,
             id="python",
+        ),
+        pytest.param(
+            PlaywrightCb.START,
+            PLAYWRIGHT_GENERATE,
+            PLAYWRIGHT_TASK,
+            PLAYWRIGHT_START_SCREEN,
+            id="playwright",
         ),
     ],
 )
@@ -511,6 +530,12 @@ async def test_dispatcher_routes_start_to_round(
             PYTHON_GENERATE,
             PYTHON_START_SCREEN,
             id="python",
+        ),
+        pytest.param(
+            MainCb.IT_PLAYWRIGHT,
+            PLAYWRIGHT_GENERATE,
+            PLAYWRIGHT_START_SCREEN,
+            id="playwright",
         ),
     ],
 )
