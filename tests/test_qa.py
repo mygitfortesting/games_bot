@@ -25,7 +25,7 @@ from games.qa.ai import (
     generate_qa_question,
     verdict_label,
 )
-from games.qa.handler import qa_router
+from games.qa.handler import QaStates, qa_router
 from games.qa.kb_loader import (
     KB_PATH,
     MIN_CONTENT_LENGTH,
@@ -36,7 +36,6 @@ from games.qa.kb_loader import (
 from games.qa.keyboards import (
     QaButton,
     QaCb,
-    QaTopicCallback,
     qa_finished_kb,
     qa_topics_kb,
     saved_button,
@@ -206,22 +205,16 @@ def test_verdict_label_distinguishes_states() -> None:
     assert verdict_label(QaVerdict(False, False, "ok")).startswith("❌")
 
 
-def test_qa_topics_kb_numbers_topics_and_adds_navigation() -> None:
-    """Клавиатура тем: номера после 8-й кнопки переносятся, снизу навигация."""
-    markup = qa_topics_kb(10)
+def test_qa_topics_kb_has_only_navigation() -> None:
+    """Клавиатура тем компактная: старт по всей базе и возврат в меню игры."""
+    markup = qa_topics_kb()
     rows = [[button.text for button in row] for row in markup.inline_keyboard]
 
     assert rows == [
-        ["1", "2", "3", "4", "5", "6", "7", "8"],
-        ["9", "10"],
         [QaButton.START.text],
         [QaButton.BACK_TO_QA_MENU.text],
     ]
-    assert callbacks_of(markup) == {
-        *(QaTopicCallback(index=index).pack() for index in range(10)),
-        QaCb.START,
-        MainCb.IT_QA_KB,
-    }
+    assert callbacks_of(markup) == {QaCb.START, MainCb.IT_QA_KB}
 
 
 def test_qa_finished_kb_hides_save_button_for_players() -> None:
@@ -257,12 +250,12 @@ def test_qa_finished_kb_shows_save_button_for_admin() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_choose_topic_sends_numbered_list(
+async def test_choose_topic_sends_numbered_list_and_waits_for_number(
     fsm_state: FSMContext,
     event_router: EventRouter,
     stub: Stubber,
 ) -> None:
-    """«📚 Выбрать тему» показывает нумерованный список и кнопки-номера."""
+    """«📚 Выбрать тему» показывает нумерованный список и ждёт номер в чате."""
     sections = [
         KbSection(title="HTTP-коды", content="x" * MIN_CONTENT_LENGTH),
         KbSection(title="SQL <индексы>", content="x" * MIN_CONTENT_LENGTH),
@@ -271,16 +264,20 @@ async def test_choose_topic_sends_numbered_list(
 
     pressed = await event_router.callback(qa_router, QaCb.TOPICS, fsm_state)
 
-    # ТОПИКИ сохраняются по порядку: так номер кнопки даёт точную тему.
+    # ТОПИКИ сохраняются по порядку: так номер темы в чате даёт точную тему.
     state = await fsm_state.get_data()
     assert state[qa_handler.TOPICS_KEY] == ["HTTP-коды", "SQL <индексы>"]
+    assert await fsm_state.get_state() == QaStates.choosing_topic.state
     text = pressed.message.answers[-1]
     assert "1. HTTP-коды" in text
     # Название экранируется: `<` из заголовка не ломает HTML.
     assert "2. SQL &lt;индексы&gt;" in text
-    assert callbacks_of(pressed.message.answer_markups[-1]) == callbacks_of(
-        qa_topics_kb(len(sections))
-    )
+    assert "✍️ Введи номер темы в чат (от 1 до 2):" in text
+    # Сетки кнопок-номеров больше нет: только навигация.
+    markup = pressed.message.answer_markups[-1]
+    assert callbacks_of(markup) == callbacks_of(qa_topics_kb())
+    assert {QaCb.START, MainCb.IT_QA_KB} == callbacks_of(markup)
+    assert len(markup.inline_keyboard) == 2
 
 
 async def test_choose_topic_reports_empty_kb(
@@ -294,15 +291,16 @@ async def test_choose_topic_reports_empty_kb(
     pressed = await event_router.callback(qa_router, QaCb.TOPICS, fsm_state)
 
     assert (await fsm_state.get_data()).get(qa_handler.TOPICS_KEY) is None
+    assert await fsm_state.get_state() is None
     assert pressed.message.answers[-1] == qa_handler.EMPTY_KB_MESSAGE
 
 
-async def test_start_topic_question_uses_chosen_section(
+async def test_topic_number_launches_question_of_selected_section(
     fsm_context: FsmContextFactory,
     stub: Stubber,
     event_router: EventRouter,
 ) -> None:
-    """Номер темы превращается в раздел конспекта и закрепляет тему в FSM."""
+    """Номер темы в чате превращается в раздел конспекта и закрепляет тему."""
     sections = [
         KbSection(title="Теория тестирования", content="x" * MIN_CONTENT_LENGTH),
         KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH),
@@ -310,7 +308,7 @@ async def test_start_topic_question_uses_chosen_section(
     asked: list[KbSection | None] = []
 
     async def fake_ask_question(
-        callback: types.CallbackQuery,
+        message: types.Message,
         state: FSMContext,
         section: KbSection | None = None,
     ) -> None:
@@ -318,38 +316,55 @@ async def test_start_topic_question_uses_chosen_section(
 
     stub.value(LOAD_KB, lambda: sections)
     stub.value(ASK_QUESTION, fake_ask_question)
-    state = fsm_context({qa_handler.TOPICS_KEY: ["Теория тестирования", "SQL"]})
+    state = fsm_context(
+        {qa_handler.TOPICS_KEY: ["Теория тестирования", "SQL"]},
+        QaStates.choosing_topic,
+    )
 
-    await event_router.callback(qa_router, QaTopicCallback(index=1).pack(), state)
+    await event_router.message(qa_router, "2", state)
 
     assert asked == [sections[1]]
     assert (await state.get_data())[qa_handler.PINNED_TOPIC_KEY] == "SQL"
 
 
-async def test_start_topic_question_rejects_stale_index(
+@pytest.mark.parametrize("entered", ["тема", "0", "3", "-1"])
+async def test_topic_number_rejects_bad_input(
+    entered: str,
     fsm_context: FsmContextFactory,
     stub: Stubber,
     event_router: EventRouter,
 ) -> None:
-    """Номер вне сохранённого списка не запускает вопрос."""
+    """Текст или номер вне диапазона 1..len(titles) не запускает вопрос."""
     asked: list[KbSection | None] = []
 
     async def fake_ask_question(
-        *_args: object,
+        message: types.Message,
+        state: FSMContext,
         section: KbSection | None = None,
     ) -> None:
         asked.append(section)
 
-    stub.value(LOAD_KB, lambda: [])
+    sections = [
+        KbSection(title="Теория тестирования", content="x" * MIN_CONTENT_LENGTH),
+        KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH),
+    ]
+    stub.value(LOAD_KB, lambda: sections)
     stub.value(ASK_QUESTION, fake_ask_question)
-    state = fsm_context({qa_handler.TOPICS_KEY: []})
-
-    pressed = await event_router.callback(
-        qa_router, QaTopicCallback(index=5).pack(), state
+    state = fsm_context(
+        {qa_handler.TOPICS_KEY: ["Теория тестирования", "SQL"]},
+        QaStates.choosing_topic,
     )
 
+    message = await event_router.message(qa_router, entered, state)
+
     assert asked == []
-    assert "Тема не найдена" in pressed.message.answers[-1]
+    assert (
+        "Введи номер темы числом от 1 до 2 или выбери кнопку ниже:"
+        in (message.answers[-1])
+    )
+    assert callbacks_of(message.answer_markups[-1]) == callbacks_of(qa_topics_kb())
+    # Ввод не по формату оставляет игрока в выборе темы: можно попробовать снова.
+    assert await state.get_state() == QaStates.choosing_topic.state
 
 
 async def test_next_and_start_round_switch_pinned_topic(
@@ -365,7 +380,7 @@ async def test_next_and_start_round_switch_pinned_topic(
     asked: list[KbSection | None] = []
 
     async def fake_ask_question(
-        callback: types.CallbackQuery,
+        message: types.Message,
         state: FSMContext,
         section: KbSection | None = None,
     ) -> None:
@@ -384,7 +399,7 @@ async def test_next_and_start_round_switch_pinned_topic(
 
 @pytest.fixture
 def router() -> Router:
-    """Роутер QA: фильтры ``F.data`` и ``QaTopicCallback`` работают как в бою."""
+    """Роутер QA: фильтры ``F.data`` и FSM работают как в бою."""
     return qa_router
 
 
@@ -442,7 +457,76 @@ async def test_ask_question_excludes_asked_questions(
 
 
 # ---------------------------------------------------------------------------
-# 3. Копилка и HTML-безопасность
+# 3. Проверка ответа: вердикт и всегда показанный эталон
+# ---------------------------------------------------------------------------
+
+
+CHECK = "games.qa.handler.check_qa_answer"
+
+
+@pytest.mark.parametrize(
+    ("verdict", "header"),
+    [
+        pytest.param(QaVerdict(True, False, "Точно по делу."), "✅ Верно", id="ok"),
+        pytest.param(
+            QaVerdict(False, True, "Есть верные мысли."),
+            "🟡 Частично верно",
+            id="partial",
+        ),
+        pytest.param(
+            QaVerdict(False, False, "Мимо."),
+            "❌ Неверно",
+            id="wrong",
+        ),
+    ],
+)
+async def test_process_qa_answer_always_shows_reference(
+    verdict: QaVerdict,
+    header: str,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
+) -> None:
+    """При любом вердикте рядом с разбором ИИ показывается эталонный ответ."""
+    stub.async_function(CHECK, result=verdict)
+    state = fsm_context({qa_handler.ROUND_KEY: ROUND_DATA}, QaStates.answering)
+
+    message = await event_router.message(qa_router, "Мой ответ", state)
+
+    text = message.answers[-1]
+    assert text.startswith(header)
+    assert verdict.reply in text
+    assert "📖 <b>Эталонный разбор:</b>" in text
+    assert ROUND_DATA["answer"] in text
+    # Эталон уже показан: раунд закрыт, состояние снято.
+    assert await state.get_state() is None
+    data = await state.get_data()
+    assert data[qa_handler.ANSWER_SHOWN_KEY] is True
+    assert data[qa_handler.REVIEW_KEY] == verdict.reply
+
+
+async def test_process_qa_answer_escapes_reference_html(
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+    event_router: EventRouter,
+) -> None:
+    """Эталон из LLM с `<`/`>` в ответе на проверку экранируется."""
+    tricky = "<code>SELECT * FROM t WHERE a > 1;</code> разбор"
+    stub.async_function(CHECK, result=QaVerdict(True, False, "a < b — ок"))
+    state = fsm_context(
+        {qa_handler.ROUND_KEY: {**ROUND_DATA, "answer": tricky}},
+        QaStates.answering,
+    )
+
+    message = await event_router.message(qa_router, "ответ", state)
+
+    text = message.answers[-1]
+    assert "<code>SELECT * FROM t WHERE a &gt; 1;</code> разбор" in text
+    assert "a &lt; b — ок" in text
+
+
+# ---------------------------------------------------------------------------
+# 4. Копилка и HTML-безопасность
 # ---------------------------------------------------------------------------
 
 

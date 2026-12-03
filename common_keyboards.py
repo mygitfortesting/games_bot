@@ -177,7 +177,7 @@ def add_number_buttons[CallbackT: CallbackData](
     """Добавляет кнопки-номера 1..count для любой игры.
 
     Имя единственного поля фабрики берётся из её модели: у ``EchoCallback`` это
-    ``choice``, у ``QaTopicCallback`` — ``index``.
+    ``choice`` (номер варианта); поле фабрики берётся из её модели.
     Раскладку по ``per_row`` кнопок в ряд задаёт :func:`number_rows`.
     """
     fields = callback_factory.model_fields

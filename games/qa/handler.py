@@ -32,7 +32,6 @@ from games.qa.kb_loader import EMPTY_KB_MESSAGE, KbSection, load_kb_sections
 from games.qa.keyboards import (
     QaButton,
     QaCb,
-    QaTopicCallback,
     qa_finished_kb,
     qa_menu_kb,
     qa_rule_kb,
@@ -94,6 +93,7 @@ class QaStates(StatesGroup):
     """Состояния FSM для игры «QA по базе знаний»."""
 
     answering = State()
+    choosing_topic = State()
 
 
 def _pick_section(exclude_titles: list[str] | None = None) -> KbSection | None:
@@ -111,14 +111,11 @@ def _pick_section(exclude_titles: list[str] | None = None) -> KbSection | None:
 
 
 async def _ask_question(
-    callback: types.CallbackQuery,
+    message: types.Message,
     state: FSMContext,
     section: KbSection | None = None,
 ) -> None:
     """Генерирует новый вопрос по выбранному или случайному разделу конспекта."""
-    if not isinstance(callback.message, types.Message):
-        return
-
     data = await state.get_data()
     history = load_history(data, HISTORY_KEY)
     asked = load_history(data, QUESTIONS_HISTORY_KEY)
@@ -127,14 +124,14 @@ async def _ask_question(
 
     if section is None:
         await state.set_state(None)
-        await callback.message.answer(
+        await message.answer(
             EMPTY_KB_MESSAGE,
             reply_markup=qa_menu_kb(),
             parse_mode="HTML",
         )
         return
 
-    status_message = await callback.message.answer(PREPARING_TEXT)
+    status_message = await message.answer(PREPARING_TEXT)
     question: QaQuestion = await run_with_status(
         status_message,
         lambda: generate_qa_question(section, exclude_questions=asked),
@@ -152,7 +149,7 @@ async def _ask_question(
     await state.set_state(QaStates.answering)
 
     in_topic = bool(data.get(PINNED_TOPIC_KEY))
-    await callback.message.answer(
+    await message.answer(
         f"🐞 <b>Вопрос по теме «{safe_html_with_code(question.topic)}»</b>\n\n"
         f"{safe_html_with_code(question.question)}\n\n"
         "Напиши свой ответ в чат сообщением:"
@@ -231,9 +228,10 @@ async def rule_qa(callback: types.CallbackQuery) -> None:
         "2. <b>Твой ответ:</b> пиши его в чат обычным сообщением, своими словами.\n"
         "3. <b>Оценка:</b> ИИ скажет, верный ответ, частично верный или неверный, "
         "похвалит за точные мысли и дополнит, чего не хватило до Senior QA.\n"
-        "4. <b>Эталон (ответ):</b> в любой момент можно нажать\n"
-        f"«{QaButton.SHOW_ANSWER.text}», "
-        "а потом взять\n«➡️ Ещё по теме», чтобы продолжить в той же теме, "
+        "4. <b>Эталон:</b> после твоего ответа ИИ сравнивает его с эталоном и сразу "
+        "показывает эталонный разбор, а до ответа его можно открыть досрочно "
+        f"кнопкой «{QaButton.SHOW_ANSWER.text}». Потом возьми "
+        "\n«➡️ Ещё по теме», чтобы продолжить в той же теме, "
         "или\n«🎲 По всей базе» — для новой случайной темы.",
         reply_markup=qa_rule_kb(),
         parse_mode="HTML",
@@ -244,20 +242,24 @@ async def rule_qa(callback: types.CallbackQuery) -> None:
 async def start_qa(callback: types.CallbackQuery, state: FSMContext) -> None:
     """«🎲 По всей базе»: сбрасывает закреплённую тему и берёт случайный раздел."""
     await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
     await state.update_data({PINNED_TOPIC_KEY: None})
-    await _ask_question(callback, state)
+    await _ask_question(callback.message, state)
 
 
 @qa_router.callback_query(F.data == QaCb.NEXT)
 async def next_qa_question(callback: types.CallbackQuery, state: FSMContext) -> None:
     """«➡️ Ещё по теме»: новый вопрос в закреплённой теме или по всей базе."""
     await callback.answer()
+    if not isinstance(callback.message, types.Message):
+        return
     pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
     section = _pinned_section(pinned_topic)
     if section is None and pinned_topic:
         # Раздел пропал из конспекта — закрепление больше не действует.
         await state.update_data({PINNED_TOPIC_KEY: None})
-    await _ask_question(callback, state, section=section)
+    await _ask_question(callback.message, state, section=section)
 
 
 def _topics_text(titles: list[str]) -> str:
@@ -269,7 +271,7 @@ def _topics_text(titles: list[str]) -> str:
 
 @qa_router.callback_query(F.data == QaCb.TOPICS)
 async def choose_topic(callback: types.CallbackQuery, state: FSMContext) -> None:
-    """Показывает кнопки-номера всех тем конспекта для ручного выбора."""
+    """Показывает нумерованный список тем и ждёт номер темы в чате."""
     await callback.answer()
     if not isinstance(callback.message, types.Message):
         return
@@ -284,49 +286,44 @@ async def choose_topic(callback: types.CallbackQuery, state: FSMContext) -> None
         )
         return
 
-    # Список фиксируем в FSM: по нему номер кнопки превращается в точную тему.
+    # Список фиксируем в FSM: по нему введённый номер превращается в точную тему.
     titles = [section.title for section in sections]
     await state.update_data({TOPICS_KEY: titles})
+    await state.set_state(QaStates.choosing_topic)
     await callback.message.answer(
-        _topics_text(titles),
-        reply_markup=qa_topics_kb(len(sections)),
+        f"{_topics_text(titles)}\n\n"
+        f"✍️ Введи номер темы в чат (от 1 до {len(sections)}):",
+        reply_markup=qa_topics_kb(),
         parse_mode="HTML",
     )
 
 
-@qa_router.callback_query(QaTopicCallback.filter())
-async def start_topic_question(
-    callback: types.CallbackQuery,
-    callback_data: QaTopicCallback,
-    state: FSMContext,
-) -> None:
-    """Запускает вопрос по теме, выбранной номером в списке."""
-    await callback.answer()
-    if not isinstance(callback.message, types.Message):
-        return
-
-    index = callback_data.index
+@qa_router.message(QaStates.choosing_topic, F.text)
+async def start_topic_question(message: types.Message, state: FSMContext) -> None:
+    """Запускает вопрос по теме, номер которой игрок ввёл в чат."""
     titles = load_history(await state.get_data(), TOPICS_KEY)
+    # Список мог устареть: сверяем номер с текущим списком конспекта и границами.
     sections = load_kb_sections()
-    # Индекс мог устареть: сверяем с текущим списком конспекта и границами.
+    text = (message.text or "").strip()
     chosen_section: KbSection | None = None
-    if 0 <= index < min(len(titles), len(sections)):
-        match = next(
-            (section for section in sections if section.title == titles[index]),
+    if text.isdigit() and 1 <= int(text) <= len(titles) <= len(sections):
+        title = titles[int(text) - 1]
+        chosen_section = next(
+            (section for section in sections if section.title == title),
             None,
         )
-        chosen_section = match
 
     if chosen_section is None:
-        await callback.message.answer(
-            "Тема не найдена — открой список тем заново:",
-            reply_markup=qa_menu_kb(),
+        await message.answer(
+            f"Введи номер темы числом от 1 до {len(titles)} или выбери кнопку ниже:",
+            reply_markup=qa_topics_kb(),
+            parse_mode="HTML",
         )
         return
 
     # Тема закрепляется: «➡️ Ещё по теме» продолжит именно её.
     await state.update_data({PINNED_TOPIC_KEY: chosen_section.title})
-    await _ask_question(callback, state, section=chosen_section)
+    await _ask_question(message, state, section=chosen_section)
 
 
 @qa_router.callback_query(F.data == QaCb.SHOW_ANSWER)
@@ -379,15 +376,17 @@ async def process_qa_answer(message: types.Message, state: FSMContext) -> None:
         ),
     )
 
-    # Ответ разобран: раунд закрыт, но разбор можно открыть кнопкой.
+    # Ответ разобран: раунд закрыт, эталон уже показан игроку.
     # Последний разбор ИИ держим в FSM — владелец может отправить его в копилку.
     await state.set_state(None)
-    await state.update_data({REVIEW_KEY: verdict.reply})
+    await state.update_data({REVIEW_KEY: verdict.reply, ANSWER_SHOWN_KEY: True})
     pinned_topic = (await state.get_data()).get(PINNED_TOPIC_KEY)
     user = message.from_user
+    reference = safe_html_with_code(str(round_data.get("answer", "")))
     await message.answer(
         f"{verdict_label(verdict)}\n\n"
-        f"{safe_html_with_code(verdict.reply)}"
+        f"{safe_html_with_code(verdict.reply)}\n\n"
+        f"📖 <b>Эталонный разбор:</b>\n{reference}"
         f"{format_model_footer(verdict.model_name)}",
         reply_markup=qa_finished_kb(
             can_save=_is_admin(user.id if user else None),

@@ -51,7 +51,7 @@ from games.courage.keyboards import CourageButton
 from games.echo.keyboards import EchoButton, EchoCallback
 from games.fort.keyboards import FortButton
 from games.mozgoboynya.keyboards import MozgButton
-from games.qa.keyboards import QaButton, QaTopicCallback
+from games.qa.keyboards import QaButton
 from games.riddle.keyboards import RiddleButton
 from games.sql.keyboards import SqlButton, SqlTopicCallback
 from games.truth.keyboards import TruthAnswerCallback, TruthButton, TruthTopicCallback
@@ -87,7 +87,6 @@ PARAM_TITLES: dict[type[CallbackData], str] = {
     TruthTopicCallback: "🎯 Выбор темы в Правде или лжи",
     TruthAnswerCallback: "✅❌ Ответ в Правде или лжи: {choice_text}",
     EchoCallback: "🪞 Выбор паттерна в Эхо: вариант {choice_text}",
-    QaTopicCallback: "📚 Выбор темы в QA по базе знаний",
     SqlTopicCallback: "📚 Выбор темы в SQL-тренажёре",
 }
 

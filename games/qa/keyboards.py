@@ -2,7 +2,6 @@
 
 from enum import Enum, StrEnum
 
-from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -14,9 +13,7 @@ from common_keyboards import (
     MainCb,
     TextButtonSpec,
     add_button,
-    add_number_buttons,
     build_menu,
-    number_rows,
     text_button,
 )
 
@@ -30,12 +27,6 @@ class QaCb(StrEnum):
     SHOW_ANSWER = "it:qa-show-answer"
     SAVE = "it:qa-save"
     TOPICS = "it:qa-topics"
-
-
-class QaTopicCallback(CallbackData, prefix="qa_topic"):
-    """Выбор конкретной темы базы знаний по её номеру в списке."""
-
-    index: int
 
 
 def saved_button(cb: str) -> TextButtonSpec:
@@ -80,20 +71,17 @@ def qa_menu_kb() -> InlineKeyboardMarkup:
     )
 
 
-def qa_topics_kb(total: int) -> InlineKeyboardMarkup:
-    """Клавиатура списка тем: кнопки-номера 1..total и возврат в меню игры.
+def qa_topics_kb() -> InlineKeyboardMarkup:
+    """Клавиатура выбора темы: запуск по всей базе и возврат в меню игры.
 
-    Номера собирает общий ``add_number_buttons`` с общим лимитом
-    ``NUMBER_BUTTONS_PER_ROW`` кнопок в ряд (иначе неполный последний ряд
-    схлопнулся бы с кнопками навигации). Нижние ряды ведут на старт раунда
-    и в меню самой игры.
+    Темы выбираются вводом номера в чат, поэтому кнопок-номеров здесь нет:
+    клавиатура остаётся компактной при любой длине списка тем.
     """
-    builder = InlineKeyboardBuilder()
-    add_number_buttons(builder, total, QaTopicCallback)
-    add_button(builder, QaButton.START)
-    add_button(builder, QaButton.BACK_TO_QA_MENU)
-    builder.adjust(*number_rows(total), 1, 1)
-    return builder.as_markup()
+    return build_menu(
+        QaButton.START,
+        QaButton.BACK_TO_QA_MENU,
+        sizes=(1, 1),
+    )
 
 
 def qa_rule_kb() -> InlineKeyboardMarkup:
