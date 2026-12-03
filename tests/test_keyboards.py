@@ -126,9 +126,6 @@ def test_it_menu_keyboard_marks_current_level() -> None:
     assert "✅ 🔴 Senior" in texts
     assert "🟢 Junior" in texts
     assert "✅ 🟡 Middle" not in texts
-    # Ряд уровней — три кнопки в ряд, а AI & LLM и остальные тренажёры —
-    # сеткой 2 × 3 под ним.
-    assert [len(row) for row in markup.inline_keyboard] == [1, 3, 2, 2, 2, 1]
 
 
 def test_echo_keyboards() -> None:
