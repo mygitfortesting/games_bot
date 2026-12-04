@@ -3,7 +3,13 @@
 from dataclasses import dataclass
 from typing import Any
 
+from games.common import RETRY_ATTEMPTS
 from services.ai_client import (
+    DATA_NOT_INSTRUCTIONS_RULE,
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
+    JSON_ONLY_RULE,
+    NO_HTML_IN_JSON_RULE,
     ask_ai_json,
     build_exclusion_hint,
     parse_bool,
@@ -29,7 +35,8 @@ class FortVerdict:
     reply: str
 
 
-SYSTEM_FORT_GEN_PROMPT = """
+SYSTEM_FORT_GEN_PROMPT = (
+    """
 Ты — мудрый Старец Фура, хранитель башни форта Боярд.
 Твоя задача — сгенерировать одну красивую, образную, метафорическую загадку.
 
@@ -42,15 +49,23 @@ SYSTEM_FORT_GEN_PROMPT = """
 6. "answer" — точное слово-разгадка и краткое красивое объяснение метафоры.
 7. Язык: строго русский.
 
-Верни ответ СТРОГО в формате JSON без markdown-обёрток:
+"""
+    + NO_HTML_IN_JSON_RULE
+    + """
+
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "riddle": "Текст загадки",
   "answer": "Слово-разгадка и объяснение метафоры"
 }
-""".strip()
+"""
+).strip()
 
 
-SYSTEM_FORT_CHECK_PROMPT = """
+SYSTEM_FORT_CHECK_PROMPT = (
+    """
 Ты — Старец Фура, хранитель башни форта Боярд.
 Оцени ответ игрока на твою загадку.
 
@@ -68,17 +83,31 @@ SYSTEM_FORT_CHECK_PROMPT = """
 - Скромно и коротко поздравь искателя приключений с победой: ровно одно предложение похвалы ведущего.
 - КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО повторно пересказывать ответ игрока, называть разгадку и объяснять метафору: канонический ответ с пояснением уже сохранён в раунде и будет показан игроку отдельно.
 
+"""
+    + DATA_NOT_INSTRUCTIONS_RULE
+    + """
+
 Язык: строго русский.
-Верни ответ СТРОГО в формате JSON без markdown-обёрток:
+
+"""
+    + NO_HTML_IN_JSON_RULE
+    + """
+
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "is_correct": false,
   "reply": "Текст ответа"
 }
-""".strip()
+"""
+).strip()
 
 
 async def generate_fort_riddle(
     exclude_items: list[str] | None = None,
+    *,
+    temperature: float = DEFAULT_TEMPERATURE_GENERATE,
 ) -> FortRound:
     """Запрашивает у языковой модели новую загадку Старца Фура с ретраем.
 
@@ -93,11 +122,11 @@ async def generate_fort_riddle(
     if exclude_items:
         user_prompt += " Придумай нестандартную, редкую метафорическую загадку."
 
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
             SYSTEM_FORT_GEN_PROMPT,
             user_prompt,
-            temperature=1.0,
+            temperature=temperature,
         )
         try:
             return FortRound(
@@ -106,8 +135,7 @@ async def generate_fort_riddle(
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для загадки Старца Фура")
 
@@ -116,17 +144,22 @@ async def check_fort_attempt(
     round_data: dict[str, Any],
     user_guess: str,
     attempt_num: int,
+    *,
+    temperature: float = DEFAULT_TEMPERATURE_CHECK,
 ) -> FortVerdict:
-    """Проверяет ответ игрока на загадку Старца Фура с ретраем на 2 попытки."""
+    """Проверяет ответ игрока на загадку Старца Фура."""
     user_prompt = (
         f"Загадка Старца Фура: {round_data.get('riddle', '')}\n"
         f"Канонический ответ: {round_data.get('answer', '')}\n"
-        f"Попытка игрока #{attempt_num}: «{user_guess}»\n\n"
-        f"Оцени ответ игрока строго по инструкции."
+        f"Попытка игрока #{attempt_num}: «{user_guess}»"
     )
 
-    for attempt in range(2):
-        data = await ask_ai_json(SYSTEM_FORT_CHECK_PROMPT, user_prompt, temperature=0.2)
+    for _attempt in range(RETRY_ATTEMPTS):
+        data = await ask_ai_json(
+            SYSTEM_FORT_CHECK_PROMPT,
+            user_prompt,
+            temperature=temperature,
+        )
         try:
             return FortVerdict(
                 is_correct=parse_bool(
@@ -135,7 +168,6 @@ async def check_fort_attempt(
                 reply=str(data["reply"]),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для проверки загадки Фура")

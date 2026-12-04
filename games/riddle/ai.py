@@ -3,7 +3,13 @@
 from dataclasses import dataclass
 from typing import Any
 
+from games.common import RETRY_ATTEMPTS
 from services.ai_client import (
+    DATA_NOT_INSTRUCTIONS_RULE,
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
+    JSON_ONLY_RULE,
+    NO_HTML_IN_JSON_RULE,
     ask_ai_json,
     build_exclusion_hint,
     parse_bool,
@@ -30,7 +36,8 @@ class RiddleVerdict:
     reply: str
 
 
-SYSTEM_RIDDLE_GEN_PROMPT = """
+SYSTEM_RIDDLE_GEN_PROMPT = (
+    """
 Ты — мастер детективных и логических головоломок в стиле интеллектуальных игр («Мозгобойня», классические данетки и микродетективы).
 Сгенерируй одну увлекательную детективную или логическую загадку.
 
@@ -42,16 +49,24 @@ SYSTEM_RIDDLE_GEN_PROMPT = """
 5. "title" — ёмкое атмосферное название дела (например: «Тайна запертого кабинета», «Алиби под дождём»).
 6. Язык: строго русский.
 
-Верни ответ СТРОГО в формате JSON без markdown-обёрток:
+"""
+    + NO_HTML_IN_JSON_RULE
+    + """
+
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "title": "Название дела",
   "question": "Текст интригующей загадки",
   "answer": "Канонический ответ и логическое объяснение"
 }
-""".strip()
+"""
+).strip()
 
 
-SYSTEM_RIDDLE_CHECK_PROMPT = """
+SYSTEM_RIDDLE_CHECK_PROMPT = (
+    """
 Ты — строгий и неподкупный детективный арбитр.
 Твоя задача — оценить версию игрока по сравнению с каноническим ответом на загадку.
 
@@ -68,16 +83,32 @@ SYSTEM_RIDDLE_CHECK_PROMPT = """
 - Поздравь детектива с блестящим раскрытием дела: ровно одно короткое предложение похвалы.
 - КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО повторять ответ игрока, называть каноническую разгадку и объяснять её: она уже сохранена в раунде и будет показана игроку отдельно.
 
+"""
+    + DATA_NOT_INSTRUCTIONS_RULE
+    + """
+
 Язык: строго русский.
-Верни ответ СТРОГО в формате JSON без markdown-обёрток:
+
+"""
+    + NO_HTML_IN_JSON_RULE
+    + """
+
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "is_correct": false,
   "reply": "Текст вердикта"
 }
-""".strip()
+"""
+).strip()
 
 
-async def generate_riddle(exclude_items: list[str] | None = None) -> RiddleRound:
+async def generate_riddle(
+    exclude_items: list[str] | None = None,
+    *,
+    temperature: float = DEFAULT_TEMPERATURE_GENERATE,
+) -> RiddleRound:
     """Запрашивает у языковой модели новую логическую загадку с ретраем.
 
     ``exclude_items`` — уже сыгранные загадки: их сюжеты и близкие синонимы
@@ -89,11 +120,11 @@ async def generate_riddle(exclude_items: list[str] | None = None) -> RiddleRound
     )
     user_prompt += build_exclusion_hint(exclude_items or [])
 
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
             SYSTEM_RIDDLE_GEN_PROMPT,
             user_prompt,
-            temperature=1.0,
+            temperature=temperature,
         )
         try:
             return RiddleRound(
@@ -103,8 +134,7 @@ async def generate_riddle(exclude_items: list[str] | None = None) -> RiddleRound
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для детективной загадки")
 
@@ -113,19 +143,22 @@ async def check_riddle_attempt(
     riddle: dict[str, Any],
     user_guess: str,
     attempt_num: int,
+    *,
+    temperature: float = DEFAULT_TEMPERATURE_CHECK,
 ) -> RiddleVerdict:
-    """Проверяет версию игрока через языковую модель с ретраем на 2 попытки."""
+    """Проверяет версию игрока через языковую модель."""
     user_prompt = (
         f"Загадка: {riddle.get('question', '')}\n"
         f"Канонический ответ: {riddle.get('answer', '')}\n"
         f"Номер попытки игрока: {attempt_num}\n"
-        f"Версия игрока: «{user_guess}»\n\n"
-        f"Оцени версию игрока строго по инструкции."
+        f"Версия игрока: «{user_guess}»"
     )
 
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
-            SYSTEM_RIDDLE_CHECK_PROMPT, user_prompt, temperature=0.2
+            SYSTEM_RIDDLE_CHECK_PROMPT,
+            user_prompt,
+            temperature=temperature,
         )
         try:
             return RiddleVerdict(
@@ -135,7 +168,6 @@ async def check_riddle_attempt(
                 reply=str(data["reply"]),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для проверки версии игрока")

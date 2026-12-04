@@ -13,7 +13,7 @@ from helpers import EventRouter, FakeAiInstaller, FsmContextFactory, Stubber
 
 import games.sql.ai as sql_ai
 from common_keyboards import MainCb
-from games.common import ItLevel
+from games.common import IT_LEVEL_DIRECTIVE_RULE, ItLevel, build_level_hint
 from games.sql.ai import (
     SQL_TASK_TYPES,
     SQL_TOPICS,
@@ -65,6 +65,25 @@ async def test_sql_generator_passes_chosen_topic(
     assert task.topic == SQL_TOPICS[2]
     assert task.task_type == SQL_TASK_TYPES[0]
     assert task.answer == LEVEL_TASK["answer"]
+
+
+async def test_sql_prompt_has_level_and_no_topic_list(
+    fake_ai: FakeAiInstaller,
+    stub: Stubber,
+) -> None:
+    """В задании только выбранная тема и уровень, без перечня всех тем."""
+    client = fake_ai([dict(LEVEL_TASK)])
+    stub.value("games.sql.ai.random.choice", lambda items: items[0])
+
+    await generate_sql_task(SQL_TOPICS[2], level=ItLevel.JUNIOR)
+
+    prompt = client.calls[0].user_prompt
+    assert build_level_hint(ItLevel.JUNIOR) in prompt
+    assert "Остальные темы тренажёра" not in prompt
+    assert SQL_TOPICS[0] not in prompt
+    assert IT_LEVEL_DIRECTIVE_RULE in sql_ai.SYSTEM_SQL_GEN_PROMPT
+    assert "Junior" not in sql_ai.SYSTEM_SQL_CHECK_PROMPT
+    assert IT_LEVEL_DIRECTIVE_RULE in sql_ai.SYSTEM_SQL_CHECK_PROMPT
 
 
 async def test_generate_sql_task_keeps_coded_task_type(

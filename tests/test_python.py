@@ -12,7 +12,7 @@ import pytest
 from helpers import FakeAiInstaller, Stubber
 
 import games.python.ai as python_ai
-from games.common import ItLevel, build_level_hint
+from games.common import IT_LEVEL_DIRECTIVE_RULE, ItLevel, build_level_hint
 from games.python.ai import (
     PYTHON_TASK_TYPES,
     PYTHON_TOPICS,
@@ -21,6 +21,7 @@ from games.python.ai import (
     generate_python_task,
 )
 from games.python.handler import PythonStates, python_router
+from services.ai_client import NO_HTML_IN_JSON_RULE
 
 # Ответ LLM, который возвращает генератор в сценариях.
 LLM_TASK: dict[str, str] = {
@@ -48,17 +49,30 @@ async def test_generate_python_task_retries_on_other_topic(
 
 
 def test_python_system_prompts_are_level_neutral() -> None:
-    """Системные промпты без "Senior" в роли и запрещают HTML-теги в JSON."""
+    """Системные промпты без описаний уровней, но с запретом HTML в JSON."""
+    written_levels = ("Junior", "Middle", "Senior")
+
     for prompt in (
         python_ai.SYSTEM_PYTHON_GEN_PROMPT,
         python_ai.SYSTEM_PYTHON_CHECK_PROMPT,
     ):
-        assert "Senior" not in prompt
-        assert "<br>" in prompt
+        assert IT_LEVEL_DIRECTIVE_RULE in prompt
+        assert not any(level in prompt for level in written_levels)
+        assert NO_HTML_IN_JSON_RULE in prompt
 
     assert "опытный Python-разработчик, QA-инженер" in (
         python_ai.SYSTEM_PYTHON_GEN_PROMPT
     )
+
+
+def test_python_gen_prompt_allows_code_tag_in_prompt_text() -> None:
+    """Код в условии и эталоне — в ``<code>``, остальные теги запрещены."""
+    prompt = python_ai.SYSTEM_PYTHON_GEN_PROMPT
+
+    assert "Фрагмент кода оборачивай в тег <code>...</code>" in prompt
+    assert "Код внутри answer оборачивай в тег <code>...</code>" in prompt
+    assert "Другие HTML-теги не используй" in prompt
+    assert "В prompt_text не используй HTML-теги" not in prompt
 
 
 async def test_generate_and_check_python_use_level(
@@ -92,7 +106,8 @@ async def test_generate_python_task_raises_on_broken_json(
     fake_ai([{}, {}])
     stub.value("games.python.ai.random.choice", lambda items: items[0])
 
-    with pytest.raises(KeyError):
+    # Обе попытки из ``RETRY_ATTEMPTS`` отработали: наружу уходит RuntimeError.
+    with pytest.raises(RuntimeError):
         await generate_python_task(PYTHON_TOPICS[0])
 
 

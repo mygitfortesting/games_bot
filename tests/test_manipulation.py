@@ -39,6 +39,10 @@ from games.manipulation.keyboards import (
     manipulation_replying_kb,
     manipulation_round_kb,
 )
+from services.ai_client import (
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
+)
 
 # Раунд: правильный приём под индексом 1.
 ROUND_PAYLOAD: dict[str, Any] = {
@@ -289,7 +293,7 @@ async def test_generate_round_prompt_has_seed_and_exclusion(
     assert "«мост»" in prompt
     assert "СТРОГИЙ ЗАПРЕТ" in prompt
     assert "старая реплика" in prompt
-    assert client.calls[0].temperature == 0.9
+    assert client.calls[0].temperature == DEFAULT_TEMPERATURE_GENERATE
 
 
 async def test_generate_round_clamps_index(fake_ai: FakeAiInstaller) -> None:
@@ -329,4 +333,5 @@ async def test_evaluate_reply_parses_model(fake_ai: FakeAiInstaller) -> None:
     prompt = client.calls[0].user_prompt
     assert ROUND_PAYLOAD["quote"] in prompt
     assert ROUND_PAYLOAD["options"][1] in prompt
-    assert client.calls[0].temperature == 0.3
+    assert "Оцени ответ игрока строго по инструкции" not in prompt
+    assert client.calls[0].temperature == DEFAULT_TEMPERATURE_CHECK

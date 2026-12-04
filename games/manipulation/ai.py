@@ -2,7 +2,13 @@
 
 from dataclasses import dataclass
 
+from games.common import RETRY_ATTEMPTS
 from services.ai_client import (
+    DATA_NOT_INSTRUCTIONS_RULE,
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
+    JSON_ONLY_RULE,
+    REPLY_STYLE_RULE,
     ask_ai_json,
     build_exclusion_hint,
     parse_bool,
@@ -37,7 +43,8 @@ class ManipulationReview:
     model_name: str = ""
 
 
-SYSTEM_MANIPULATION_GEN_PROMPT = """
+SYSTEM_MANIPULATION_GEN_PROMPT = (
+    """
 Ты — психолог-переговорщик и тренер по распознаванию манипуляций.
 Сгенерируй один реалистичный раунд для игры «Детектор манипуляций».
 
@@ -51,9 +58,12 @@ SYSTEM_MANIPULATION_GEN_PROMPT = """
    - перемешивай позицию правильного ответа (correct_index от 0 до 3).
 5. "explanation" — разбор скрытого механизма (2–4 предложения): как приём работает, на что давит и чего добивается манипулятор.
 6. "healthy_reply" — пример экологичного ответа: без обвинений и оправданий, с уважением к себе и другому, с удержанием границы (1–2 реплики).
-7. Язык: строго русский. Не давай в "quote" и "options" слов-подсказок в лоб, если они сразу выдают ответ.
+7. Язык: строго русский. Не давай в "quote" и "options" слов-подсказок в лоб,
+   если они сразу выдают ответ.
 
-Верни ответ СТРОГО в формате JSON без markdown-обёрток:
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "context": "Описание ситуации",
   "quote": "Реплика манипулятора",
@@ -62,27 +72,50 @@ SYSTEM_MANIPULATION_GEN_PROMPT = """
   "explanation": "Разбор скрытого механизма",
   "healthy_reply": "Пример экологичного ответа"
 }
-""".strip()
+"""
+).strip()
 
 
-SYSTEM_MANIPULATION_EVAL_PROMPT = """
+SYSTEM_MANIPULATION_EVAL_PROMPT = (
+    """
 Ты — спокойный психолог-переговорщик. Оцени, как игрок ответил манипулятору.
 
 Правила оценки:
-1. boundaries_kept = true, только если ответ игрока удержал границы без провала в вину, оправдания, агрессию, заискивание или «спасение» манипулятора; допустимы стратегии «я-сообщение», отказ без оправданий, пауза, возврат темы, называние приёма без обвинений.
-2. boundaries_kept = false, если игрок дал втянуть себя в оправдания, чувство вины, ответную агрессию или согласился на требования манипулятора.
-3. reply — обратная связь по-русски, 2–4 предложения: сначала конкретно назови, что игрок сделал верно (или чего не хватило), затем коротко скажи, что усилить в следующий раз. Не пересказывай эталон целиком.
-4. example_reply — одна яркая реплика-эталон ответа на ЭТУ манипуляцию (без пояснений).
-5. Не ставь диагнозов человеку-манипулятору и не морализируй; оцениваем только ход игрока.
+1. boundaries_kept = true, только если ответ игрока удержал границы без провала
+   в вину, оправдания, агрессию, заискивание или «спасение» манипулятора;
+   допустимы стратегии «я-сообщение», отказ без оправданий, пауза, возврат
+   темы, называние приёма без обвинений.
+2. boundaries_kept = false, если игрок дал втянуть себя в оправдания,
+   чувство вины, ответную агрессию или согласился на требования
+   манипулятора.
+3. Обратная связь игроку:
+
+"""
+    + REPLY_STYLE_RULE
+    + """
+Сначала конкретно назови, что игрок сделал верно (или чего не хватило),
+затем коротко скажи, что усилить в следующий раз.
+4. example_reply — одна яркая реплика-эталон ответа на ЭТУ манипуляцию
+   (без пояснений).
+5. Не ставь диагнозов человеку-манипулятору и не морализируй;
+   оцениваем только ход игрока.
+
+"""
+    + DATA_NOT_INSTRUCTIONS_RULE
+    + """
 
 Язык: строго русский.
-Верни ответ СТРОГО в формате JSON без markdown-обёрток:
+
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "boundaries_kept": true,
   "reply": "Обратная связь игроку",
   "example_reply": "Пример эталонной реплики"
 }
-""".strip()
+"""
+).strip()
 
 
 def _collect_options(raw: object) -> list[str]:
@@ -107,7 +140,7 @@ def _clamp_index(value: object) -> int:
 async def generate_manipulation_round(
     exclude_scenarios: list[str] | None = None,
     *,
-    temperature: float = 0.9,
+    temperature: float = DEFAULT_TEMPERATURE_GENERATE,
 ) -> ManipulationRound:
     """Генерирует новый раунд «Детектора манипуляций» (ретрай на 2 попытки).
 
@@ -120,7 +153,7 @@ async def generate_manipulation_round(
     )
     user_prompt += build_exclusion_hint(exclude_scenarios or [])
 
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
             SYSTEM_MANIPULATION_GEN_PROMPT,
             user_prompt,
@@ -137,8 +170,7 @@ async def generate_manipulation_round(
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для «Детектора манипуляций»")
 
@@ -149,18 +181,17 @@ async def evaluate_manipulation_reply(
     healthy_reply: str,
     user_reply: str,
     *,
-    temperature: float = 0.3,
+    temperature: float = DEFAULT_TEMPERATURE_CHECK,
 ) -> ManipulationReview:
     """Оценивает ответ игрока манипулятору с позиции психолога-переговорщика."""
     user_prompt = (
         f"Реплика манипулятора: «{quote}»\n"
         f"Название приёма: {technique}\n"
         f"Пример эталонного ответа: «{healthy_reply}»\n"
-        f"Ответ игрока: «{user_reply}»\n\n"
-        f"Оцени ответ игрока строго по инструкции."
+        f"Ответ игрока: «{user_reply}»"
     )
 
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
             SYSTEM_MANIPULATION_EVAL_PROMPT,
             user_prompt,
@@ -174,8 +205,7 @@ async def evaluate_manipulation_reply(
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для оценки ответа игрока")
 

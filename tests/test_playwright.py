@@ -11,6 +11,7 @@
 from helpers import EventRouter, FakeAiInstaller, FsmContextFactory, Stubber
 
 import games.playwright.ai as playwright_ai
+from games.common import IT_LEVEL_DIRECTIVE_RULE, ItLevel, build_level_hint
 from games.playwright.ai import (
     PLAYWRIGHT_TASK_TYPES,
     PLAYWRIGHT_TOPICS,
@@ -18,6 +19,7 @@ from games.playwright.ai import (
     generate_playwright_task,
 )
 from games.playwright.handler import PlaywrightStates, playwright_router
+from services.ai_client import NO_HTML_IN_JSON_RULE
 
 # Функция проверки ответа, которую подменяют сценарии раунда.
 CHECK = "games.playwright.handler.check_playwright_answer"
@@ -51,6 +53,9 @@ def test_playwright_generator_keeps_python_stack() -> None:
     assert "Язык: только Python" in prompt
     assert "Не используй JavaScript, TypeScript, Selenium" in prompt
     assert "Не смешивай синхронный и асинхронный API" in prompt
+    # Код в условии и эталоне — в <code>, остальные теги запрещены.
+    assert "оборачивай в тег <code>...</code>" in prompt
+    assert NO_HTML_IN_JSON_RULE in prompt
 
 
 def test_playwright_check_rejects_other_stacks() -> None:
@@ -58,7 +63,45 @@ def test_playwright_check_rejects_other_stacks() -> None:
     prompt = playwright_ai.SYSTEM_PLAYWRIGHT_CHECK_PROMPT
 
     assert "Не оценивай ответ с позиции Selenium" in prompt
-    assert "Не предъявляй требования выше уровня" in prompt
+    assert NO_HTML_IN_JSON_RULE in prompt
+
+
+def test_playwright_system_prompts_are_level_neutral() -> None:
+    """Описание уровней в промптах не дублируется: только ``ItLevel``."""
+    written_levels = ("Junior", "Middle", "Senior")
+
+    for prompt in (
+        playwright_ai.SYSTEM_PLAYWRIGHT_GEN_PROMPT,
+        playwright_ai.SYSTEM_PLAYWRIGHT_CHECK_PROMPT,
+    ):
+        assert IT_LEVEL_DIRECTIVE_RULE in prompt
+        assert not any(level in prompt for level in written_levels)
+
+
+async def test_playwright_prompt_has_level_and_no_topic_list(
+    fake_ai: FakeAiInstaller,
+    stub: Stubber,
+) -> None:
+    """В задании только выбранная тема и уровень, без перечня всех тем."""
+    client = fake_ai(
+        [
+            {
+                "topic": PLAYWRIGHT_TOPICS[0],
+                "task_type": PLAYWRIGHT_TASK_TYPES[0],
+                "prompt_text": "Напиши тест",
+                "answer": "<code>expect(page).to_have_title()</code>",
+            }
+        ]
+    )
+    stub.value(PICK_CHOICE, lambda items: items[0])
+    stub.value(PICK_WEIGHTED_CHOICE, lambda population, **_: [population[0]])
+
+    await generate_playwright_task(PLAYWRIGHT_TOPICS[0], level=ItLevel.JUNIOR)
+
+    prompt = client.calls[0].user_prompt
+    assert build_level_hint(ItLevel.JUNIOR) in prompt
+    assert "Остальные темы тренажёра" not in prompt
+    assert PLAYWRIGHT_TOPICS[1] not in prompt
 
 
 async def test_playwright_retries_on_broken_json(

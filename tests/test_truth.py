@@ -34,7 +34,7 @@ from games.truth.keyboards import (
     truth_game_keyboard,
     truth_topics_keyboard,
 )
-from services.ai_client import SEED_WORDS
+from services.ai_client import DEFAULT_TEMPERATURE_GENERATE, SEED_WORDS
 
 # Раунд и данные FSM в том же виде, в каком их сохраняет хендлер.
 ROUND = TruthRound(
@@ -188,17 +188,17 @@ async def test_generate_truth_round_parses_flag(
 async def test_generate_truth_round_failure_after_retries(
     fake_ai: FakeAiInstaller,
 ) -> None:
-    """KeyError, если обе попытки завершились битой структурой."""
+    """Обе попытки вернули битую структуру — наружу уходит RuntimeError."""
     fake_ai([{"invalid": "data"}])
 
-    with pytest.raises(KeyError):
+    with pytest.raises(RuntimeError):
         await generate_truth_round("Кино")
 
 
 async def test_generate_truth_round_forbids_repeats_and_is_creative(
     fake_ai: FakeAiInstaller,
 ) -> None:
-    """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
+    """Запрет повторов, творческое слово и творческая температура в запросе."""
     client = fake_ai([ROUND_PAYLOAD])
 
     await generate_truth_round("🎬 Кино", exclude_items=["Бананы радиоактивны"])
@@ -207,7 +207,7 @@ async def test_generate_truth_round_forbids_repeats_and_is_creative(
     assert "Бананы радиоактивны" in prompt
     assert "СТРОГИЙ ЗАПРЕТ" in prompt
     assert any(word in prompt for word in SEED_WORDS)
-    assert client.calls[0].temperature == 1.0
+    assert client.calls[0].temperature == DEFAULT_TEMPERATURE_GENERATE
 
 
 # ---------------------------------------------------------------------------

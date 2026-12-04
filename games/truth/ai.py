@@ -2,7 +2,11 @@
 
 from dataclasses import dataclass
 
+from games.common import RETRY_ATTEMPTS
 from services.ai_client import (
+    DEFAULT_TEMPERATURE_GENERATE,
+    JSON_ONLY_RULE,
+    NO_HTML_IN_JSON_RULE,
     ask_ai_json,
     build_exclusion_hint,
     parse_bool,
@@ -22,7 +26,8 @@ class TruthRound:
     model_name: str = ""
 
 
-SYSTEM_TRUTH_PROMPT = """
+SYSTEM_TRUTH_PROMPT = (
+    """
 Ты — эрудированный и остроумный ведущий интеллектуальной блиц-викторины «Правда или ложь».
 Твоя задача — сгенерировать один захватывающий раунд на заданную тему.
 
@@ -39,13 +44,20 @@ SYSTEM_TRUTH_PROMPT = """
 5. "explanation" — короткое (2–3 предложения), живое и познавательное пояснение: почему это правда или как всё обстоит на самом деле, если утверждение ложно.
 6. Язык: русский.
 
-Верни ответ СТРОГО в формате JSON без markdown-обёрток и лишнего текста:
+"""
+    + NO_HTML_IN_JSON_RULE
+    + """
+
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "statement": "Текст утверждения",
   "is_true": true,
   "explanation": "Короткое увлекательное пояснение."
 }
-""".strip()
+"""
+).strip()
 
 
 # Уточнения для отдельных тем: что именно брать за основу фактов и выдумок.
@@ -75,6 +87,8 @@ def _topic_hint(topic: str) -> str:
 async def generate_truth_round(
     topic: str,
     exclude_items: list[str] | None = None,
+    *,
+    temperature: float = DEFAULT_TEMPERATURE_GENERATE,
 ) -> TruthRound:
     """Запрашивает у языковой модели новый раунд игры «Правда или ложь».
 
@@ -89,11 +103,11 @@ async def generate_truth_round(
     )
     user_prompt += build_exclusion_hint(exclude_items or [])
 
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
             SYSTEM_TRUTH_PROMPT,
             user_prompt,
-            temperature=1.0,
+            temperature=temperature,
         )
         try:
             return TruthRound(
@@ -104,7 +118,6 @@ async def generate_truth_round(
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для игры «Правда или ложь»")

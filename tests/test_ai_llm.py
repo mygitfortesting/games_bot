@@ -5,7 +5,7 @@
 автопоказ эталона, копилка ``SAVE_CARD_TAG`` и HTML-экранирование)
 проверяются в ``test_it_trainers.py``; здесь только то, чем AI & LLM
 отличается: амперсанд в кнопке, в меню и в текстах — HTML-сущность
-``&amp;``, а системные промпты запрещают Markdown в значениях JSON.
+``&amp;``, а системные промпты запрещают HTML и Markdown в значениях JSON.
 """
 
 from helpers import EventRouter, FsmContextFactory, Stubber
@@ -15,18 +15,29 @@ import games.ai_llm.handler as ai_llm_handler
 from common_keyboards import MainButton
 from games.ai_llm.ai import AI_LLM_TASK_TYPES, AI_LLM_TOPICS, AiLlmTask
 from games.ai_llm.keyboards import AiLlmCb
-from games.common import ItLevel
+from games.common import IT_LEVEL_DIRECTIVE_RULE, ItLevel
+from services.ai_client import NO_HTML_IN_JSON_RULE
 
 
 def test_ai_llm_system_prompts_forbid_markdown() -> None:
-    """Оба промпта запрещают Markdown и HTML в JSON, кроме тега ``<code>``."""
+    """Оба промпта запрещают HTML-теги и Markdown в значениях JSON."""
     for prompt in (
         ai_llm_ai.SYSTEM_AI_LLM_GEN_PROMPT,
         ai_llm_ai.SYSTEM_AI_LLM_CHECK_PROMPT,
     ):
-        # Правило перенесено в промптах на две строки: проверяем по словам.
-        assert "Не используй Markdown-символы" in prompt
-        assert "для кода используй только тег <code>...</code>" in prompt
+        assert NO_HTML_IN_JSON_RULE in prompt
+
+
+def test_ai_llm_system_prompts_are_level_neutral() -> None:
+    """Описание уровней в промптах не дублируется: только ``ItLevel``."""
+    written_levels = ("Junior", "Middle", "Senior")
+
+    for prompt in (
+        ai_llm_ai.SYSTEM_AI_LLM_GEN_PROMPT,
+        ai_llm_ai.SYSTEM_AI_LLM_CHECK_PROMPT,
+    ):
+        assert IT_LEVEL_DIRECTIVE_RULE in prompt
+        assert not any(level in prompt for level in written_levels)
 
 
 def test_ai_llm_menu_label_uses_html_entity() -> None:

@@ -11,7 +11,7 @@
 from helpers import EventRouter, FakeAiInstaller, FsmContextFactory, Stubber
 
 import games.git.ai as git_ai
-from games.common import ItLevel
+from games.common import IT_LEVEL_DIRECTIVE_RULE, ItLevel, build_level_hint
 from games.git.ai import (
     GIT_TASK_TYPES,
     GIT_TOPICS,
@@ -19,6 +19,7 @@ from games.git.ai import (
     generate_git_task,
 )
 from games.git.handler import GitStates, git_router
+from services.ai_client import NO_HTML_IN_JSON_RULE
 
 # Функция проверки ответа, которую подменяют сценарии раунда.
 CHECK = "games.git.handler.check_git_answer"
@@ -38,13 +39,16 @@ TRICKY_ROUND = {**ROUND_DATA, "answer": TRICKY_REFERENCE}
 
 
 def test_git_system_prompts_are_level_neutral() -> None:
-    """Системные промпты без "Senior" в роли и запрещают HTML-теги в JSON."""
+    """Описание уровней в промптах не дублируется: только ``ItLevel``."""
+    written_levels = ("Junior", "Middle", "Senior")
+
     for prompt in (
         git_ai.SYSTEM_GIT_GEN_PROMPT,
         git_ai.SYSTEM_GIT_CHECK_PROMPT,
     ):
-        assert "Senior" not in prompt
-        assert "<br>" in prompt
+        assert IT_LEVEL_DIRECTIVE_RULE in prompt
+        assert not any(level in prompt for level in written_levels)
+        assert NO_HTML_IN_JSON_RULE in prompt
 
     assert "контролю версий Git" in git_ai.SYSTEM_GIT_GEN_PROMPT
 
@@ -72,7 +76,7 @@ async def test_generate_git_task_normalizes_task_type(
     stub: Stubber,
 ) -> None:
     """Формат задачи от модели приводится к своей подписи из ``GIT_TASK_TYPES``."""
-    fake_ai(
+    client = fake_ai(
         [
             {
                 "topic": GIT_TOPICS[0],
@@ -89,6 +93,11 @@ async def test_generate_git_task_normalizes_task_type(
     # Формат от модели переопределяется подписью из своего Enum.
     assert task.task_type == GIT_TASK_TYPES[2]
     assert task.topic == GIT_TOPICS[0]
+    # В задании только выбранная тема и уровень, без перечня всех тем.
+    prompt = client.calls[0].user_prompt
+    assert build_level_hint(ItLevel.SENIOR) in prompt
+    assert "Остальные темы тренажёра" not in prompt
+    assert GIT_TOPICS[1] not in prompt
 
 
 def test_git_router_keeps_its_name_for_logs() -> None:

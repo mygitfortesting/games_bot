@@ -1,6 +1,11 @@
 from dataclasses import dataclass
 
-from services.ai_client import ask_ai_json
+from games.common import RETRY_ATTEMPTS
+from services.ai_client import (
+    DEFAULT_TEMPERATURE_GENERATE,
+    JSON_ONLY_RULE,
+    ask_ai_json,
+)
 
 
 @dataclass(frozen=True)
@@ -14,7 +19,8 @@ class EchoRound:
     model_name: str = ""
 
 
-SYSTEM_ECHO_PROMPT = """
+SYSTEM_ECHO_PROMPT = (
+    """
 Ты — супервизор и мастер провокативной психологии (школа Фрэнка Фарелли).
 Сгенерируй сложный, тонкий раунд для игры «Эхо — найди повторяющийся механизм».
 
@@ -40,7 +46,9 @@ SYSTEM_ECHO_PROMPT = """
 - Перемешивай позицию правильного ответа (correct_index от 0 до 3).
 - Язык: русский.
 
-Верни ответ СТРОГО в формате JSON без markdown-обёрток:
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "phrases": ["реплика 1", "реплика 2", "реплика 3", "реплика 4"],
   "options": ["вариант 1", "вариант 2", "вариант 3", "вариант 4"],
@@ -48,17 +56,23 @@ SYSTEM_ECHO_PROMPT = """
   "explanation": "Разбор: какой общий стержень объединяет все 4 реплики и почему
   остальные варианты не подходят ко всем ситуациям сразу."
 }
-""".strip()
+"""
+).strip()
 
 
-async def generate_echo_round() -> EchoRound:
+async def generate_echo_round(
+    *,
+    temperature: float = DEFAULT_TEMPERATURE_GENERATE,
+) -> EchoRound:
     """Запрашивает у единого AI-клиента новый раунд игры «Эхо».
 
     Ретраим дважды: модель может вернуть битый JSON или пропустить поле.
     """
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
-            SYSTEM_ECHO_PROMPT, "Сгенерируй новый уникальный кейс."
+            SYSTEM_ECHO_PROMPT,
+            "Сгенерируй новый уникальный кейс.",
+            temperature=temperature,
         )
         try:
             # Валидация структуры: при KeyError/TypeError считаем ответ браком
@@ -71,7 +85,6 @@ async def generate_echo_round() -> EchoRound:
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для игры «Эхо»")

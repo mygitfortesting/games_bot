@@ -38,7 +38,11 @@ from games.riddle.keyboards import (
     riddle_round_kb,
     riddle_solving_kb,
 )
-from services.ai_client import SEED_WORDS
+from services.ai_client import (
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
+    SEED_WORDS,
+)
 
 # Дело для тестов и данные FSM в том же виде, что сохраняет хендлер.
 ROUND = RiddleRound(
@@ -146,13 +150,13 @@ async def test_check_riddle_attempt_parses_verdict(
     assert isinstance(verdict, RiddleVerdict)
     assert verdict.is_correct is expected
     assert verdict.reply == reply
-    assert client.calls[0].temperature == 0.2
+    assert client.calls[0].temperature == DEFAULT_TEMPERATURE_CHECK
 
 
 async def test_generate_riddle_forbids_repeats_and_is_creative(
     fake_ai: FakeAiInstaller,
 ) -> None:
-    """Запрет повторов, творческое слово и temperature=1.0 попадают в запрос."""
+    """Запрет повторов, творческое слово и творческая температура в запросе."""
     client = fake_ai([ROUND_PAYLOAD])
 
     await generate_riddle(exclude_items=["Тайна сейфа", "Алиби под дождём"])
@@ -161,7 +165,7 @@ async def test_generate_riddle_forbids_repeats_and_is_creative(
     assert "Тайна сейфа; Алиби под дождём" in prompt
     assert "СТРОГИЙ ЗАПРЕТ" in prompt
     assert any(word in prompt for word in SEED_WORDS)
-    assert client.calls[0].temperature == 1.0
+    assert client.calls[0].temperature == DEFAULT_TEMPERATURE_GENERATE
 
 
 # ---------------------------------------------------------------------------

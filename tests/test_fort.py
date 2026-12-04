@@ -38,6 +38,10 @@ from games.fort.keyboards import (
     fort_round_kb,
     fort_solving_kb,
 )
+from services.ai_client import (
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
+)
 
 # Загадка и данные FSM в том виде, в каком их сохраняет хендлер.
 ROUND = FortRound(
@@ -132,13 +136,13 @@ async def test_check_fort_attempt_parses_verdict(
     assert isinstance(verdict, FortVerdict)
     assert verdict.is_correct is expected
     assert verdict.reply == reply
-    assert client.calls[0].temperature == 0.2
+    assert client.calls[0].temperature == DEFAULT_TEMPERATURE_CHECK
 
 
 async def test_generate_fort_riddle_forbids_repeats_and_is_creative(
     fake_ai: FakeAiInstaller,
 ) -> None:
-    """Запрет на повтор и temperature=1.0 попадают в запрос генерации."""
+    """Запрет на повтор и творческая температура попадают в запрос генерации."""
     client = fake_ai([ROUND_DATA])
 
     await generate_fort_riddle(exclude_items=["Тень", "Время"])
@@ -146,7 +150,7 @@ async def test_generate_fort_riddle_forbids_repeats_and_is_creative(
     prompt = client.calls[0].user_prompt
     assert "Тень, Время" in prompt
     assert "СТРОГИЙ ЗАПРЕТ" in prompt
-    assert client.calls[0].temperature == 1.0
+    assert client.calls[0].temperature == DEFAULT_TEMPERATURE_GENERATE
 
 
 # ---------------------------------------------------------------------------

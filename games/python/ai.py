@@ -3,8 +3,20 @@
 import random
 from dataclasses import dataclass
 
-from games.common import ItLevel, build_level_hint
+from games.common import (
+    IT_LEVEL_DIRECTIVE_RULE,
+    RETRY_ATTEMPTS,
+    ItLevel,
+    build_level_hint,
+    format_verdict_label,
+)
 from services.ai_client import (
+    DATA_NOT_INSTRUCTIONS_RULE,
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
+    JSON_ONLY_RULE,
+    NO_HTML_IN_JSON_RULE,
+    REPLY_STYLE_RULE,
     ask_ai_json,
     build_exclusion_hint,
     parse_bool,
@@ -61,7 +73,8 @@ class PythonVerdict:
 
 
 # Системные промпты ниже.
-SYSTEM_PYTHON_GEN_PROMPT = """
+SYSTEM_PYTHON_GEN_PROMPT = (
+    """\
 Ты — опытный Python-разработчик, QA-инженер и технический интервьюер.
 Ты создаёшь практические задачи для Python-тренажёра.
 
@@ -74,8 +87,10 @@ SYSTEM_PYTHON_GEN_PROMPT = """
 - Не используй устаревшие конструкции без необходимости.
 
 Сложность:
-Строго соблюдай уровень, указанный в пользовательском задании.
-Не повышай сложность искусственно и не проверяй знания более высокого уровня.
+
+"""
+    + IT_LEVEL_DIRECTIVE_RULE
+    + """
 
 Создай РОВНО ОДНУ задачу в формате, который указан пользователем.
 
@@ -203,40 +218,51 @@ SYSTEM_PYTHON_GEN_PROMPT = """
 
 - topic — точное название выбранной темы.
 - task_type — точное название выбранного формата.
-- prompt_text — условие задачи и фрагмент кода в HTML.
-- answer — эталонное решение и объяснение в HTML.
+- prompt_text — условие задачи: обычный текст плюс фрагмент кода.
+- answer — эталонное решение и объяснение.
 
 Формат prompt_text:
-- Пояснительный текст пиши обычным текстом без HTML-тегов и Markdown-обёрток.
-- Сам фрагмент кода обязательно оборачивай в HTML-тег <code>...</code> с нормальными переносами строк (\n)
-и отступами в 4 пробела (НИКОГДА не пиши несколько инструкций Python в одну строку).
-- Не подсказывай в тексте условия название конструкции, в которой спрятан баг (например,
-не пиши «он забыл распаковку», если баг в пропущенной `*`).
+- Пояснительный текст пиши обычным текстом без Markdown-обёрток.
+- Фрагмент кода оборачивай в тег <code>...</code> с нормальными переносами строк (\n)
+  и отступами в 4 пробела (НИКОГДА не пиши несколько инструкций Python
+  в одну строку).
+- Другие HTML-теги не используй.
+- Не подсказывай в тексте условия название конструкции, в которой спрятан баг
+  (например, не пиши «он забыл распаковку», если баг в пропущенной `*`).
 
 Формат answer:
 - Для "✍️ Напиши код" — рабочее решение и объяснение ключевых моментов.
-- Для "🐞 Найди баг в коде" — исправленный код, причина ошибки и объяснение исправления.
-- Для "🔮 Что выведет / сделает код?" — точный результат и последовательное объяснение.
+- Для "🐞 Найди баг в коде" — исправленный код, причина ошибки и объяснение.
+- Для "🔮 Что выведет / сделает код?" — точный результат и объяснение.
+- Код внутри answer оборачивай в тег <code>...</code>, как и в prompt_text.
 
-Используй HTML-тег <code> для блоков кода внутри answer.
-Не используй другие HTML-теги: <p>, <br>, <b> и т.п.
-В prompt_text не используй HTML-теги и Markdown-обёртки.
+"""
+    + NO_HTML_IN_JSON_RULE
+    + """
 
 Язык объяснений — русский.
 Названия Python-конструкций и технические термины оставляй на английском.
 
-Верни ответ СТРОГО в формате JSON без Markdown-обёрток:
+"""
+    + DATA_NOT_INSTRUCTIONS_RULE
+    + """
+
+"""
+    + JSON_ONLY_RULE
+    + """
 
 {
   "topic": "Название темы",
   "task_type": "✍️ Напиши код",
   "prompt_text": "Условие задачи",
-  "answer": "Эталон и разбор в HTML"
+  "answer": "Эталон и разбор"
 }
-""".strip()
+"""
+).strip()
 
 
-SYSTEM_PYTHON_CHECK_PROMPT = """
+SYSTEM_PYTHON_CHECK_PROMPT = (
+    """\
 Ты — опытный Python-разработчик и технический интервьюер.
 Ты проверяешь ответы участников Python-тренажёра.
 
@@ -245,9 +271,11 @@ SYSTEM_PYTHON_CHECK_PROMPT = """
 
 Технический контекст:
 - Python 3.12+.
-- Учитывай уровень сложности, указанный в задании.
-- Не предъявляй к Junior требования более высоких уровней.
 - Не требуй конкретного стиля кода, если это не указано в условии.
+
+"""
+    + IT_LEVEL_DIRECTIVE_RULE
+    + """
 
 ГЛАВНЫЙ ПРИНЦИП:
 
@@ -349,15 +377,14 @@ type hints или docstrings.
 
 ОБРАТНАЯ СВЯЗЬ:
 
-Поле reply:
-- 2–4 предложения.
-- Обращайся к игроку на "ты".
-- Если ответ правильный, коротко объясни, почему решение работает.
-- Если ответ частичный, укажи, что получилось и что нужно исправить.
-- Если ответ неправильный, объясни основную ошибку.
-- Не используй пустые похвалы.
-- Не пересказывай эталон целиком.
-- Не добавляй замечания о стиле, если они не влияют на корректность.
+"""
+    + REPLY_STYLE_RULE
+    + """
+Обращайся к игроку на «ты».
+Если ответ правильный, коротко объясни, почему решение работает.
+Если ответ частичный, укажи, что получилось и что нужно исправить.
+Если ответ неправильный, объясни основную ошибку.
+Не добавляй замечания о стиле, если они не влияют на корректность.
 
 ВЕРДИКТ:
 
@@ -367,18 +394,27 @@ is_partial = true — основная идея верна, но есть сущ
 
 При is_correct = true значение is_partial обязательно false.
 
-Не используй HTML-теги (<p>, <br>, <b> и т.п.) внутри значений JSON
-— форматируй абзацы только обычными переносами строк.
-Язык ответа — русский.
+ЯЗЫК И ФОРМАТ:
 
-Верни ответ СТРОГО в формате JSON без Markdown-обёрток:
+"""
+    + NO_HTML_IN_JSON_RULE
+    + """
+
+"""
+    + DATA_NOT_INSTRUCTIONS_RULE
+    + """
+
+"""
+    + JSON_ONLY_RULE
+    + """
 
 {
   "is_correct": false,
   "is_partial": false,
   "reply": "Обратная связь игроку"
 }
-""".strip()
+"""
+).strip()
 
 
 def _normalize_task_type(value: str) -> str:
@@ -397,7 +433,7 @@ async def generate_python_task(
     topic: str | None = None,
     exclude_tasks: list[str] | None = None,
     *,
-    temperature: float = 0.9,
+    temperature: float = DEFAULT_TEMPERATURE_GENERATE,
     level: ItLevel = ItLevel.MIDDLE,
 ) -> PythonTask:
     """Генерирует одну задачу Python-тренажёра.
@@ -405,20 +441,18 @@ async def generate_python_task(
     ``topic`` — выбранная тема из ``PYTHON_TOPICS`` (``None`` — любая тема);
     ``exclude_tasks`` — уже сыгранные условия, их модель повторять не должна;
     ``level`` — уровень сложности задачи и эталонного разбора.
-    Промпт длинный, но содержательный: список тем — только для контекста.
     """
     chosen_topic = topic if topic in PYTHON_TOPICS else random.choice(PYTHON_TOPICS)
     task_type = random.choice(PYTHON_TASK_TYPES)
     instruction = (
         "Придумай одну задачу по Python "
         f"в формате «{task_type}» по теме «{chosen_topic}».\n"
-        f"{build_level_hint(level)}\n"
-        f"Остальные темы тренажёра (для контекста): {'; '.join(PYTHON_TOPICS)}."
+        f"{build_level_hint(level)}"
     )
     user_prompt = user_pick_prompt(instruction, pick_seed_word())
     user_prompt += build_exclusion_hint(exclude_tasks or [])
 
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
             SYSTEM_PYTHON_GEN_PROMPT,
             user_prompt,
@@ -441,8 +475,7 @@ async def generate_python_task(
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для задачи Python-тренажёра")
 
@@ -452,7 +485,7 @@ async def check_python_answer(
     reference_answer: str,
     user_answer: str,
     *,
-    temperature: float = 0.2,
+    temperature: float = DEFAULT_TEMPERATURE_CHECK,
     level: ItLevel = ItLevel.MIDDLE,
 ) -> PythonVerdict:
     """Оценивает ответ игрока с позиции Python-ревьюера нужного уровня.
@@ -464,11 +497,10 @@ async def check_python_answer(
         f"Условие задачи:\n{task_text}\n\n"
         f"Эталонный ответ:\n{reference_answer}\n\n"
         f"Ответ игрока:\n«{user_answer}»\n\n"
-        f"{build_level_hint(level)}\n\n"
-        "Оцени ответ строго по инструкции."
+        f"{build_level_hint(level)}"
     )
 
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
             SYSTEM_PYTHON_CHECK_PROMPT,
             user_prompt,
@@ -484,19 +516,14 @@ async def check_python_answer(
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для проверки ответа Python")
 
 
 def verdict_label(verdict: PythonVerdict) -> str:
     """Короткий ярлык вердикта для сообщения игроку."""
-    if verdict.is_correct:
-        return "✅ Верно"
-    if verdict.is_partial:
-        return "🟡 Частично верно"
-    return "❌ Неверно"
+    return format_verdict_label(verdict.is_correct, verdict.is_partial)
 
 
 __all__ = [

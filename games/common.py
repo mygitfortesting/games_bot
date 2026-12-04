@@ -20,6 +20,9 @@ from aiogram.fsm.context import FSMContext
 
 # Сколько последних раундов держим в истории: их игры не повторяют.
 HISTORY_LIMIT = 15
+# Сколько попыток даётся генерации и проверке ответа, пока не придёт валидный
+# JSON от модели.
+RETRY_ATTEMPTS = 2
 
 # Блочные HTML-теги, которые иногда вставляет LLM: игроку их видеть не нужно,
 # а Telegram их не понимает — абзацы превращаются в переносы строк.
@@ -113,6 +116,18 @@ IT_LEVEL_HINTS: dict[ItLevel, str] = {
     ),
 }
 
+# Общее правило для системных промптов IT-тренажёров: описание уровней живёт
+# только в ``IT_LEVEL_HINTS`` и уходит в задание через ``build_level_hint``.
+IT_LEVEL_DIRECTIVE_RULE = (
+    "Уровень сложности задан в пользовательском запросе — строго соблюдай его "
+    "и не предъявляй требования другого уровня."
+)
+
+# Ярлыки вердикта проверки ответа в сообщениях игроку.
+CORRECT_LABEL = "✅ Верно"
+PARTIAL_LABEL = "🟡 Частично верно"
+WRONG_LABEL = "❌ Неверно"
+
 
 _DEFAULT_IT_LEVEL: ItLevel = ItLevel.MIDDLE
 
@@ -133,6 +148,20 @@ async def set_it_level(state: FSMContext, level: ItLevel) -> None:
 def build_level_hint(level: ItLevel) -> str:
     """Директива уровня для промптов генерации и проверки ответа."""
     return IT_LEVEL_HINTS[level]
+
+
+def format_verdict_label(is_correct: bool, is_partial: bool) -> str:
+    """Короткий ярлык вердикта проверки: верно / частично / неверно.
+
+    Верный ответ важнее частичного: при ``is_correct=True`` любое значение
+    ``is_partial`` даёт «✅ Верно». Общий хелпер заменяет семь одинаковых
+    копий ``verdict_label`` из ``games/*/ai.py``.
+    """
+    if is_correct:
+        return CORRECT_LABEL
+    if is_partial:
+        return PARTIAL_LABEL
+    return WRONG_LABEL
 
 
 async def run_with_status[RoundT](

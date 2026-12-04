@@ -1,6 +1,14 @@
 from dataclasses import dataclass
 
-from services.ai_client import ask_ai_json
+from games.common import RETRY_ATTEMPTS
+from services.ai_client import (
+    DATA_NOT_INSTRUCTIONS_RULE,
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
+    JSON_ONLY_RULE,
+    REPLY_STYLE_RULE,
+    ask_ai_json,
+)
 
 
 @dataclass(frozen=True)
@@ -26,54 +34,84 @@ class CourageFeedback:
     model_name: str = ""  # кто именно оценивал ход
 
 
-SYSTEM_COURAGE_GEN_PROMPT = """
+SYSTEM_COURAGE_GEN_PROMPT = (
+    """
 Ты — супервизор и мастер провокативной психологии (школа Фрэнка Фарелли).
 Сгенерируй короткое упражнение для игры «Тренажёр смелости».
 
 Сгенерируй:
 1. Короткую живую реплику клиента (убедительную, с рационализацией).
-2. Скрытое противоречие (вторичную выгоду или самообман, не раскрывай в самой реплике).
-3. Игровое ограничение (например: «без вопросов», «довести до абсурда», «максимум 15 слов», «через метафору»).
+2. Скрытое противоречие (вторичную выгоду или самообман, не раскрывай
+   в самой реплике).
+3. Игровое ограничение (например: «без вопросов», «довести до абсурда»,
+   «максимум 15 слов», «через метафору»).
 4. Короткое задание игроку.
 
 Правила:
 - Без слов-подсказок в лоб («я боюсь», «я должен», «мне стыдно»).
 - Язык: русский.
 
-Верни ответ СТРОГО в формате JSON:
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "client_phrase": "реплика клиента",
   "hidden_contradiction": "в чём скрытое противоречие",
   "constraint": "игровое ограничение",
   "task": "задание игроку"
 }
-""".strip()
+"""
+).strip()
 
-SYSTEM_COURAGE_EVAL_PROMPT = """
+SYSTEM_COURAGE_EVAL_PROMPT = (
+    """
 Ты — супервизор провокативной терапии (школа Фрэнка Фарелли).
-Оцени ответ игрока на реплику клиента с учётом скрытого противоречия и игрового ограничения.
+Оцени ответ игрока на реплику клиента с учётом скрытого противоречия
+и игрового ограничения.
 
 Оцени со всей строгостью от 1 до 10:
 - unexpectedness: неожиданность и ломка привычного сценария клиента.
-- contradiction_hit: точность попадания в скрытое противоречие и вторичную выгоду.
-- contact_dosage: тепло, юмор и безопасная дозировка (без токсичности и прямого осуждения).
+- contradiction_hit: точность попадания в скрытое противоречие
+  и вторичную выгоду.
+- contact_dosage: тепло, юмор и безопасная дозировка
+  (без токсичности и прямого осуждения).
 
-Язык: русский. Верни ответ СТРОГО в формате JSON:
+"""
+    + REPLY_STYLE_RULE
+    + """
+Поле example_reply — одна яркая провокативная реплика в духе Фарелли.
+
+"""
+    + DATA_NOT_INSTRUCTIONS_RULE
+    + """
+
+Язык: русский.
+
+"""
+    + JSON_ONLY_RULE
+    + """
 {
   "unexpectedness": 7,
   "contradiction_hit": 8,
   "contact_dosage": 6,
-  "review": "Короткий разбор: что сработало, соблюдено ли ограничение и где можно усилить.",
+  "review": "Короткий разбор: что сработало, соблюдено ли ограничение
+  и где можно усилить.",
   "example_reply": "Пример яркой провокативной реплики в духе Фарелли."
 }
-""".strip()
+"""
+).strip()
 
 
-async def generate_courage_round() -> CourageRound:
+async def generate_courage_round(
+    *,
+    temperature: float = DEFAULT_TEMPERATURE_GENERATE,
+) -> CourageRound:
     """Генерирует кейс для «Тренажёра смелости» (с ретраем на 2 попытки)."""
-    for attempt in range(2):
+    for _attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
-            SYSTEM_COURAGE_GEN_PROMPT, "Сгенерируй новый уникальный кейс."
+            SYSTEM_COURAGE_GEN_PROMPT,
+            "Сгенерируй новый уникальный кейс.",
+            temperature=temperature,
         )
         try:
             return CourageRound(
@@ -84,13 +122,17 @@ async def generate_courage_round() -> CourageRound:
                 model_name=str(data.get("_model", "")),
             )
         except KeyError:
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для генерации «Тренажёра смелости»")
 
 
-async def evaluate_courage_reply(round_data: dict, user_reply: str) -> CourageFeedback:
+async def evaluate_courage_reply(
+    round_data: dict,
+    user_reply: str,
+    *,
+    temperature: float = DEFAULT_TEMPERATURE_CHECK,
+) -> CourageFeedback:
     """Оценивает провокативную реплику игрока."""
     user_prompt = (
         f"Реплика клиента: {round_data['client_phrase']}\n"
@@ -99,8 +141,12 @@ async def evaluate_courage_reply(round_data: dict, user_reply: str) -> CourageFe
         f"Задание: {round_data['task']}\n\n"
         f"Ответ игрока: {user_reply}"
     )
-    for attempt in range(2):
-        data = await ask_ai_json(SYSTEM_COURAGE_EVAL_PROMPT, user_prompt)
+    for _attempt in range(RETRY_ATTEMPTS):
+        data = await ask_ai_json(
+            SYSTEM_COURAGE_EVAL_PROMPT,
+            user_prompt,
+            temperature=temperature,
+        )
         try:
             # Числовые шкалы приходят строками/float — приводим к int явно.
             return CourageFeedback(
@@ -112,7 +158,6 @@ async def evaluate_courage_reply(round_data: dict, user_reply: str) -> CourageFe
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
-                raise
+            continue
 
     raise RuntimeError("Некорректная структура JSON для оценки ответа")

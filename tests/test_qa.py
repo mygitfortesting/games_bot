@@ -18,9 +18,15 @@ from helpers import (
 
 import games.qa.ai as qa_ai
 from common_keyboards import ItLevelCallback, MainCb
-from games.common import IT_LEVEL_KEY, ItLevel, build_level_hint
+from games.common import (
+    IT_LEVEL_DIRECTIVE_RULE,
+    IT_LEVEL_KEY,
+    ItLevel,
+    build_level_hint,
+)
 from games.qa import handler as qa_handler
 from games.qa.ai import (
+    MAX_SECTION_CHARS,
     QaQuestion,
     QaVerdict,
     check_qa_answer,
@@ -226,8 +232,33 @@ async def test_generate_qa_question_has_level_directive(
     assert build_level_hint(level) in client.calls[0].user_prompt
 
 
+async def test_generate_qa_question_trims_long_section(
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """В промпт уходит не более ``MAX_SECTION_CHARS`` символов раздела."""
+    client = fake_ai([{"topic": "Тема", "question": "Вопрос?", "answer": "Эталон."}])
+    section = KbSection(
+        title="Большой раздел",
+        content="x" * (MAX_SECTION_CHARS + 500),
+    )
+
+    await generate_qa_question(section)
+
+    prompt = client.calls[0].user_prompt
+    assert "x" * MAX_SECTION_CHARS in prompt
+    assert "x" * (MAX_SECTION_CHARS + 1) not in prompt
+
+
 def test_qa_system_prompts_are_level_neutral() -> None:
-    """Системные промпты без "Senior": планка задаётся только ``ItLevel``."""
+    """Системные промпты без описаний уровней: планка задаётся только ``ItLevel``."""
+    written_levels = ("Junior", "Middle", "Senior")
+
+    for prompt in (
+        qa_ai.SYSTEM_QA_GEN_PROMPT,
+        qa_ai.SYSTEM_QA_CHECK_PROMPT,
+    ):
+        assert IT_LEVEL_DIRECTIVE_RULE in prompt
+        assert not any(level in prompt for level in written_levels)
 
     assert "опытный QA Engineer" in qa_ai.SYSTEM_QA_GEN_PROMPT
     assert "опытный QA Engineer" in qa_ai.SYSTEM_QA_CHECK_PROMPT

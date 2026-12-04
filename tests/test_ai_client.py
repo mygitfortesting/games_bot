@@ -20,6 +20,8 @@ from services.ai_client import (
     AI_TIMEOUT_SECONDS,
     DEFAULT_BACKUP2_BASE_URL,
     DEFAULT_BACKUP2_MODEL,
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
     _model_chain,
     ask_ai_json,
     build_exclusion_hint,
@@ -314,7 +316,9 @@ async def test_generate_courage_round(fake_ai: FakeAiInstaller) -> None:
     assert round_data.constraint == "о"
     assert round_data.model_name == "backup2/command-a-03-2025"
     assert feedback.model_name == "backup2/command-a-03-2025"
-    assert client.calls[0].temperature == 0.8
+    # Генерация — творческая температура, оценка — стабильная.
+    assert client.calls[0].temperature == DEFAULT_TEMPERATURE_GENERATE
+    assert client.calls[1].temperature == DEFAULT_TEMPERATURE_CHECK
 
 
 async def test_evaluate_courage_reply(fake_ai: FakeAiInstaller) -> None:

@@ -174,7 +174,7 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAiInstaller:
 
         client = fake_ai([{"answer": "..."}])
         await generate_something()
-        assert client.calls[0].temperature == 0.9
+        assert client.calls[0].temperature == DEFAULT_TEMPERATURE_GENERATE
     """
 
     def install(
