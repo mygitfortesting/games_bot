@@ -89,7 +89,7 @@ def _menu_text(level: ItLevel) -> str:
         "собеседования, поиск проблем в промптах и проектирование проверок "
         "AI-фич.\n\n"
         "«🎲 Случайный вопрос» — любая тема,\n"
-        "«📚 Выбрать тему» — тренировка по выбранной теме с продолжением\n"
+        "«📚 Выбрать тему» — тренировка по выбранной теме с продолжением,\n"
         "«➡️ Ещё по теме».\n\n"
         "Ответь текстом — ИИ-ревьюер сравнит ответ с эталоном и сразу покажет "
         "разбор."
@@ -154,7 +154,7 @@ async def _ask_task(
 
     in_topic = bool(data.get(PINNED_TOPIC_KEY))
     await message.answer(
-        f"🤖 <b>{safe_html_with_code(task.task_type)}</b>: {level.label}\n"
+        f"🤖 <b>{safe_html_with_code(task.task_type)}</b>:\n{level.label}\n\n"
         f"<b>Тема:</b> «{safe_html_with_code(task.topic)}»\n\n"
         f"{safe_html_with_code(task.prompt_text)}\n\n"
         "<b>Напиши свой ответ в чат сообщением:</b>"

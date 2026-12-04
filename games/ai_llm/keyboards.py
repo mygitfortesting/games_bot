@@ -102,9 +102,9 @@ def ai_llm_topics_kb() -> InlineKeyboardMarkup:
     клавиатура остаётся компактной при любой длине списка тем.
     """
     return build_menu(
-        AiLlmButton.START,
         AiLlmButton.BACK,
-        sizes=(1, 1),
+        AiLlmButton.START,
+        sizes=(2,),
     )
 
 
@@ -124,10 +124,13 @@ def ai_llm_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
     Возврат в меню игры («🔙 В начало») всегда замыкает клавиатуру отдельным
     нижним рядом: раунд закрывается кнопкой, а не уходом из игры.
     """
-    buttons: list[ButtonSpec] = [AiLlmButton.SHOW_ANSWER, AiLlmButton.START]
+    buttons: list[ButtonSpec] = [
+        AiLlmButton.SHOW_ANSWER,
+        AiLlmButton.START,
+        AiLlmButton.BACK,
+    ]
     if in_topic:
         buttons.append(AiLlmButton.NEXT_IN_TOPIC)
-    buttons.append(AiLlmButton.BACK)
     return build_menu(*buttons, sizes=(2, 2))
 
 
