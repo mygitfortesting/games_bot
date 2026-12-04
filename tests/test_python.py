@@ -83,8 +83,8 @@ def router() -> Router:
 
 
 def test_python_topics_cover_all_ten_skills() -> None:
-    """Темы тренажёра заданы, уникальны и их десять."""
-    assert len(PYTHON_TOPICS) == 10
+    """Темы тренажёра заданы, уникальны и их 11."""
+    assert len(PYTHON_TOPICS) == 11
     assert len(set(PYTHON_TOPICS)) == len(PYTHON_TOPICS)
     assert len(PYTHON_TASK_TYPES) == 3
 

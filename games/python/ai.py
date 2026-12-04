@@ -24,7 +24,8 @@ PYTHON_TOPICS: tuple[str, ...] = (
     "Контекстные менеджеры (with, @contextmanager) и pathlib",
     "ООП, @dataclass и базовые dunder-методы",
     "Исключения (try/except/else/finally) и строгая типизация",
-    "Асинхронность (asyncio, gather) и тестирование на Pytest",
+    "Асинхронность (asyncio, async/await, gather, блокирующий код)",
+    "Тестирование на Pytest (фикстуры, scope, порядок выполнения, parametrize)",
 )
 
 # Три живых формата задачи: подсказка модели и подпись в сообщении игроку.
