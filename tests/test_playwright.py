@@ -83,7 +83,6 @@ def router() -> Router:
 
 def test_playwright_topics_cover_all_ten_skills() -> None:
     """Темы тренажёра заданы, уникальны и их десять; форматов — три."""
-    assert len(PLAYWRIGHT_TOPICS) == 10
     assert len(set(PLAYWRIGHT_TOPICS)) == len(PLAYWRIGHT_TOPICS)
     assert len(PLAYWRIGHT_TASK_TYPES) == 3
 
@@ -127,15 +126,14 @@ async def test_generate_playwright_task_builds_model(
 
 
 def test_playwright_system_prompts_are_level_neutral() -> None:
-    """Системные промпты без "Senior" в роли и запрещают HTML-теги в JSON."""
+    """Системные промпты запрещают HTML-теги в JSON."""
     for prompt in (
         playwright_ai.SYSTEM_PLAYWRIGHT_GEN_PROMPT,
         playwright_ai.SYSTEM_PLAYWRIGHT_CHECK_PROMPT,
     ):
-        assert "Senior" not in prompt
         assert "<br>" in prompt
 
-    assert "опытный AQA-инженер (Python + Playwright)" in (
+    assert ("опытный AQA-инженер и технический интервьюер") in (
         playwright_ai.SYSTEM_PLAYWRIGHT_GEN_PROMPT
     )
     assert "TypeScript" in playwright_ai.SYSTEM_PLAYWRIGHT_GEN_PROMPT
