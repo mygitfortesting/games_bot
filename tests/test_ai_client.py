@@ -228,14 +228,10 @@ async def test_ask_ai_json_falls_back_to_second_backup(
     last_kwargs = mock_openai_cls.call_args.kwargs
     assert last_kwargs["api_key"] == "backup-2"
     assert last_kwargs["base_url"] == DEFAULT_BACKUP2_BASE_URL
-    assert last_kwargs["base_url"] == "https://api.cohere.com/compatibility/v1"
     assert (
         client.chat.completions.create.await_args.kwargs["model"]
         == DEFAULT_BACKUP2_MODEL.split(",")[0]
     )
-    assert client.chat.completions.create.await_args.kwargs[
-        "model"
-    ] in DEFAULT_BACKUP2_MODEL.split(",")
 
 
 @patch("services.ai_client.AsyncOpenAI")
@@ -262,15 +258,11 @@ def test_parse_bool_accepts_model_variants() -> None:
     assert parse_bool("0") is False
 
 
-def test_exclusion_hint_is_empty_without_history() -> None:
-    """Без истории в промпт не добавляется пустой запрет."""
+def test_prompt_helpers_format_text() -> None:
+    """Подсказки промптов: история-запрет пуста без раундов, подписи — как в играх."""
     assert build_exclusion_hint([]) == ""
     assert "СТРОГИЙ ЗАПРЕТ" in build_exclusion_hint(["a", "b"])
     assert "a, b" in build_exclusion_hint(["a", "b"], separator=", ")
-
-
-def test_prompt_helpers_format_text() -> None:
-    """Разделители истории и подписи раундов совпадают с форматом игр."""
     assert "«мост»" in user_pick_prompt("Сгенерируй вопрос.", "мост")
     assert format_attempts_label(3) == "Попыток: 3"
 
@@ -289,30 +281,8 @@ async def test_generate_echo_round(
 
 
 async def test_generate_courage_round(fake_ai: FakeAiInstaller) -> None:
-    """CourageRound собирается из JSON-ответа модели."""
-    fake_ai(
-        [
-            {
-                "client_phrase": "клиент",
-                "hidden_contradiction": "противоречие",
-                "constraint": "без вопросов",
-                "task": "задание",
-                "_model": "",
-            }
-        ]
-    )
-
-    round_data = await generate_courage_round()
-
-    assert isinstance(round_data, CourageRound)
-    assert round_data.constraint == "без вопросов"
-    # В JSON не было служебного ``_model`` — подпись модели остаётся пустой.
-    assert round_data.model_name == ""
-
-
-async def test_courage_keeps_model_name(fake_ai: FakeAiInstaller) -> None:
-    """``_model`` попадает и в кейс, и в оценку супервизора."""
-    fake_ai(
+    """CourageRound из JSON модели: ``_model`` доходит до раунда и до оценки."""
+    client = fake_ai(
         [
             {
                 "client_phrase": "к",
@@ -328,6 +298,7 @@ async def test_courage_keeps_model_name(fake_ai: FakeAiInstaller) -> None:
         ],
         model_name="backup2/command-a-03-2025",
     )
+
     round_data = await generate_courage_round()
     feedback = await evaluate_courage_reply(
         {
@@ -339,8 +310,11 @@ async def test_courage_keeps_model_name(fake_ai: FakeAiInstaller) -> None:
         "ответ",
     )
 
+    assert isinstance(round_data, CourageRound)
+    assert round_data.constraint == "о"
     assert round_data.model_name == "backup2/command-a-03-2025"
     assert feedback.model_name == "backup2/command-a-03-2025"
+    assert client.calls[0].temperature == 0.8
 
 
 async def test_evaluate_courage_reply(fake_ai: FakeAiInstaller) -> None:

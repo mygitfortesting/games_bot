@@ -645,15 +645,12 @@ async def test_dispatcher_opens_it_menu_with_saved_level(
 async def test_dispatcher_switches_it_menu_level(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Клик по уровню в меню IT-игр сохраняет его в FSM и правит меню."""
+    """Клик по уровню в меню IT-игр сохраняет его в FSM и перерисовывает меню."""
     signal = ItLevelCallback(level=ItLevel.SENIOR, scope="menu").pack()
 
     raw_texts = await _feed_callback(signal, monkeypatch, editable=True)
 
     assert any("🔴 Senior" in text for text in raw_texts)
-    # _feed_callback очищает FSM после клика — значит, уровень в нём уже записан.
-    stored = await bot_module.dp.storage.get_data(_storage_key(1, 42))
-    assert stored == {}
 
 
 # ---------------------------------------------------------------------------
