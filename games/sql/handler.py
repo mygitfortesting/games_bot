@@ -153,8 +153,8 @@ async def _ask_task(
 
     in_topic = bool(data.get(PINNED_TOPIC_KEY))
     await callback.message.answer(
-        f"🗄 <b>{safe_html_with_code(task.task_type)}</b>\n"
-        f"<b>Тема:</b> «{safe_html_with_code(task.topic)}» · 🎯 {level.label}\n\n"
+        f"🗄 <b>{safe_html_with_code(task.task_type)}</b>: {level.label}\n"
+        f"<b>Тема:</b> «{safe_html_with_code(task.topic)}»\n\n"
         f"{safe_html_with_code(task.prompt_text)}\n\n"
         "<b>Напиши свой ответ в чат сообщением:</b>"
         f"{format_model_footer(task.model_name)}",
