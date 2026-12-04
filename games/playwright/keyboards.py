@@ -99,9 +99,9 @@ def playwright_topics_kb() -> InlineKeyboardMarkup:
     клавиатура остаётся компактной при любой длине списка тем.
     """
     return build_menu(
-        PlaywrightButton.START,
         PlaywrightButton.BACK,
-        sizes=(1, 1),
+        PlaywrightButton.START,
+        sizes=(2,),
     )
 
 
@@ -121,10 +121,13 @@ def playwright_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
     Возврат в меню игры («🔙 В начало») всегда замыкает клавиатуру отдельным
     нижним рядом: раунд закрывается кнопкой, а не уходом из игры.
     """
-    buttons: list[ButtonSpec] = [PlaywrightButton.SHOW_ANSWER, PlaywrightButton.START]
+    buttons: list[ButtonSpec] = [
+        PlaywrightButton.SHOW_ANSWER,
+        PlaywrightButton.START,
+        PlaywrightButton.BACK,
+    ]
     if in_topic:
         buttons.append(PlaywrightButton.NEXT_IN_TOPIC)
-    buttons.append(PlaywrightButton.BACK)
     return build_menu(*buttons, sizes=(2, 2))
 
 

@@ -152,7 +152,7 @@ async def _ask_task(
 
     in_topic = bool(data.get(PINNED_TOPIC_KEY))
     await message.answer(
-        f"🎭 <b>{safe_html_with_code(task.task_type)}</b>: {level.label}\n"
+        f"🎭 <b>{safe_html_with_code(task.task_type)}</b>: {level.label}\n\n"
         f"<b>Тема:</b> «{safe_html_with_code(task.topic)}»\n\n"
         f"{safe_html_with_code(task.prompt_text)}\n\n"
         "<b>Напиши свой ответ в чат сообщением:</b>"
@@ -245,9 +245,9 @@ async def rule_playwright(callback: types.CallbackQuery) -> None:
         "веб-ассерты, моки сети.\n"
         "5. <b>Эталон:</b> после каждого твоего ответа ИИ сравнивает его с эталоном "
         "и сразу показывает эталонный код и разбор, а до ответа их можно "
-        f"открыть досрочно кнопкой «{PlaywrightButton.SHOW_ANSWER.text}». Потом "
-        "возьми\n«➡️ Ещё по теме», чтобы продолжить в той же теме, "
-        "или\n«🎲 Случайная задача» — для новой темы.",
+        f"открыть досрочно кнопкой «{PlaywrightButton.SHOW_ANSWER.text}».\n"
+        f"6. Потом возьми «➡️ Ещё по теме», чтобы продолжить в той же теме, "
+        "или «🎲 Случайная задача» — для новой темы.",
         reply_markup=playwright_rule_kb(),
         parse_mode="HTML",
     )
