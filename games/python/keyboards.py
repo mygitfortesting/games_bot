@@ -97,9 +97,9 @@ def python_topics_kb() -> InlineKeyboardMarkup:
     клавиатура остаётся компактной при любой длине списка тем.
     """
     return build_menu(
-        PythonButton.START,
         PythonButton.BACK,
-        sizes=(1, 1),
+        PythonButton.START,
+        sizes=(2,),
     )
 
 
@@ -114,15 +114,14 @@ def python_rule_kb() -> InlineKeyboardMarkup:
 
 
 def python_solving_kb(in_topic: bool = False) -> InlineKeyboardMarkup:
-    """Клавиатура во время ответа: эталон, следующая кнопка и возврат.
-
-    Возврат в меню игры («🔙 В начало») всегда замыкает клавиатуру отдельным
-    нижним рядом: раунд закрывается кнопкой, а не уходом из игры.
-    """
-    buttons: list[ButtonSpec] = [PythonButton.SHOW_ANSWER, PythonButton.START]
+    """Клавиатура во время ответа: эталон, следующая кнопка и возврат."""
+    buttons: list[ButtonSpec] = [
+        PythonButton.SHOW_ANSWER,
+        PythonButton.START,
+        PythonButton.BACK,
+    ]
     if in_topic:
         buttons.append(PythonButton.NEXT_IN_TOPIC)
-    buttons.append(PythonButton.BACK)
     return build_menu(*buttons, sizes=(2, 2))
 
 
