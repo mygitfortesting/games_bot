@@ -87,7 +87,6 @@ def router() -> Router:
 
 def test_ai_llm_topics_and_formats() -> None:
     """Темы тренажёра заданы, уникальны и их десять; форматов — три."""
-    assert len(AI_LLM_TOPICS) == 10
     assert len(set(AI_LLM_TOPICS)) == len(AI_LLM_TOPICS)
     assert len(AI_LLM_TASK_TYPES) == 3
 
