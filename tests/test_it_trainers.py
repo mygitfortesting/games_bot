@@ -21,6 +21,7 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup
 from helpers import (
     EventRouter,
+    FakeAiInstaller,
     FakeMessage,
     FsmContextFactory,
     Stubber,
@@ -29,7 +30,7 @@ from helpers import (
 )
 
 from common_keyboards import ItLevelCallback, MainButton, MainCb
-from games.common import IT_LEVEL_KEY, ItLevel
+from games.common import IT_LEVEL_KEY, ItLevel, build_level_hint
 
 
 @dataclass(frozen=True)
@@ -529,6 +530,42 @@ async def test_invalid_topic_number_keeps_choosing(
     assert asked == []
     assert "Введи номер темы числом" in message.answers[-1]
     assert await fsm_state.get_state() == trainer.states_class.choosing_topic.state
+
+
+@pytest.mark.parametrize("factory", ALL_SPEC_FACTORIES)
+@pytest.mark.parametrize("level", [ItLevel.JUNIOR, ItLevel.SENIOR])
+async def test_generate_and_check_pass_level_hint(
+    factory: Any,
+    level: ItLevel,
+    fake_ai: FakeAiInstaller,
+) -> None:
+    """Уровень уезжает в промпты генерации и проверки, проверка — с 0.2."""
+    trainer = factory()
+    task_payload = {
+        "topic": trainer.topics[0],
+        "task_type": trainer.task_types[0],
+        "prompt_text": "Условие",
+        "answer": "<code>эталон</code>",
+    }
+    client = fake_ai(
+        [task_payload, {"is_correct": True, "is_partial": False, "reply": "ok"}]
+    )
+
+    generate = getattr(trainer.ai, f"generate_{trainer.game_id}_task")
+    check = getattr(trainer.ai, f"check_{trainer.game_id}_answer")
+    await generate(trainer.topics[0], level=level)
+    verdict = await check(
+        task_text="Условие",
+        reference_answer="эталон",
+        user_answer="эталон",
+        level=level,
+    )
+
+    hint = build_level_hint(level)
+    assert hint in client.calls[0].user_prompt
+    assert hint in client.calls[1].user_prompt
+    assert client.calls[1].temperature == 0.2
+    assert verdict.is_correct is True
 
 
 # ---------------------------------------------------------------------------

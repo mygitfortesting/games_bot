@@ -82,9 +82,9 @@ def qa_topics_kb() -> InlineKeyboardMarkup:
     клавиатура остаётся компактной при любой длине списка тем.
     """
     return build_menu(
-        QaButton.START,
         QaButton.BACK_TO_QA_MENU,
-        sizes=(1, 1),
+        QaButton.START,
+        sizes=(2,),
     )
 
 

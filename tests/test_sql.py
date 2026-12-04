@@ -1,44 +1,33 @@
-"""Специфика «🗄 SQL-тренажёра»: сигналы, клавиатуры и история задач.
+"""Специфика «🗄 SQL-тренажёра»: закреплённая тема и история задач.
 
 Общие для всех IT-тренажёров сценарии (уникальность тем и форматов,
-ярлыки вердикта, уровни сложности, список тем, автопоказ эталона, копилка
-и HTML-экранирование) проверяются в ``test_it_trainers.py``; здесь только то,
-чем SQL отличается: темы выбираются кнопками-номерами, меню выбирает уровень
-с сигналом ``scope="sql"``, а раунд ведёт историю условий задач.
+ярлыки вердикта, ряд уровней, открытие экрана, список тем и кнопки-номера,
+уровень в промптах, автопоказ эталона, копилка и HTML-экранирование)
+проверяются в ``test_it_trainers.py``; здесь только то, чем SQL отличается:
+устаревший номер темы, закрепление темы, история условий задач и разбор
+формата из ответа модели.
 """
 
 from aiogram import Router
-from helpers import (
-    EventRouter,
-    FakeAiInstaller,
-    FsmContextFactory,
-    Stubber,
-    callbacks_of,
-)
+from helpers import EventRouter, FakeAiInstaller, FsmContextFactory, Stubber
 
-from common_keyboards import ItLevelCallback, MainButton, MainCb
-from games.common import ItLevel, build_level_hint
+import games.sql.ai as sql_ai
+from common_keyboards import MainCb
+from games.common import ItLevel
 from games.sql.ai import (
     SQL_TASK_TYPES,
     SQL_TOPICS,
     SqlTask,
-    check_sql_answer,
     generate_sql_task,
 )
 from games.sql.handler import sql_router
-from games.sql.keyboards import (
-    SqlButton,
-    SqlCb,
-    SqlTopicCallback,
-    sql_menu_kb,
-    sql_topics_kb,
-)
+from games.sql.keyboards import SqlButton, SqlCb, SqlTopicCallback
 
 # Функции модулей, которые подменяются в сценариях раунда SQL.
 ASK_TASK = "games.sql.handler._ask_task"
 GENERATE = "games.sql.handler.generate_sql_task"
 
-# Эталон и ответ LLM для сценария уровней сложности.
+# Ответ LLM для сценария выбора темы и разбора формата.
 LEVEL_TASK: dict[str, str] = {
     "topic": SQL_TOPICS[0],
     "task_type": SQL_TASK_TYPES[0],
@@ -47,54 +36,61 @@ LEVEL_TASK: dict[str, str] = {
 }
 
 
-def test_sql_menu_kb_adds_level_row() -> None:
-    """Меню SQL содержит ряд уровней с сигналами своего экрана (``scope="sql"``)."""
-    callbacks = callbacks_of(sql_menu_kb())
-
-    assert {
-        ItLevelCallback(level=level, scope="sql").pack() for level in ItLevel
-    } <= callbacks
-    assert MainButton.BACK_TO_IT.cb in callbacks
-
-
-def test_sql_topics_kb_numbers_topics_and_adds_navigation() -> None:
-    """Клавиатура тем: номера тем, снизу старт раунда и меню игры."""
-    markup = sql_topics_kb(len(SQL_TOPICS))
-
-    assert callbacks_of(markup) == {
-        *(SqlTopicCallback(index=index).pack() for index in range(len(SQL_TOPICS))),
-        SqlCb.START,
-        MainCb.IT_SQL,
-    }
-
-
 def test_sql_back_returns_to_game_menu_not_to_round() -> None:
-    """Возврат «🔙 В начало» — строковый сигнал меню игры, а не старт раунда."""
+    """Возврат в меню игры — сигнал ``MainCb.IT_SQL``, а не старт раунда."""
     assert SqlButton.BACK.cb == MainCb.IT_SQL
     assert SqlButton.BACK.cb not in {SqlCb.START, SqlCb.NEXT}
 
 
-async def test_generate_and_check_sql_use_level(
+def test_sql_normalizes_task_type_from_model() -> None:
+    """Формат задачи от модели приводится к подписи из ``SQL_TASK_TYPES``."""
+    assert sql_ai._normalize_task_type("🐞 найди баг") == SQL_TASK_TYPES[1]
+    assert sql_ai._normalize_task_type("🔮 что вернёт") == SQL_TASK_TYPES[2]
+    assert sql_ai._normalize_task_type("✍️ напиши") == SQL_TASK_TYPES[0]
+
+
+async def test_sql_generator_passes_chosen_topic(
     fake_ai: FakeAiInstaller,
+    stub: Stubber,
 ) -> None:
-    """Директива уровня уезжает и в генерацию задачи, и в проверку ответа."""
+    """Название темы уходит в задание, а выбранная тема — в ``SqlTask``."""
+    client = fake_ai([dict(LEVEL_TASK)])
+    stub.value("games.sql.ai.random.choice", lambda items: items[0])
+
+    task = await generate_sql_task(SQL_TOPICS[2])
+
+    # Задание модели подписано выбранной темой (а не случайной).
+    assert f"по теме «{SQL_TOPICS[2]}»" in client.calls[0].user_prompt
+    # Тема в результате фиксируется кодом, а не значением из JSON модели.
+    assert task.topic == SQL_TOPICS[2]
+    assert task.task_type == SQL_TASK_TYPES[0]
+    assert task.answer == LEVEL_TASK["answer"]
+
+
+async def test_generate_sql_task_keeps_coded_task_type(
+    fake_ai: FakeAiInstaller,
+    stub: Stubber,
+) -> None:
+    """Формат задачи фиксирует генератор, а не JSON модели."""
     client = fake_ai(
         [
-            dict(LEVEL_TASK),
-            {"is_correct": True, "is_partial": False, "reply": "ok"},
+            {
+                "topic": SQL_TOPICS[0],
+                "task_type": "🐞 найди баг в запросе",
+                "prompt_text": "Найди баг в LEFT JOIN",
+                "answer": "<code>WHERE</code> перенесён в ON",
+            }
         ]
     )
+    # Оба случайных выбора дают нулевой элемент: тема и формат — первые.
+    stub.value("games.sql.ai.random.choice", lambda items: items[0])
 
-    await generate_sql_task(SQL_TOPICS[0], level=ItLevel.JUNIOR)
-    await check_sql_answer(
-        task_text="Создай таблицу",
-        reference_answer="CREATE TABLE t (id int);",
-        user_answer="CREATE TABLE t (id int);",
-        level=ItLevel.SENIOR,
-    )
+    task = await generate_sql_task(SQL_TOPICS[0])
 
-    assert build_level_hint(ItLevel.JUNIOR) in client.calls[0].user_prompt
-    assert build_level_hint(ItLevel.SENIOR) in client.calls[1].user_prompt
+    # «🐞» из JSON не перебивает формат, выбранный кодом (``✍️ Напиши запрос``).
+    assert task.task_type == SQL_TASK_TYPES[0]
+    assert SQL_TASK_TYPES[0] in client.calls[0].user_prompt
+    assert client.calls[0].temperature == 0.9
 
 
 async def test_start_topic_task_rejects_stale_index(
@@ -199,4 +195,3 @@ def test_sql_router_keeps_its_name_for_logs() -> None:
     router: Router = sql_router
 
     assert router.name == "sql"
-    assert MainButton.IT_SQL.cb == MainCb.IT_SQL

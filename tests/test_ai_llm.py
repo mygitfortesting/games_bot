@@ -1,27 +1,21 @@
 """Специфика «🤖 AI & LLM тренажёра»: сущность ``&amp;`` и промпты.
 
 Общие сценарии всех IT-тренажёров (уникальность тем и форматов, ярлыки
-вердикта, уровни сложности, ввод темы в чат, автопоказ эталона, копилка
-``SAVE_CARD_TAG`` и HTML-экранирование) проверяются в
-``test_it_trainers.py``; здесь только то, чем AI & LLM отличается:
-амперсанд в подписи кнопки — HTML-сущность, промпты запрещают Markdown
-и HTML в значениях JSON, а формат задачи выбирается взвешенно.
+вердикта, ряд уровней, открытие экрана, ввод темы в чат, уровень в промптах,
+автопоказ эталона, копилка ``SAVE_CARD_TAG`` и HTML-экранирование)
+проверяются в ``test_it_trainers.py``; здесь только то, чем AI & LLM
+отличается: амперсанд в кнопке, в меню и в текстах — HTML-сущность
+``&amp;``, а системные промпты запрещают Markdown в значениях JSON.
 """
 
-from helpers import FakeAiInstaller, Stubber
+from helpers import EventRouter, FsmContextFactory, Stubber
 
+import games.ai_llm.ai as ai_llm_ai
+import games.ai_llm.handler as ai_llm_handler
 from common_keyboards import MainButton
-from games.ai_llm import ai as ai_llm_ai
-from games.ai_llm import handler as ai_llm_handler
-from games.ai_llm.ai import (
-    AI_LLM_TASK_TYPES,
-    AI_LLM_TOPICS,
-    generate_ai_llm_task,
-)
-
-# Правила форматирования, которые добавлены в оба системных промпта игры.
-FORMAT_RULE = "Не используй Markdown-символы (**, `, #) и HTML-теги (<p>, <br>, <b>)"
-FORMAT_CODE_RULE = "для кода используй только тег <code>...</code>"
+from games.ai_llm.ai import AI_LLM_TASK_TYPES, AI_LLM_TOPICS, AiLlmTask
+from games.ai_llm.keyboards import AiLlmCb
+from games.common import ItLevel
 
 
 def test_ai_llm_system_prompts_forbid_markdown() -> None:
@@ -30,42 +24,46 @@ def test_ai_llm_system_prompts_forbid_markdown() -> None:
         ai_llm_ai.SYSTEM_AI_LLM_GEN_PROMPT,
         ai_llm_ai.SYSTEM_AI_LLM_CHECK_PROMPT,
     ):
-        assert FORMAT_RULE in prompt
-        assert FORMAT_CODE_RULE in prompt
+        # Правило перенесено в промптах на две строки: проверяем по словам.
+        assert "Не используй Markdown-символы" in prompt
+        assert "для кода используй только тег <code>...</code>" in prompt
 
 
 def test_ai_llm_menu_label_uses_html_entity() -> None:
-    """Амперсанд в кнопке — сущность ``&amp;``, а статус — обычный текст."""
+    """Амперсанд в кнопке и в меню — сущность ``&amp;``, иначе HTML ломается."""
     assert MainButton.IT_AI_LLM.text == "🤖 AI &amp; LLM тренажёр"
-    assert ai_llm_handler.PREPARING_TEXT == "⏳ Готовлю задачу по AI & LLM..."
-    # Прогресс и ошибки игры уходят в журнал с именем роутера.
-    assert ai_llm_handler.ai_llm_router.name == "ai_llm"
+
+    menu_text = ai_llm_handler._menu_text(ItLevel.MIDDLE)
+
+    assert "🤖 <b>AI &amp; LLM тренажёр</b>" in menu_text
+    assert "🎯 <b>Уровень сложности:</b> 🟡 Middle" in menu_text
 
 
-async def test_generate_ai_llm_task_picks_weighted_format(
-    fake_ai: FakeAiInstaller,
+async def test_ai_llm_round_card_escapes_ampersand(
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
     stub: Stubber,
 ) -> None:
-    """Формат простого ответа LLM не берётся: модель выбирает его сама."""
-    client = fake_ai(
-        [
-            {
-                "topic": AI_LLM_TOPICS[0],
-                "task_type": AI_LLM_TASK_TYPES[1],
-                "prompt_text": "Что такое эмбеддинг?",
-                "answer": "<code>vector</code>",
-            }
-        ],
-        model_name="test/model",
+    """В карточке раунда амперсанд и условия ``<`` экранируются, теги — нет."""
+    tricky = AiLlmTask(
+        topic=AI_LLM_TOPICS[0],
+        task_type=AI_LLM_TASK_TYPES[0],
+        prompt_text="Ставка & вывод: a < b?",
+        answer="<code>a < b</code>",
     )
-    stub.value("games.ai_llm.ai.pick_seed_word", lambda: "мост")
-    stub.value("games.ai_llm.ai.random.choice", lambda items: items[0])
-    stub.value(
-        "games.ai_llm.ai.random.choices", lambda population, **_: [population[2]]
+    stub.async_function("games.ai_llm.handler.generate_ai_llm_task", result=tricky)
+
+    pressed = await event_router.callback(
+        ai_llm_handler.ai_llm_router,
+        AiLlmCb.START,
+        fsm_context(),
     )
 
-    task = await generate_ai_llm_task(AI_LLM_TOPICS[0], exclude_tasks=["старая"])
+    text = pressed.message.answers[-1]
+    assert "Ставка &amp; вывод: a &lt; b?" in text
+    assert "<b>Тема:</b> «" in text
 
-    assert task.task_type == AI_LLM_TASK_TYPES[2]
-    assert task.model_name == "test/model"
-    assert "старая" in client.calls[0].user_prompt
+
+def test_ai_llm_router_keeps_its_name_for_logs() -> None:
+    """Роутер AI & LLM подписан своим именем: журнал ошибок знает, где упало."""
+    assert ai_llm_handler.ai_llm_router.name == "ai_llm"

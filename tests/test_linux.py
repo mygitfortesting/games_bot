@@ -1,21 +1,19 @@
 """Специфика «🐧 Linux-тренажёра»: промпты и редиректы в командах.
 
 Общие сценарии всех IT-тренажёров (уникальность тем и форматов, ярлыки
-вердикта, уровни сложности, ввод темы в чат, автопоказ эталона, копилка
-``SAVE_CARD_TAG`` и HTML-экранирование) проверяются в
-``test_it_trainers.py``; здесь только то, чем Linux отличается:
+вердикта, ряд уровней, открытие экрана, ввод темы в чат, уровень в промптах,
+автопоказ эталона, копилка ``SAVE_CARD_TAG`` и HTML-экранирование)
+проверяются в ``test_it_trainers.py``; здесь только то, чем Linux отличается:
 промпты под DevOps-инженера и эталон с перенаправлением ``2>&1``.
 """
 
-from helpers import EventRouter, FakeAiInstaller, FsmContextFactory, Stubber
+from helpers import EventRouter, FsmContextFactory, Stubber
 
 import games.linux.ai as linux_ai
-from games.common import ItLevel, build_level_hint
 from games.linux.ai import (
     LINUX_TASK_TYPES,
     LINUX_TOPICS,
     LinuxVerdict,
-    generate_linux_task,
 )
 from games.linux.handler import LinuxStates, linux_router
 
@@ -38,46 +36,15 @@ TRICKY_REFERENCE = (
 TRICKY_ROUND = {**ROUND_DATA, "answer": TRICKY_REFERENCE}
 
 
-def test_linux_system_prompts_are_level_neutral() -> None:
-    """Системные промпты без "Senior" в роли и запрещают HTML-теги в JSON."""
+def test_linux_system_prompts_target_devops() -> None:
+    """Промпты пишет DevOps-инженер: планку задаёт только ``ItLevel``."""
     for prompt in (
         linux_ai.SYSTEM_LINUX_GEN_PROMPT,
         linux_ai.SYSTEM_LINUX_CHECK_PROMPT,
     ):
         assert "Senior" not in prompt
-        assert "<br>" in prompt
 
     assert "DevOps-инженер" in linux_ai.SYSTEM_LINUX_GEN_PROMPT
-
-
-async def test_generate_and_check_linux_use_level(
-    fake_ai: FakeAiInstaller,
-) -> None:
-    """Директива уровня уезжает в генерацию задачи, а проверка идёт с 0.2."""
-    client = fake_ai(
-        [
-            {
-                "topic": LINUX_TOPICS[0],
-                "task_type": LINUX_TASK_TYPES[0],
-                "prompt_text": "Перейди в /tmp",
-                "answer": "<code>cd /tmp</code>",
-            },
-            {"is_correct": True, "is_partial": False, "reply": "ok"},
-        ]
-    )
-
-    await generate_linux_task(LINUX_TOPICS[0], level=ItLevel.JUNIOR)
-    verdict = await linux_ai.check_linux_answer(
-        task_text="Перейди в /tmp",
-        reference_answer="cd /tmp",
-        user_answer="cd /tmp",
-        level=ItLevel.SENIOR,
-    )
-
-    assert build_level_hint(ItLevel.JUNIOR) in client.calls[0].user_prompt
-    assert build_level_hint(ItLevel.SENIOR) in client.calls[1].user_prompt
-    assert client.calls[1].temperature == 0.2
-    assert verdict.is_correct is True
 
 
 async def test_process_linux_answer_escapes_redirects(

@@ -54,6 +54,13 @@ VALID_MARKUP: list[tuple[str, str]] = [
     ),
 ]
 
+# Непарные теги ``<code>``: открывающий исчезает, закрывающий остаётся текстом.
+UNPAIRED_CODE_MARKUP: list[tuple[str, str]] = [
+    pytest.param("<code>SELECT 1", "SELECT 1", id="open"),
+    pytest.param("SELECT 1</code>", "SELECT 1&lt;/code&gt;", id="close"),
+    pytest.param("<code>a < b", "a &lt; b", id="open-with-comparison"),
+]
+
 # Сломанная и опасная разметка: чужие теги не оживают, одиночные — тоже.
 BROKEN_MARKUP: list[tuple[str, str]] = [
     pytest.param(
@@ -62,13 +69,6 @@ BROKEN_MARKUP: list[tuple[str, str]] = [
         id="unknown-tags",
     ),
     pytest.param("<b>жирный", "&lt;b&gt;жирный", id="unpaired-bold"),
-    pytest.param("<code>SELECT 1", "SELECT 1", id="unpaired-open-code"),
-    pytest.param(
-        "SELECT 1</code>",
-        "SELECT 1&lt;/code&gt;",
-        id="unpaired-close-code",
-    ),
-    pytest.param("<code>a < b", "a &lt; b", id="unpaired-open-with-comparison"),
 ]
 
 
@@ -79,12 +79,24 @@ def test_safe_html_with_code_formats_valid_markup(source: str, expected: str) ->
 
 
 @pytest.mark.parametrize(("source", "expected"), BROKEN_MARKUP)
-def test_safe_html_with_code_sanitizes_broken_and_unsafe_tags(
+def test_safe_html_with_code_sanitizes_broken_tags(
     source: str,
     expected: str,
 ) -> None:
-    """Опасные и непарные теги экранируются или удаляются: разметка не ломается."""
+    """Чужие и непарные жирные теги экранируются: разметка не ломается."""
     assert safe_html_with_code(source) == expected
+
+
+@pytest.mark.parametrize(("source", "expected"), UNPAIRED_CODE_MARKUP)
+def test_safe_html_with_code_handles_unpaired_code_tag(
+    source: str,
+    expected: str,
+) -> None:
+    """Непарный ``<code>`` удаляется, непарный ``</code>`` виден текстом."""
+    rendered = safe_html_with_code(source)
+
+    assert rendered == expected
+    assert rendered.count("<code>") == rendered.count("</code>")
 
 
 def test_save_card_body_puts_tag_first_and_review_last() -> None:
