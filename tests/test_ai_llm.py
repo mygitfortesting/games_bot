@@ -15,6 +15,7 @@ from helpers import (
 )
 
 from common_keyboards import ItLevelCallback, MainButton, MainCb
+from games.ai_llm import ai as ai_llm_ai
 from games.ai_llm import handler as ai_llm_handler
 from games.ai_llm.ai import (
     AI_LLM_TASK_TYPES,
@@ -55,6 +56,10 @@ ROUND_DATA: dict[str, str] = {
 TRICKY_REFERENCE = "<code>a < b</code> и id <> 0 в выводе модели, age > 18."
 # Тот же эталон после ``safe_html_with_code``: код остался, сравнения экранированы.
 TRICKY_ESCAPED = "<code>a &lt; b</code> и id &lt;&gt; 0 в выводе модели, age &gt; 18."
+
+# Правило форматирования, которое добавлено в оба системных промпта игры.
+FORMAT_RULE = "Не используй Markdown-символы (**, `, #) и HTML-теги (<p>, <br>, <b>)"
+FORMAT_CODE_RULE = "для кода используй только тег <code>...</code>"
 
 # Функции модулей, которые подменяются в сценариях.
 GENERATE = "games.ai_llm.handler.generate_ai_llm_task"
@@ -115,17 +120,32 @@ async def test_generate_ai_llm_task_builds_model(
         model_name="test/model",
     )
     stub.value("games.ai_llm.ai.pick_seed_word", lambda: "мост")
+    stub.value("games.ai_llm.ai.random.choice", lambda items: items[0])
+    stub.value(
+        "games.ai_llm.ai.random.choices", lambda population, **_: [population[0]]
+    )
 
     task = await generate_ai_llm_task(AI_LLM_TOPICS[0], exclude_tasks=["старая"])
 
     call = client.calls[0]
     assert task.prompt_text == "Что такое эмбеддинг?"
+    assert task.task_type == AI_LLM_TASK_TYPES[0]
     assert task.model_name == "test/model"
     assert call.temperature == 0.9
     assert AI_LLM_TOPICS[0] in call.user_prompt
     assert "старая" in call.user_prompt
     assert "«мост»" in call.user_prompt
     assert build_level_hint(ItLevel.MIDDLE) in call.user_prompt
+
+
+def test_ai_llm_system_prompts_forbid_markdown() -> None:
+    """Оба промпта запрещают Markdown и HTML в JSON, кроме тега ``<code>``."""
+    for prompt in (
+        ai_llm_ai.SYSTEM_AI_LLM_GEN_PROMPT,
+        ai_llm_ai.SYSTEM_AI_LLM_CHECK_PROMPT,
+    ):
+        assert FORMAT_RULE in prompt
+        assert FORMAT_CODE_RULE in prompt
 
 
 def test_ai_llm_buttons_keep_menu_and_round_signals_apart() -> None:

@@ -21,19 +21,44 @@ from aiogram.fsm.context import FSMContext
 # Сколько последних раундов держим в истории: их игры не повторяют.
 HISTORY_LIMIT = 15
 
-# Блочные HTML-теги, которые иногда вставляет LLM: их нельзя показывать игроку
-# как текст, но и отправлять в Telegram нельзя — абзацы становятся переносами.
+# Блочные HTML-теги, которые иногда вставляет LLM: игроку их видеть не нужно,
+# а Telegram их не понимает — абзацы превращаются в переносы строк.
 _BR_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _BLOCK_CLOSE_TAG = re.compile(r"</(?:p|div)>\s*", re.IGNORECASE)
 _BLOCK_OPEN_TAG = re.compile(r"<(?:p|div)>\s*", re.IGNORECASE)
 _EXTRA_BLANK_LINES = re.compile(r"\n{3,}")
 _BLANK_LINES = "\n\n"
-# Код от LLM не трогаем: ``<p>`` / ``<br>`` внутри ``<code>`` или фенсов — часть
-# листинга, а не разметка абзацев.
-_CODE_SEGMENT = re.compile(
-    r"(<code>.*?</code>|```.*?```)",
+# Плейсхолдер закрывающего ``</code>``: не содержит ``<`` / ``>``, поэтому
+# ``html.escape`` его не тронет, а после экранирования он раскроется как текст.
+_ESCAPED_CLOSE_PLACEHOLDER = "\x04"
+# После ``_mark_lone_close_tags`` в тексте остались только парные ``<code>``: они
+# вынуты отдельными кусками, а проза их больше не содержит.
+_PROTECTED_SEGMENT = re.compile(
+    r"(?P<kind>```.*?```)|<code>(?P<body>.*?)\x04",
     re.IGNORECASE | re.DOTALL,
 )
+# Теги ``<code>``, оставшиеся в прозе без пары: открывающий удаляется,
+# закрывающий остаётся видимым текстом (``&lt;/code&gt;``).
+_OPEN_CODE = re.compile(r"<code>", re.IGNORECASE)
+_CLOSE_CODE = re.compile(r"</code>", re.IGNORECASE)
+# Экранированный ``</code>`` без открывающего: игрок видит его текстом.
+_ESCAPED_CLOSE_CODE = "&lt;/code&gt;"
+# Закрывающий ``</code>`` внутри листинга или прозы — текст: прячем плейсхолдером.
+_STRAY_CLOSE = _ESCAPED_CLOSE_PLACEHOLDER
+# Парные жирные теги обычного текста; содержимое внутри экранируется.
+_BOLD_TAG = re.compile(r"<(b|strong)>(.*?)</\1\s*>", re.IGNORECASE | re.DOTALL)
+# Непарные жирные теги: их баланс проверяется для смысла, но экранируются все.
+_BOLD_OPEN = re.compile(r"<(?:b|strong)>", re.IGNORECASE)
+_BOLD_CLOSE = re.compile(r"</(?:b|strong)>", re.IGNORECASE)
+# Парные одиночные кавычки — инлайн-код модели: внутри не может быть обратной
+# кавычки, а тройные фенсы уже вырезаны в ``_PROTECTED_SEGMENT``.
+_INLINE_CODE = re.compile(r"`([^`\n]+)`")
+
+
+def marker(prefix: str, number: int) -> str:
+    """Служебный маркер готового HTML-куска (в тексте LLM не встречается)."""
+    return f"\x00{prefix}{number}\x00"
+
 
 # Отказ, если не задан канал для сохранения карточек копилки.
 NO_SAVE_CHAT_TEXT = (
@@ -141,52 +166,156 @@ def append_history(history: list[str], item: str) -> list[str]:
 
 
 def _normalize_prose(segment: str) -> str:
-    """Заменяет блочные HTML-теги обычного текста на переносы строк."""
+    """Заменяет блочные HTML-теги обычного текста на переносы строк.
+
+    ``<br>`` становится переносом, ``</p>`` / ``</div>`` — пустой строкой,
+    открывающие ``<p>`` / ``<div>`` удаляются; лишние пустые строки схлопываются.
+    """
     normalized = _BR_TAG.sub("\n", segment)
     normalized = _BLOCK_CLOSE_TAG.sub(_BLANK_LINES, normalized)
     normalized = _BLOCK_OPEN_TAG.sub("", normalized)
     return _EXTRA_BLANK_LINES.sub(_BLANK_LINES, normalized)
 
 
-def _normalize_llm_block_tags(text: str) -> str:
-    """Заменяет блочные HTML-теги LLM обычными переносами строк.
+def _escape_scoped(text: str) -> str:
+    """Экранирует ``<``, ``>`` и ``&``, не трогая кавычки (``quote=False``)."""
+    return html.escape(text, quote=False)
 
-    Модель иногда оформляет абзацы через ``<p>`` / ``<div>`` / ``<br>``. После
-    экранирования такие теги видны игроку как ``&lt;p&gt;``, поэтому до
-    экранирования ``<br>`` становится переносом, закрывающий тег блока — пустой
-    строкой, а открывающий удаляется. Содержимое ``<code>`` и фенсов не
-    меняется: там теги — часть листинга.
+
+class SafeHtmlHolder:
+    """Хранит готовые фрагменты разметки и раскрывает их из маркеров.
+
+    Маркер ``\\x00{prefix}N\\x00`` содержит только управляющие символы и ASCII:
+    ``html.escape`` его не трогает, а номер куска не складывается случайно
+    с числами из текста LLM.
     """
-    parts: list[str] = []
-    position = 0
-    for match in _CODE_SEGMENT.finditer(text):
-        parts.append(_normalize_prose(text[position : match.start()]))
-        parts.append(match.group(0))
-        position = match.end()
-    parts.append(_normalize_prose(text[position:]))
-    return "".join(parts).strip()
+
+    def __init__(self, prefix: str) -> None:
+        self._prefix = prefix
+        self._chunks: list[str] = []
+
+    def hold(self, chunk: str) -> str:
+        """Кладёт готовый HTML в хранилище и возвращает маркер."""
+        self._chunks.append(chunk)
+        return marker(self._prefix, len(self._chunks) - 1)
+
+    def restore(self, text: str) -> str:
+        """Раскрывает все маркеры в тексте на готовые фрагменты."""
+        for number, chunk in enumerate(self._chunks):
+            text = text.replace(marker(self._prefix, number), chunk)
+        return text
+
+
+def _render_prose(segment: str) -> str:
+    """Превращает обычный текст (вне кода) в безопасный HTML для Telegram.
+
+    Порядок важен: инлайн-кавычки становятся ``<code>`` ДО разбора жирных
+    тегов. Иначе ``Код `<b>x</b>` `` дал бы живой ``<b>`` внутри кавычек.
+    «Готовые» теги прячутся в маркеры, чтобы общее экранирование прозы
+    их не тронуло. Лишние теги ``<code>`` без пары разбираются последними:
+    только там остаются теги, которым не нашлось пары.
+    """
+    holder = SafeHtmlHolder("inline")
+    with_code = _INLINE_CODE.sub(
+        lambda match: _inline_code_chunk(match, holder),
+        _normalize_prose(segment),
+    )
+    bolded = _BOLD_TAG.sub(
+        lambda match: holder.hold(f"<b>{_escape_scoped(match.group(2))}</b>"),
+        with_code,
+    )
+    # В прозе остались только теги без пары: открывающий удаляется, а закрывающий
+    # прячется в отдельный маркер и раскроется уже после экранирования.
+    stray = SafeHtmlHolder("stray")
+    without_opens = _OPEN_CODE.sub("", bolded)
+    with_lone_closes = _CLOSE_CODE.sub(
+        lambda _match: stray.hold(_ESCAPED_CLOSE_CODE),
+        without_opens,
+    )
+    return stray.restore(holder.restore(_escape_scoped(with_lone_closes)))
+
+
+def _inline_code_chunk(match: re.Match[str], holder: SafeHtmlHolder) -> str:
+    """Готовит ``<code>`` из пары обратных кавычек.
+
+    Если внутри непарный жирный тег (`` `<strong>` ``), текст остаётся как есть:
+    Telegram не понимает половину тега, а прятать его в экранированный код
+    значило бы придумывать за модель. Тело берётся из исходного текста, поэтому
+    `` `<b>x</b>` `` — сбалансированный тег — становится кодом с экранированием.
+    """
+    body = match.group(1)
+    if len(_BOLD_OPEN.findall(body)) != len(_BOLD_CLOSE.findall(body)):
+        return holder.hold(match.group(0))
+    return holder.hold(f"<code>{_escape_scoped(body)}</code>")
+
+
+def _protected_chunk(match: re.Match[str]) -> str:
+    """Готовит HTML-кусок для фенса или парного ``<code>...</code>``.
+
+    Фенс сохраняется целиком, а в теле листинга экранируется только текст:
+    вложенный ``</code>`` становится видимым ``&lt;/code&gt;``.
+    """
+    kind = match.group("kind")
+    if kind is not None:
+        return _escape_scoped(kind)
+    body = _OPEN_CODE.sub("", match.group("body"))
+    body = _CLOSE_CODE.sub(_ESCAPED_CLOSE_PLACEHOLDER, body)
+    return f"<code>{_escape_scoped(body)}</code>".replace(
+        _ESCAPED_CLOSE_PLACEHOLDER, _ESCAPED_CLOSE_CODE
+    )
 
 
 def safe_html_with_code(text: str) -> str:
-    """Безопасный HTML из текста LLM с сохранением парных тегов ``<code>``.
+    """Безопасный HTML из текста LLM с сохранением ``<code>`` и ``<b>``.
 
-    Текст от модели отправляется с ``parse_mode="HTML"``, но в SQL-условиях
+    Текст от модели уходит с ``parse_mode="HTML"``, но в SQL-условиях
     встречаются ``<`` и ``>`` (``age > 18``, ``id <> 0``), а непарный символ
     роняет отправку в ``TelegramBadRequest: can't parse entities``. Поэтому
-    экранируем весь текст через ``html.escape``, а затем возвращаем парные
-    ``&lt;code&gt;`` / ``&lt;/code&gt;`` обратно в настоящие теги — так код остаётся
-    моноширинным. Блочные теги абзацев (``<p>``, ``<div>``, ``<br>``) до
-    экранирования нормализуются в обычные переносы строк.
+    текст прогоняется по шагам:
+
+    1. Тройные фенсы и парные ``<code>...</code>`` рендерятся отдельно: внутри
+       них экранируются только ``<``, ``>`` и ``&``, обратные кавычки не трогаются,
+       вложенные ``<code>`` не появляются.
+    2. В обычном тексте инлайн-кавычки становятся ``<code>`` до разбора жирных
+       тегов, ``<br>`` и ``<p>`` / ``<div>`` — переносами, парные ``<b>`` /
+       ``<strong>`` — жирным, непарные жирные теги экранируются.
+    3. Непарные теги ``<code>`` не выживают ни в одном проходе: открывающий
+       удаляется, закрывающий возвращается уже экранированным (``&lt;/code&gt;``)
+       после всех ``html.escape`` — двойного экранирования не бывает.
+
+    Экранирование везде с ``quote=False``: обычные кавычки и апострофы
+    остаются как есть, игрок не видит ``&#x27;`` вместо ``'``.
     """
-    normalized = _normalize_llm_block_tags(text)
-    escaped = html.escape(normalized)
-    # Восстанавливаем только ПАРНЫЕ теги: одиночный <code> оставляем экранированным,
-    # иначе Telegram получит незакрытый тег и упадёт с «can't parse entities».
-    if escaped.count("&lt;code&gt;") == escaped.count("&lt;/code&gt;"):
-        escaped = escaped.replace("&lt;code&gt;", "<code>").replace(
-            "&lt;/code&gt;", "</code>"
-        )
-    return escaped
+    hidden = _mark_lone_close_tags(text)
+    chunks: list[str] = []
+    prose_parts: list[str] = []
+    position = 0
+    for match in _PROTECTED_SEGMENT.finditer(hidden):
+        prose_parts.append(_render_prose(hidden[position : match.start()]))
+        chunks.append(_protected_chunk(match))
+        prose_parts.append(marker("block", len(chunks)))
+        position = match.end()
+    prose_parts.append(_render_prose(hidden[position:]))
+
+    rendered = "".join(prose_parts)
+    for number, chunk in enumerate(chunks, start=1):
+        rendered = rendered.replace(marker("block", number), chunk)
+    return rendered.replace(_STRAY_CLOSE, _ESCAPED_CLOSE_CODE).strip()
+
+
+def _mark_lone_close_tags(text: str) -> str:
+    """Заменяет маркером лишние ``</code>`` и удаляет лишние ``<code>``.
+
+    Пар считается по количеству тегов: если закрывающих больше, лишние
+    прячутся под маркер и вернутся видимым текстом после экранирования;
+    если больше открывающих, лишние удаляются.
+    """
+    opens = len(_OPEN_CODE.findall(text))
+    closes = len(_CLOSE_CODE.findall(text))
+    hidden = _CLOSE_CODE.sub(_STRAY_CLOSE, text)
+    for _ in range(max(opens - closes, 0)):
+        hidden = _OPEN_CODE.sub("", hidden, count=1)
+    return hidden
 
 
 def is_admin(user_id: int | None) -> bool:

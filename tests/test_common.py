@@ -25,16 +25,37 @@ def test_safe_html_with_code_keeps_paired_code_tags() -> None:
     assert text == "<code>SELECT 1 WHERE a &gt; 2;</code>"
 
 
+def test_safe_html_with_code_keeps_paired_bold_tags() -> None:
+    """Парные ``<b>`` становятся жирным в Telegram, остальное экранируется."""
+    text = safe_html_with_code("<b>Проблема:</b> амперсанд &")
+
+    assert text == "<b>Проблема:</b> амперсанд &amp;"
+
+
+def test_safe_html_with_code_escapes_unbalanced_bold_tag() -> None:
+    """Одиночный ``<b>`` без пары остаётся экранированным: разметка не сломается."""
+    assert safe_html_with_code("<b>жирный") == "&lt;b&gt;жирный"
+
+
 def test_safe_html_with_code_escapes_other_tags() -> None:
-    """Другие теги модели не превращаются в разметку Telegram."""
-    text = safe_html_with_code("<b>жирный</b> и амперсанд &")
+    """Неизвестные теги модели не превращаются в разметку Telegram."""
+    text = safe_html_with_code("<script>alert(1)</script> и <span>блок</span>")
 
-    assert text == "&lt;b&gt;жирный&lt;/b&gt; и амперсанд &amp;"
+    assert text == (
+        "&lt;script&gt;alert(1)&lt;/script&gt; и &lt;span&gt;блок&lt;/span&gt;"
+    )
 
 
-def test_safe_html_with_code_escapes_unbalanced_code_tag() -> None:
+def test_safe_html_with_code_keeps_inside_code() -> None:
+    """Внутри листинга ``<b>`` остаётся текстом и разметку не ломает."""
+    rendered = safe_html_with_code("<b>Заголовок</b> <code>print('<b>')</code>")
+
+    assert rendered == "<b>Заголовок</b> <code>print('&lt;b&gt;')</code>"
+
+
+def test_safe_html_with_code_escapes_unbalanced_code_tag_single() -> None:
     """Одиночный тег не восстанавливается, если пары нет: разметка не сломается."""
-    assert safe_html_with_code("<code>SELECT 1") == "&lt;code&gt;SELECT 1"
+    assert safe_html_with_code("<code>SELECT 1") == "SELECT 1"
     assert safe_html_with_code("SELECT 1</code>") == "SELECT 1&lt;/code&gt;"
 
 
@@ -43,6 +64,27 @@ def test_safe_html_with_code_restores_only_paired_tags() -> None:
     text = safe_html_with_code("a < b <code>x > y</code> c < d")
 
     assert text == "a &lt; b <code>x &gt; y</code> c &lt; d"
+
+
+def test_safe_html_with_code_keeps_escaped_code_when_extra_tag_unclosed() -> None:
+    """Листинг целиком не трогается: ``<code>`` не ломается парами из листинга."""
+    rendered = safe_html_with_code("<code>SELECT `abc` FROM t</code>")
+
+    assert rendered == "<code>SELECT `abc` FROM t</code>"
+
+
+def test_safe_html_with_code_removes_unpaired_code_tag() -> None:
+    """Непарный ``<code>`` убирается, а остальной текст экранируется как есть."""
+    rendered = safe_html_with_code("<code>a < b")
+
+    assert rendered == "a &lt; b"
+
+
+def test_safe_html_with_code_inner_inline_code_keeps_code() -> None:
+    """Пара в обычном тексте после блока листинга конвертируется без вложенности."""
+    rendered = safe_html_with_code("<code>x</code> и `json_object`")
+
+    assert rendered == "<code>x</code> и <code>json_object</code>"
 
 
 def test_save_card_body_puts_tag_first_and_review_last() -> None:

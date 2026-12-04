@@ -218,11 +218,74 @@ ROUND_SCENARIOS: list[Any] = [
 
 
 def test_safe_html_with_code_escapes_llm_tags() -> None:
-    """Общий хелпер экранирует теги модели и сравнения, не ломая разметку."""
-    rendered = safe_html_with_code("<b>жирный</b> a < b и id <> 0")
+    """Общий хелпер экранирует опасные теги модели и сравнения."""
+    rendered = safe_html_with_code("<script>x</script> a < b и id <> 0")
 
-    assert "&lt;b&gt;жирный&lt;/b&gt;" in rendered
+    assert "&lt;script&gt;x&lt;/script&gt;" in rendered
     assert ESCAPED in rendered
+
+
+def test_safe_html_with_code_keeps_bold_and_inline_code() -> None:
+    """Заголовок LLM становится жирным, обратные кавычки — ``<code>``."""
+    rendered = safe_html_with_code(
+        "<b>Проблема:</b> поле `json_object` не валидируется, "
+        "срабатывает <script>alert(1)</script>"
+    )
+
+    assert "<b>Проблема:</b>" in rendered
+    assert "&lt;b&gt;" not in rendered
+    assert "<code>json_object</code>" in rendered
+    assert "`json_object`" not in rendered
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
+    assert "<script>" not in rendered
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "<strong>Итог:</strong> поле `user_id` до пары, а дальше `<strong>` в",
+            "<b>Итог:</b> поле <code>user_id</code> до пары, а дальше `<strong>` в",
+            id="strong",
+        ),
+        pytest.param(
+            "В поле `name` нужен `strip`",
+            "В поле <code>name</code> нужен <code>strip</code>",
+            id="two-inline",
+        ),
+        pytest.param(
+            'Смотри ```json{"a": 1}``` внимательнее',
+            'Смотри ```json{"a": 1}``` внимательнее',
+            id="fence",
+        ),
+        pytest.param(
+            "Код `<b>x</b>` и формула `a < b` в строке",
+            "Код <code>&lt;b&gt;x&lt;/b&gt;</code> и формула "
+            "<code>a &lt; b</code> в строке",
+            id="code-inline-tags",
+        ),
+        pytest.param(
+            "Верни ```json `a` и `b` ...```",
+            "Верни ```json `a` и `b` ...```",
+            id="fence-with-quotes",
+        ),
+    ],
+)
+def test_safe_html_with_code_handles_bold_and_fences(
+    source: str,
+    expected: str,
+) -> None:
+    """Фенсы не трогаются, а ``<strong>`` становится тем же ``<b>``."""
+    assert safe_html_with_code(source) == expected
+
+
+def test_safe_html_with_code_skips_unpaired_bold() -> None:
+    """Одиночный ``<b>`` экранируется, а ``<strong>`` без пары — тоже."""
+    assert safe_html_with_code("Начало <b>без пары") == "Начало &lt;b&gt;без пары"
+    # Строку с одиночным ``<b>`` собираем из кусков: литерал с ним в исходнике
+    # выглядит как разметка и сбивает редактор с толку.
+    unpaired = "<strong>x</strong> и " + "<b>" + "y"
+    assert safe_html_with_code(unpaired) == "<b>x</b> и &lt;b&gt;y"
 
 
 @pytest.mark.parametrize(
@@ -265,6 +328,11 @@ def test_safe_html_with_code_keeps_block_tags_inside_code() -> None:
     rendered = safe_html_with_code("<code>x <b> y</code> a < b")
 
     assert rendered == "<code>x &lt;b&gt; y</code> a &lt; b"
+
+
+def test_safe_html_with_code_keeps_inline_code_inside_code() -> None:
+    """Обратные кавычки внутри листинга остаются текстом, теги не вложатся."""
+    assert safe_html_with_code("<code>QL `a`</code>") == "<code>QL `a`</code>"
 
 
 @pytest.mark.parametrize(
