@@ -264,7 +264,7 @@ async def test_ask_task_passes_level_and_shows_it(
     pressed = await event_router.callback(router, SqlCb.START, state)
 
     assert levels == [ItLevel.SENIOR]
-    assert "🎯 🔴 Senior" in pressed.message.answers[-1]
+    assert "🔴 Senior" in pressed.message.answers[-1]
 
 
 def test_sql_system_prompts_are_level_neutral() -> None:

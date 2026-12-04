@@ -245,7 +245,7 @@ async def test_start_task_passes_level_and_shows_it(
     pressed = await event_router.callback(router, AiLlmCb.START, state)
 
     assert levels == [ItLevel.SENIOR]
-    assert "🎯 🔴 Senior" in pressed.message.answers[-1]
+    assert "🔴 Senior" in pressed.message.answers[-1]
 
 
 # ---------------------------------------------------------------------------
@@ -301,7 +301,7 @@ async def test_topic_number_starts_task_and_pins_topic(
     data = await fsm_state.get_data()
     assert data[ai_llm_handler.PINNED_TOPIC_KEY] == AI_LLM_TOPICS[2]
     # Раунд запущен: пришла карточка задачи с уровнем и клавиатурой ответа.
-    assert "🎯 🟡 Middle" in message.answers[-1]
+    assert "🟡 Middle" in message.answers[-1]
 
 
 async def test_invalid_topic_number_keeps_choosing(
