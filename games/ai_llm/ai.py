@@ -548,11 +548,7 @@ async def generate_ai_llm_task(
     ``level`` — уровень сложности задачи и эталонного разбора.
     """
     chosen_topic = topic if topic in AI_LLM_TOPICS else random.choice(AI_LLM_TOPICS)
-    task_type = random.choices(
-        AI_LLM_TASK_TYPES,
-        weights=(35, 25, 40),
-        k=1,
-    )[0]
+    task_type = random.choices(AI_LLM_TASK_TYPES, weights=(35, 25, 40), k=1)[0]
     instruction = (
         "Придумай одну задачу по разработке и тестированию AI/LLM-приложений "
         f"в формате «{task_type}» по теме «{chosen_topic}».\n"

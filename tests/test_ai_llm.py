@@ -15,7 +15,7 @@ import games.ai_llm.handler as ai_llm_handler
 from common_keyboards import MainButton
 from games.ai_llm.ai import AI_LLM_TASK_TYPES, AI_LLM_TOPICS, AiLlmTask
 from games.ai_llm.keyboards import AiLlmCb
-from games.common import IT_LEVEL_DIRECTIVE_RULE, ItLevel
+from games.common import ItLevel
 from services.ai_client import NO_HTML_IN_JSON_RULE
 
 
@@ -26,18 +26,6 @@ def test_ai_llm_system_prompts_forbid_markdown() -> None:
         ai_llm_ai.SYSTEM_AI_LLM_CHECK_PROMPT,
     ):
         assert NO_HTML_IN_JSON_RULE in prompt
-
-
-def test_ai_llm_system_prompts_are_level_neutral() -> None:
-    """Описание уровней в промптах не дублируется: только ``ItLevel``."""
-    written_levels = ("Junior", "Middle", "Senior")
-
-    for prompt in (
-        ai_llm_ai.SYSTEM_AI_LLM_GEN_PROMPT,
-        ai_llm_ai.SYSTEM_AI_LLM_CHECK_PROMPT,
-    ):
-        assert IT_LEVEL_DIRECTIVE_RULE in prompt
-        assert not any(level in prompt for level in written_levels)
 
 
 def test_ai_llm_menu_label_uses_html_entity() -> None:

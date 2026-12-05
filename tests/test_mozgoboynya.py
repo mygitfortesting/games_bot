@@ -14,6 +14,7 @@ from aiogram.fsm.context import FSMContext
 from helpers import (
     EventRouter,
     FakeAiInstaller,
+    FakeMessage,
     FsmContextFactory,
     Stubber,
     assert_history_extended,
@@ -280,6 +281,24 @@ async def test_process_mozg_guess_wrong(
     # Главное правило игры: ни одной детали ответа в отказе.
     assert ROUND_DATA["answer"] not in text
     assert callbacks_of(message.answer_markups[-1]) == callbacks_of(mozg_solving_kb())
+
+
+async def test_process_mozg_guess_removes_status_plate(
+    router: Router,
+    event_router: EventRouter,
+    stub: Stubber,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Оценка версии идёт через статусную плашку и не оставляет её висеть."""
+    state = fsm_context({"mozg_round": ROUND_DATA, "attempts": 0}, MozgStates.solving)
+    stub.async_function(CHECK, result=MozgVerdict(is_correct=False, reply="мимо"))
+    fake = FakeMessage("деньги")
+
+    await event_router.message(router, "деньги", state, fake=fake)
+
+    # Первое сообщение — статус проверки, оно удалено после ответа модели.
+    assert fake.deleted == 1
+    assert fake.answers[0].startswith("🔍")
 
 
 async def test_guess_without_round_asks_to_restart(

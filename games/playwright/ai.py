@@ -9,6 +9,7 @@ from games.common import (
     ItLevel,
     build_level_hint,
     format_verdict_label,
+    normalize_task_type,
 )
 from services.ai_client import (
     DATA_NOT_INSTRUCTIONS_RULE,
@@ -426,14 +427,12 @@ SYSTEM_PLAYWRIGHT_CHECK_PROMPT = (
 
 def _normalize_task_type(value: str) -> str:
     """Приводит формат задачи от модели к подписи из ``PLAYWRIGHT_TASK_TYPES``."""
-    lowered = value.strip().lower()
-    if "баг" in lowered or "🐞" in value:
-        return BUG_TASK_TYPE
-    if "произойдёт" in lowered or "произойдет" in lowered or "🔮" in value:
-        return PREDICT_TASK_TYPE
-    if "напиш" in lowered or "✍" in value:
-        return WRITE_TASK_TYPE
-    return random.choice(PLAYWRIGHT_TASK_TYPES)
+    return normalize_task_type(
+        value,
+        PLAYWRIGHT_TASK_TYPES,
+        predict_markers=("произойдёт", "произойдет"),
+        fallback=random.choice,
+    )
 
 
 async def generate_playwright_task(
@@ -452,11 +451,7 @@ async def generate_playwright_task(
     chosen_topic = (
         topic if topic in PLAYWRIGHT_TOPICS else random.choice(PLAYWRIGHT_TOPICS)
     )
-    task_type = random.choices(
-        PLAYWRIGHT_TASK_TYPES,
-        weights=(70, 20, 10),
-        k=1,
-    )[0]
+    task_type = random.choices(PLAYWRIGHT_TASK_TYPES, weights=(70, 20, 10), k=1)[0]
     instruction = (
         "Придумай одну задачу по UI-автотестам на Python + Playwright "
         f"в формате «{task_type}» по теме «{chosen_topic}».\n"

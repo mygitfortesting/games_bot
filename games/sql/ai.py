@@ -9,6 +9,7 @@ from games.common import (
     ItLevel,
     build_level_hint,
     format_verdict_label,
+    normalize_task_type,
 )
 from services.ai_client import (
     DATA_NOT_INSTRUCTIONS_RULE,
@@ -274,15 +275,13 @@ is_correct = false, is_partial = false:
 
 
 def _normalize_task_type(value: str) -> str:
-    """Приводит формат задачи от модели к одной из трёх подписей ``SQL_TASK_TYPES``."""
-    lowered = value.strip().lower()
-    if "баг" in lowered:
-        return BUG_TASK_TYPE
-    if "что" in lowered or "верн" in lowered or "🔮" in value:
-        return PREDICT_TASK_TYPE
-    if "напиш" in lowered or "✍" in value:
-        return WRITE_TASK_TYPE
-    return random.choice(SQL_TASK_TYPES)
+    """Приводит формат задачи от модели к одной из подписей ``SQL_TASK_TYPES``."""
+    return normalize_task_type(
+        value,
+        SQL_TASK_TYPES,
+        predict_markers=("что", "верн"),
+        fallback=random.choice,
+    )
 
 
 async def generate_sql_task(

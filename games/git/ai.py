@@ -9,6 +9,7 @@ from games.common import (
     ItLevel,
     build_level_hint,
     format_verdict_label,
+    normalize_task_type,
 )
 from services.ai_client import (
     DATA_NOT_INSTRUCTIONS_RULE,
@@ -255,19 +256,12 @@ is_correct = false, is_partial = false:
 
 def _normalize_task_type(value: str) -> str:
     """Приводит формат задачи от модели к подписи из ``GIT_TASK_TYPES``."""
-    lowered = value.strip().lower()
-    if "шибк" in lowered or "баг" in lowered or "🐞" in value:
-        return BUG_TASK_TYPE
-    if (
-        "произойдёт" in lowered
-        or "произойдет" in lowered
-        or "теори" in lowered
-        or "🔮" in value
-    ):
-        return PREDICT_TASK_TYPE
-    if "напиш" in lowered or "✍" in value:
-        return WRITE_TASK_TYPE
-    return random.choice(GIT_TASK_TYPES)
+    return normalize_task_type(
+        value,
+        GIT_TASK_TYPES,
+        predict_markers=("произойдёт", "произойдет", "теори"),
+        fallback=random.choice,
+    )
 
 
 async def generate_git_task(

@@ -35,6 +35,7 @@ from games.qa.ai import (
 )
 from games.qa.handler import QaStates, qa_router
 from games.qa.kb_loader import (
+    EMPTY_KB_MESSAGE,
     KB_PATH,
     MIN_CONTENT_LENGTH,
     KbSection,
@@ -211,27 +212,6 @@ async def test_check_qa_answer_parses_verdict(
     assert verdict.reply == payload["reply"]
 
 
-@pytest.mark.parametrize("level", list(ItLevel))
-async def test_generate_qa_question_has_level_directive(
-    level: ItLevel,
-    fake_ai: FakeAiInstaller,
-) -> None:
-    """Промпт генерации содержит директиву выбранного уровня сложности."""
-    client = fake_ai(
-        [
-            {
-                "topic": "Термины",
-                "question": "Вопрос?",
-                "answer": "Эталон.",
-            }
-        ]
-    )
-
-    await generate_qa_question(KbSection(title="Тема", content="Текст"), level=level)
-
-    assert build_level_hint(level) in client.calls[0].user_prompt
-
-
 async def test_generate_qa_question_trims_long_section(
     fake_ai: FakeAiInstaller,
 ) -> None:
@@ -319,22 +299,6 @@ async def test_generate_and_check_qa_use_level(
 
     assert build_level_hint(ItLevel.JUNIOR) in client.calls[0].user_prompt
     assert build_level_hint(ItLevel.SENIOR) in client.calls[1].user_prompt
-
-
-async def test_check_qa_answer_sends_level_directive(
-    fake_ai: FakeAiInstaller,
-) -> None:
-    """Проверка ответа передаёт уровень сложности в промпт модели."""
-    client = fake_ai([{"is_correct": True, "is_partial": False, "reply": "ok"}])
-
-    await check_qa_answer(
-        question="Зачем нужен индекс?",
-        reference_answer="Индекс ускоряет чтение.",
-        user_answer="Искать быстрее",
-        level=ItLevel.SENIOR,
-    )
-
-    assert build_level_hint(ItLevel.SENIOR) in client.calls[0].user_prompt
 
 
 # ---------------------------------------------------------------------------
@@ -606,6 +570,49 @@ async def test_next_and_start_round_switch_pinned_topic(
 def router() -> Router:
     """Роутер QA: фильтры ``F.data`` и FSM работают как в бою."""
     return qa_router
+
+
+async def test_start_round_picks_random_section_when_none_passed(
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+) -> None:
+    """«🎲 По всей базе» без закреплённой темы берёт случайный раздел, а не падает."""
+    sections = [KbSection(title="SQL", content="x" * MIN_CONTENT_LENGTH)]
+    generated: list[KbSection | None] = []
+
+    async def fake_generate(
+        section: KbSection,
+        exclude_questions: list[str] | None = None,
+        *,
+        temperature: float = 0.9,
+        level: ItLevel = ItLevel.MIDDLE,
+    ) -> QaQuestion:
+        generated.append(section)
+        return QaQuestion(topic="SQL", question="Вопрос?", answer="Эталон.")
+
+    stub.value(GENERATE, fake_generate)
+    stub.value(LOAD_KB, lambda: sections)
+
+    pressed = await event_router.callback(qa_router, QaCb.START, fsm_context())
+
+    assert generated == [sections[0]]
+    assert "Вопрос?" in pressed.message.answers[-1]
+
+
+async def test_start_round_reports_empty_kb(
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+    stub: Stubber,
+) -> None:
+    """«🎲 По всей базе» при пустой базе показывает сообщение вместо вопроса."""
+    generate = stub.async_function(GENERATE)
+    stub.value(LOAD_KB, list)
+
+    pressed = await event_router.callback(qa_router, QaCb.START, fsm_context())
+
+    generate.assert_not_awaited()
+    assert pressed.message.answers[-1] == EMPTY_KB_MESSAGE
 
 
 async def test_ask_question_excludes_asked_questions(

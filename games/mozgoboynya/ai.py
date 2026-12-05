@@ -3,7 +3,10 @@
 from dataclasses import dataclass
 from typing import Any
 
+from games.common import RETRY_ATTEMPTS
 from services.ai_client import (
+    DEFAULT_TEMPERATURE_CHECK,
+    DEFAULT_TEMPERATURE_GENERATE,
     ask_ai_json,
     build_exclusion_hint,
     parse_bool,
@@ -95,11 +98,11 @@ async def generate_mozg_round(exclude_items: list[str] | None = None) -> MozgRou
     )
     user_prompt += build_exclusion_hint(exclude_items or [])
 
-    for attempt in range(2):
+    for attempt in range(RETRY_ATTEMPTS):
         data = await ask_ai_json(
             SYSTEM_MOZG_GEN_PROMPT,
             user_prompt,
-            temperature=1.0,
+            temperature=DEFAULT_TEMPERATURE_GENERATE + 0.1,
         )
         try:
             return MozgRound(
@@ -109,7 +112,7 @@ async def generate_mozg_round(exclude_items: list[str] | None = None) -> MozgRou
                 model_name=str(data.get("_model", "")),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
+            if attempt == RETRY_ATTEMPTS - 1:
                 raise
 
     raise RuntimeError("Некорректная структура JSON для вопроса «Мозгобойни»")
@@ -129,8 +132,12 @@ async def check_mozg_attempt(
         f"Оцени версию игрока строго по инструкции."
     )
 
-    for attempt in range(2):
-        data = await ask_ai_json(SYSTEM_MOZG_CHECK_PROMPT, user_prompt, temperature=0.2)
+    for attempt in range(RETRY_ATTEMPTS):
+        data = await ask_ai_json(
+            SYSTEM_MOZG_CHECK_PROMPT,
+            user_prompt,
+            temperature=DEFAULT_TEMPERATURE_CHECK,
+        )
         try:
             is_true_val = data.get("is_correct", data.get("is_true"))
             return MozgVerdict(
@@ -138,7 +145,7 @@ async def check_mozg_attempt(
                 reply=str(data["reply"]),
             )
         except (KeyError, ValueError, TypeError):
-            if attempt == 1:
+            if attempt == RETRY_ATTEMPTS - 1:
                 raise
 
     raise RuntimeError("Некорректная структура JSON для проверки «Мозгобойни»")

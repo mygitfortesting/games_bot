@@ -10,14 +10,12 @@
 from helpers import EventRouter, FsmContextFactory, Stubber
 
 import games.linux.ai as linux_ai
-from games.common import IT_LEVEL_DIRECTIVE_RULE
 from games.linux.ai import (
     LINUX_TASK_TYPES,
     LINUX_TOPICS,
     LinuxVerdict,
 )
 from games.linux.handler import LinuxStates, linux_router
-from services.ai_client import NO_HTML_IN_JSON_RULE
 
 # Функция проверки ответа, которую подменяют сценарии раунда.
 CHECK = "games.linux.handler.check_linux_answer"
@@ -40,16 +38,6 @@ TRICKY_ROUND = {**ROUND_DATA, "answer": TRICKY_REFERENCE}
 
 def test_linux_system_prompts_target_devops() -> None:
     """Промпты пишет DevOps-инженер: планку задаёт только ``ItLevel``."""
-    written_levels = ("Junior", "Middle", "Senior")
-
-    for prompt in (
-        linux_ai.SYSTEM_LINUX_GEN_PROMPT,
-        linux_ai.SYSTEM_LINUX_CHECK_PROMPT,
-    ):
-        assert IT_LEVEL_DIRECTIVE_RULE in prompt
-        assert not any(level in prompt for level in written_levels)
-        assert NO_HTML_IN_JSON_RULE in prompt
-
     assert "DevOps-инженер" in linux_ai.SYSTEM_LINUX_GEN_PROMPT
 
 

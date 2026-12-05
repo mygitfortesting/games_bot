@@ -94,6 +94,14 @@ async def check_echo_answer(
 
     options: list[str] = round_data["options"]
     correct_index: int = round_data["correct_index"]
+    if not 0 <= callback_data.choice < len(options):
+        # Кнопка от старого раунда: варианта под таким номером уже нет.
+        await callback.message.answer(
+            "Этого варианта больше нет. Нажми «Сгенерировать высказывания», "
+            "чтобы начать новый раунд.",
+            reply_markup=echo_round_kb(),
+        )
+        return
     chosen_text = options[callback_data.choice]
     correct_text = options[correct_index]
 

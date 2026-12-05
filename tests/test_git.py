@@ -11,7 +11,7 @@
 from helpers import EventRouter, FakeAiInstaller, FsmContextFactory, Stubber
 
 import games.git.ai as git_ai
-from games.common import IT_LEVEL_DIRECTIVE_RULE, ItLevel, build_level_hint
+from games.common import ItLevel, build_level_hint
 from games.git.ai import (
     GIT_TASK_TYPES,
     GIT_TOPICS,
@@ -19,7 +19,6 @@ from games.git.ai import (
     generate_git_task,
 )
 from games.git.handler import GitStates, git_router
-from services.ai_client import NO_HTML_IN_JSON_RULE
 
 # Функция проверки ответа, которую подменяют сценарии раунда.
 CHECK = "games.git.handler.check_git_answer"
@@ -38,18 +37,8 @@ TRICKY_REFERENCE = "<code><<<<<<< HEAD</code> Разбор: маркер HEAD~1 
 TRICKY_ROUND = {**ROUND_DATA, "answer": TRICKY_REFERENCE}
 
 
-def test_git_system_prompts_are_level_neutral() -> None:
-    """Описание уровней в промптах не дублируется: только ``ItLevel``."""
-    written_levels = ("Junior", "Middle", "Senior")
-
-    for prompt in (
-        git_ai.SYSTEM_GIT_GEN_PROMPT,
-        git_ai.SYSTEM_GIT_CHECK_PROMPT,
-    ):
-        assert IT_LEVEL_DIRECTIVE_RULE in prompt
-        assert not any(level in prompt for level in written_levels)
-        assert NO_HTML_IN_JSON_RULE in prompt
-
+def test_git_system_prompts_target_version_control() -> None:
+    """Роль промптов Git своя; нейтральность уровней — общий тест тренажёров."""
     assert "контролю версий Git" in git_ai.SYSTEM_GIT_GEN_PROMPT
 
 

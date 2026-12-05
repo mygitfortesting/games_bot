@@ -151,7 +151,6 @@ async def give_up_mozg(callback: types.CallbackQuery, state: FSMContext) -> None
     if not isinstance(callback.message, types.Message):
         return
 
-    await state.set_state(None)
     data = await state.get_data()
     round_data: dict | None = data.get("mozg_round")
     attempts: int = int(data.get("attempts", 0))
@@ -163,6 +162,7 @@ async def give_up_mozg(callback: types.CallbackQuery, state: FSMContext) -> None
         )
         return
 
+    await state.set_state(None)
     await callback.message.answer(
         f"🏳️ <b>Сдаёшься!</b> Ведущий открывает карточку с ответом.\n\n"
         f"✅ <b>Ответ:</b>\n{safe_html_with_code(str(round_data.get('answer', '')))}\n\n"
@@ -191,10 +191,14 @@ async def process_mozg_guess(message: types.Message, state: FSMContext) -> None:
     current_attempts: int = int(data.get("attempts", 0))
     next_attempts = current_attempts + 1
 
-    verdict = await check_mozg_attempt(
-        round_data=round_data,
-        user_guess=message.text,
-        attempt_num=next_attempts,
+    status_message = await message.answer("🔍 Сверяю версию с ответом...")
+    verdict = await run_with_status(
+        status_message,
+        lambda: check_mozg_attempt(
+            round_data=round_data,
+            user_guess=message.text or "",
+            attempt_num=next_attempts,
+        ),
     )
 
     if verdict.is_correct:

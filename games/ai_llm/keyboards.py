@@ -12,11 +12,10 @@ from common_keyboards import (
     ButtonSpec,
     MainButton,
     MainCb,
-    TextButtonSpec,
     add_button,
     add_it_level_row,
     build_menu,
-    text_button,
+    saved_button,
 )
 from games.common import ItLevel
 
@@ -44,15 +43,6 @@ class AiLlmTopicCallback(CallbackData, prefix="ai_llm_topic"):
     """Выбор конкретной темы тренажёра по её номеру в списке."""
 
     index: int
-
-
-def saved_button(cb: str) -> TextButtonSpec:
-    """Кнопка «✅ Сохранено»: тот же сигнал копилки, но без повторной отправки.
-
-    Живёт фабрикой, а не членом Enum: `callback_data` совпадает с «💾 В копилку»,
-    а такой дубль внутри одного `*Button` запрещён.
-    """
-    return text_button("✅ Сохранено", cb)
 
 
 class AiLlmButton(Enum):

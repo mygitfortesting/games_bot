@@ -30,7 +30,15 @@ from helpers import (
 )
 
 from common_keyboards import ItLevelCallback, MainButton, MainCb
-from games.common import IT_LEVEL_KEY, ItLevel, build_level_hint
+from games.common import (
+    CARD_SAVED_TEXT,
+    IT_LEVEL_DIRECTIVE_RULE,
+    IT_LEVEL_KEY,
+    ROUND_EXPIRED_TEXT,
+    ItLevel,
+    build_level_hint,
+)
+from services.ai_client import NO_HTML_IN_JSON_RULE
 
 
 @dataclass(frozen=True)
@@ -109,6 +117,18 @@ class ItTrainerSpec:
             "answer": "<code>эталон раунда</code>",
             "model_name": "test/model",
         }
+
+    @property
+    def gen_prompt(self) -> str:
+        """Системный промпт генерации задачи этого тренажёра."""
+        prefix = "AI_LLM" if self.game_id == "ai_llm" else self.game_id.upper()
+        return getattr(self.ai, f"SYSTEM_{prefix}_GEN_PROMPT")
+
+    @property
+    def check_prompt(self) -> str:
+        """Системный промпт проверки ответа этого тренажёра."""
+        prefix = "AI_LLM" if self.game_id == "ai_llm" else self.game_id.upper()
+        return getattr(self.ai, f"SYSTEM_{prefix}_CHECK_PROMPT")
 
     def menu_kb(self) -> InlineKeyboardMarkup:
         """Стартовое меню игры с рядом уровней сложности."""
@@ -574,6 +594,18 @@ async def test_generate_and_check_pass_level_hint(
 
 
 @pytest.mark.parametrize("factory", ALL_SPEC_FACTORIES)
+def test_system_prompts_are_level_neutral(factory: Any) -> None:
+    """Описание уровней живёт только в ``ItLevel``: в промптах его нет."""
+    trainer = factory()
+    written_levels = ("Junior", "Middle", "Senior")
+
+    for prompt in (trainer.gen_prompt, trainer.check_prompt):
+        assert IT_LEVEL_DIRECTIVE_RULE in prompt
+        assert not any(level in prompt for level in written_levels)
+        assert NO_HTML_IN_JSON_RULE in prompt
+
+
+@pytest.mark.parametrize("factory", ALL_SPEC_FACTORIES)
 @pytest.mark.parametrize(("flags", "header"), VERDICT_FLAGS)
 async def test_process_answer_always_shows_reference(
     factory: Any,
@@ -684,6 +716,46 @@ async def test_save_card_without_chat_alerts_admin(
     callback.answer.assert_awaited_once_with(
         trainer.handler.NO_SAVE_CHAT_TEXT, show_alert=True
     )
+
+
+@pytest.mark.parametrize("factory", ALL_SPEC_FACTORIES)
+async def test_save_card_twice_does_not_duplicate_card(
+    factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Повторный клик «💾 В копилку» / «✅ Сохранено» не дублирует карточку."""
+    trainer = factory()
+    monkeypatch.setenv("ADMIN_ID", "777")
+    monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
+    callback = make_save_callback(user_id=777)
+    state = fsm_context({trainer.handler.ROUND_KEY: trainer.round_data})
+
+    await trainer.save_handler(callback, state)
+    await trainer.save_handler(callback, state)
+
+    # Первый клик отправляет карточку, второй — только отвечает «Сохранено».
+    callback.bot.send_message.assert_awaited_once()
+    assert callback.answer.await_args_list[-1].args == (CARD_SAVED_TEXT,)
+    assert (await state.get_data())[trainer.handler.SAVED_KEY] is True
+
+
+@pytest.mark.parametrize("factory", ALL_SPEC_FACTORIES)
+async def test_save_card_without_round_alerts(
+    factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Устаревший раунд: владельцу сообщают об этом, карточка не уходит."""
+    trainer = factory()
+    monkeypatch.setenv("ADMIN_ID", "777")
+    monkeypatch.setenv("QA_SAVE_CHAT_ID", "-100777")
+    callback = make_save_callback(user_id=777)
+
+    await trainer.save_handler(callback, fsm_context({}))
+
+    callback.bot.send_message.assert_not_awaited()
+    callback.answer.assert_awaited_once_with(ROUND_EXPIRED_TEXT, show_alert=True)
 
 
 # ---------------------------------------------------------------------------

@@ -11,7 +11,7 @@
 from helpers import EventRouter, FakeAiInstaller, FsmContextFactory, Stubber
 
 import games.playwright.ai as playwright_ai
-from games.common import IT_LEVEL_DIRECTIVE_RULE, ItLevel, build_level_hint
+from games.common import ItLevel, build_level_hint
 from games.playwright.ai import (
     PLAYWRIGHT_TASK_TYPES,
     PLAYWRIGHT_TOPICS,
@@ -64,18 +64,6 @@ def test_playwright_check_rejects_other_stacks() -> None:
 
     assert "Не оценивай ответ с позиции Selenium" in prompt
     assert NO_HTML_IN_JSON_RULE in prompt
-
-
-def test_playwright_system_prompts_are_level_neutral() -> None:
-    """Описание уровней в промптах не дублируется: только ``ItLevel``."""
-    written_levels = ("Junior", "Middle", "Senior")
-
-    for prompt in (
-        playwright_ai.SYSTEM_PLAYWRIGHT_GEN_PROMPT,
-        playwright_ai.SYSTEM_PLAYWRIGHT_CHECK_PROMPT,
-    ):
-        assert IT_LEVEL_DIRECTIVE_RULE in prompt
-        assert not any(level in prompt for level in written_levels)
 
 
 async def test_playwright_prompt_has_level_and_no_topic_list(

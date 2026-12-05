@@ -10,9 +10,9 @@ import contextlib
 import html
 import os
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 from aiogram import types
 from aiogram.exceptions import TelegramBadRequest
@@ -184,6 +184,79 @@ async def run_with_status[RoundT](
         # Сообщение могло устареть или уже быть удалённым — это не наш сбой.
         with contextlib.suppress(TelegramBadRequest):
             await status_message.delete()
+
+
+async def edit_or_send(
+    message: types.Message,
+    text: str,
+    reply_markup: types.InlineKeyboardMarkup,
+    *,
+    parse_mode: str | None = "HTML",
+) -> None:
+    """Правит сообщение бота, а если Telegram не даёт — присылает новое.
+
+    ``edit_text`` падает ``TelegramBadRequest``, когда сообщение устарело или
+    не редактируется (``message is not modified``). В этом случае игроку
+    приходит новое сообщение, а не сообщение о «перегруженной нейросети».
+    """
+    try:
+        await message.edit_text(text, reply_markup=reply_markup, parse_mode=parse_mode)
+    except TelegramBadRequest:
+        await message.answer(text, reply_markup=reply_markup, parse_mode=parse_mode)
+
+
+async def current_level(state: FSMContext) -> ItLevel:
+    """Уровень сложности из FSM (Middle, если игрок ещё не выбирал)."""
+    return get_it_level(await state.get_data())
+
+
+def topics_text(titles: Sequence[str], title: str) -> str:
+    """Нумерованный список тем с HTML-экранированием названий."""
+    return numbered_topics_text(title, titles, escape=safe_html_with_code)
+
+
+def topic_from_number(
+    raw: str,
+    titles: Sequence[str],
+    valid: Collection[str],
+) -> str | None:
+    """Тема по введённому в чат номеру или ``None``, если номер не подходит.
+
+    Номер нумеруется с единицы, а сохранённый список тем мог устареть: выбранная
+    тема обязана быть в актуальном наборе ``valid``.
+    """
+    text = raw.strip()
+    if not text.isdigit():
+        return None
+    number = int(text)
+    if not 1 <= number <= len(titles):
+        return None
+    title = titles[number - 1]
+    return title if title in valid else None
+
+
+def normalize_task_type(
+    value: str,
+    task_types: Sequence[str],
+    *,
+    predict_markers: Sequence[str],
+    fallback: Callable[[Sequence[str]], str],
+) -> str:
+    """Приводит формат задачи от модели к одной из подписей ``task_types``.
+
+    ``task_types`` — три подписи в порядке (написать, найти баг, предсказать);
+    ``predict_markers`` — ключевые слова формата «предсказать», отличающиеся
+    у тренажёров; ``fallback`` — выбор случайного формата, если маркеров нет.
+    """
+    write_type, bug_type, predict_type = task_types
+    lowered = value.strip().lower()
+    if "баг" in lowered or "шибк" in lowered or "🐞" in value:
+        return bug_type
+    if any(marker in lowered for marker in predict_markers) or "🔮" in value:
+        return predict_type
+    if "напиш" in lowered or "✍" in value:
+        return write_type
+    return fallback(task_types)
 
 
 def load_history(state_data: dict[str, Any], key: str) -> list[str]:
@@ -390,3 +463,118 @@ def save_card_body(tag: str, lines: Sequence[str], last_review: str = "") -> str
         review = safe_html_with_code(last_review)
         card += f"\n\n💡 <b>Разбор ответа ИИ:</b>\n{review}"
     return card
+
+
+class TaskWithTaskType(Protocol):
+    """Модель задачи IT-тренажёра: тема, формат, условие, эталон и модель.
+
+    Поля только для чтения: frozen-dataclass игр их не переписывает.
+    """
+
+    @property
+    def topic(self) -> str: ...
+
+    @property
+    def task_type(self) -> str: ...
+
+    @property
+    def prompt_text(self) -> str: ...
+
+    @property
+    def answer(self) -> str: ...
+
+    @property
+    def model_name(self) -> str: ...
+
+
+def task_card_body(
+    emoji: str,
+    tag: str,
+    task: TaskWithTaskType,
+    level: ItLevel,
+    last_review: str = "",
+) -> str:
+    """Карточка копилки задачи IT-тренажёра: тема, формат, условие и эталон.
+
+    Все тексты от LLM проходят через :func:`safe_html_with_code`: символы ``<`` и
+    ``>`` (SQL-условия, листинги, редиректы) не должны ломать HTML-разметку.
+    К тегу добавляется короткая метка уровня: ``#sql_база · Senior``.
+    """
+    lines = (
+        f"{emoji} <b>Тема:</b> {safe_html_with_code(task.topic)}",
+        f"🎯 <b>Формат:</b> {safe_html_with_code(task.task_type)}",
+        "",
+        "❓ <b>Задача:</b>",
+        safe_html_with_code(task.prompt_text),
+        "",
+        "📖 <b>Эталон:</b>",
+        safe_html_with_code(task.answer),
+    )
+    return save_card_body(f"{tag} · {level.tag}", lines, last_review)
+
+
+# Сообщения копилки IT-игр: общий текст отказов и подтверждения.
+ROUND_EXPIRED_TEXT = "Задача уже устарела — запусти новую"
+NO_BOT_TEXT = "Бот недоступен, попробуй ещё раз"
+SEND_CARD_FAILED_TEXT = "Не удалось отправить карточку в канал"
+CARD_SAVED_TEXT = "Сохранено в канал ✅"
+
+
+async def save_card_to_channel(
+    callback: types.CallbackQuery,
+    state: FSMContext,
+    card: str | None,
+    finished_kb: Callable[[bool, bool, bool], types.InlineKeyboardMarkup],
+    *,
+    in_topic: bool,
+    saved_key: str,
+) -> None:
+    """Отправляет карточку в канал-копилку владельцу и помечает кнопку нажатой.
+
+    ``card`` — готовая карточка (``None``, если раунд устарел), ``finished_kb`` —
+    фабрика клавиатуры после эталона. Повторный клик «✅ Сохранено» не дублирует
+    карточку: флаг ``saved_key`` в FSM гасит повторную отправку.
+    """
+    from_user = callback.from_user
+    if from_user is None or not is_admin(from_user.id):
+        await callback.answer()
+        return
+
+    chat_id = save_chat_id()
+    if not chat_id:
+        await callback.answer(NO_SAVE_CHAT_TEXT, show_alert=True)
+        return
+
+    data = await state.get_data()
+    if data.get(saved_key):
+        await callback.answer(CARD_SAVED_TEXT)
+        return
+
+    if card is None:
+        await callback.answer(ROUND_EXPIRED_TEXT, show_alert=True)
+        return
+
+    bot = callback.bot
+    if bot is None:
+        await callback.answer(NO_BOT_TEXT, show_alert=True)
+        return
+
+    try:
+        await bot.send_message(
+            chat_id=chat_id,
+            text=card,
+            parse_mode="HTML",
+            disable_notification=True,
+        )
+    except TelegramBadRequest:
+        await callback.answer(SEND_CARD_FAILED_TEXT, show_alert=True)
+        return
+
+    await state.update_data({saved_key: True})
+    message = callback.message
+    if isinstance(message, types.Message):
+        with contextlib.suppress(TelegramBadRequest):
+            await message.edit_reply_markup(
+                reply_markup=finished_kb(True, True, in_topic)
+            )
+    await callback.answer(CARD_SAVED_TEXT)

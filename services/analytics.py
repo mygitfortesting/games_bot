@@ -47,9 +47,14 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.types import TelegramObject, Update
 
 from common_keyboards import BOT_COMMANDS, ButtonSpec, MainButton, MainCb
+from games.ai_llm.keyboards import AiLlmButton
 from games.courage.keyboards import CourageButton
+from games.devils_advocate.keyboards import DevilButton
 from games.echo.keyboards import EchoButton, EchoCallback
 from games.fort.keyboards import FortButton
+from games.git.keyboards import GitButton
+from games.linux.keyboards import LinuxButton
+from games.manipulation.keyboards import ManipulationButton
 from games.mozgoboynya.keyboards import MozgButton
 from games.playwright.keyboards import PlaywrightButton, PlaywrightTopicCallback
 from games.python.keyboards import PythonButton, PythonTopicCallback
@@ -68,6 +73,8 @@ BUTTON_ENUMS: tuple[Iterable[ButtonSpec], ...] = (
     MainButton,
     EchoButton,
     CourageButton,
+    ManipulationButton,
+    DevilButton,
     TruthButton,
     RiddleButton,
     FortButton,
@@ -76,6 +83,9 @@ BUTTON_ENUMS: tuple[Iterable[ButtonSpec], ...] = (
     SqlButton,
     PythonButton,
     PlaywrightButton,
+    LinuxButton,
+    GitButton,
+    AiLlmButton,
 )
 
 CALLBACK_TITLES: dict[str, str] = {}
@@ -106,6 +116,8 @@ TRUTH_CHOICE_TITLES: dict[bool, str] = {
 COMMAND_TITLES: dict[str, str] = {cmd.slash: cmd.log_text for cmd in BOT_COMMANDS}
 
 # Переходы по меню, которые в ленту не пишем — это шум, а не действие.
+# Открытие игры (``MainCb.LAB_*`` / ``MainCb.IT_*``) остаётся в ленте и в
+# статистике: это запуск игры, а не навигация.
 NOISE_CALLBACKS: frozenset[str] = frozenset(
     {
         MainCb.MENU_MAIN,
@@ -119,8 +131,10 @@ NOISE_CALLBACKS: frozenset[str] = frozenset(
 GAME_LAUNCHES: dict[str, str] = {
     btn.cb: btn.text
     for btn in (
+        MainButton.LAB_DEVIL,
         MainButton.LAB_ECHO,
         MainButton.LAB_COURAGE,
+        MainButton.LAB_MANIPULATION,
         MainButton.TRUTH_OR_FALSE,
         MainButton.RIDDLE,
         MainButton.LAB_FORT,
@@ -129,6 +143,9 @@ GAME_LAUNCHES: dict[str, str] = {
         MainButton.IT_SQL,
         MainButton.IT_PYTHON,
         MainButton.IT_PLAYWRIGHT,
+        MainButton.IT_LINUX,
+        MainButton.IT_GIT,
+        MainButton.IT_AI_LLM,
     )
 }
 

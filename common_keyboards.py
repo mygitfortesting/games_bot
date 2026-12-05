@@ -44,6 +44,8 @@ def text_button(text: str, cb: str, style: str | None = None) -> TextButtonSpec:
 # («Правила игры», «📜 Правила игры») в games/*/keyboards.py запрещены.
 RULES_BUTTON_TEXT = "🧭 Правила"
 BACK_BUTTON_TEXT = "🔙 В начало"
+# Подпись кнопки копилки после успешной отправки карточки.
+SAVED_BUTTON_TEXT = "✅ Сохранено"
 
 
 def rules_button(cb: str) -> TextButtonSpec:
@@ -54,6 +56,15 @@ def rules_button(cb: str) -> TextButtonSpec:
 def back_button(cb: str) -> TextButtonSpec:
     """Кнопка правил с общим текстом ``BACK_BUTTON_TEXT``."""
     return text_button(BACK_BUTTON_TEXT, cb)
+
+
+def saved_button(cb: str) -> TextButtonSpec:
+    """Кнопка «✅ Сохранено»: тот же сигнал копилки, но без повторной отправки.
+
+    Живёт фабрикой, а не членом Enum: ``callback_data`` совпадает с
+    «💾 В копилку», а такой дубль внутри одного ``*Button`` запрещён.
+    """
+    return text_button(SAVED_BUTTON_TEXT, cb)
 
 
 # Метка выбранного уровня сложности в кнопках IT-тренажёров.

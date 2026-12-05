@@ -139,6 +139,24 @@ async def test_echo_answer_without_round_asks_to_restart(
     )
 
 
+async def test_echo_answer_rejects_stale_index(
+    router: Router,
+    event_router: EventRouter,
+    fsm_context: FsmContextFactory,
+) -> None:
+    """Номер от старого раунда не роняет игру: подсказка вместо IndexError."""
+    state = fsm_context({"echo_round": ROUND_DATA})
+
+    callback = await event_router.callback(
+        router, EchoCallback(choice=99).pack(), state
+    )
+
+    assert "больше нет" in callback.message.answers[-1]
+    assert callbacks_of(callback.message.answer_markups[-1]) == callbacks_of(
+        echo_round_kb()
+    )
+
+
 async def test_rule_echo_edits_message(
     router: Router,
     event_router: EventRouter,

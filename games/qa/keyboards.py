@@ -11,11 +11,10 @@ from common_keyboards import (
     ButtonSpec,
     MainButton,
     MainCb,
-    TextButtonSpec,
     add_button,
     add_it_level_row,
     build_menu,
-    text_button,
+    saved_button,
 )
 from games.common import ItLevel
 
@@ -29,15 +28,6 @@ class QaCb(StrEnum):
     SHOW_ANSWER = "it:qa-show-answer"
     SAVE = "it:qa-save"
     TOPICS = "it:qa-topics"
-
-
-def saved_button(cb: str) -> TextButtonSpec:
-    """Кнопка «✅ Сохранено»: тот же сигнал копилки, но без повторной отправки.
-
-    Живёт фабрикой, а не членом Enum: `callback_data` совпадает с «💾 В копилку»,
-    а такой дубль внутри одного `*Button` запрещён.
-    """
-    return text_button("✅ Сохранено", cb)
 
 
 class QaButton(Enum):

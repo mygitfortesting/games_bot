@@ -52,6 +52,26 @@ VALID_MARKUP: list[tuple[str, str]] = [
         "<b>Заголовок</b> <code>print('&lt;b&gt;')</code>",
         id="bold-inside-listing",
     ),
+    pytest.param(
+        "<strong>Итог:</strong> поле `user_id` до пары, а дальше `<strong>` в",
+        "<b>Итог:</b> поле <code>user_id</code> до пары, а дальше `<strong>` в",
+        id="strong-and-inline",
+    ),
+    pytest.param(
+        "В поле `name` нужен `strip`",
+        "В поле <code>name</code> нужен <code>strip</code>",
+        id="two-inline",
+    ),
+    pytest.param(
+        'Смотри ```json{"a": 1}``` внимательнее',
+        'Смотри ```json{"a": 1}``` внимательнее',
+        id="fence",
+    ),
+    pytest.param(
+        "<code>QL `a`</code>",
+        "<code>QL `a`</code>",
+        id="inline-quotes-inside-listing",
+    ),
 ]
 
 # Непарные теги ``<code>``: открывающий исчезает, закрывающий остаётся текстом.
@@ -69,6 +89,31 @@ BROKEN_MARKUP: list[tuple[str, str]] = [
         id="unknown-tags",
     ),
     pytest.param("<b>жирный", "&lt;b&gt;жирный", id="unpaired-bold"),
+    pytest.param(
+        "<strong>x</strong> и <b>y",
+        "<b>x</b> и &lt;b&gt;y",
+        id="paired-strong-and-unpaired-bold",
+    ),
+]
+
+# Блочные HTML-теги модели превращаются в переносы строк, а не в видимый текст.
+BLOCK_TAGS: list[tuple[str, str]] = [
+    pytest.param("<p>Текст</p><p>Второй</p>", "Текст\n\nВторой", id="p"),
+    pytest.param("Первая<br>Вторая", "Первая\nВторая", id="br"),
+    pytest.param("Первая<BR />Вторая", "Первая\nВторая", id="br-upper"),
+    pytest.param("Первая<br/>Вторая", "Первая\nВторая", id="br-slash"),
+    pytest.param("<div>Один</div><div>Два</div>", "Один\n\nДва", id="div"),
+    pytest.param(
+        "<p>Сравнение a < b</p><p>Второй<br>абзац id <> 0</p>",
+        "Сравнение a &lt; b\n\nВторой\nабзац id &lt;&gt; 0",
+        id="paragraphs-and-sql",
+    ),
+    pytest.param("<p>a</p>\n\n\n\n<p>b</p>", "a\n\nb", id="collapsed-blank-lines"),
+    pytest.param(
+        "<code>x <b> y</code> a < b",
+        "<code>x &lt;b&gt; y</code> a &lt; b",
+        id="block-tag-inside-code",
+    ),
 ]
 
 
@@ -97,6 +142,21 @@ def test_safe_html_with_code_handles_unpaired_code_tag(
 
     assert rendered == expected
     assert rendered.count("<code>") == rendered.count("</code>")
+
+
+@pytest.mark.parametrize(("source", "expected"), BLOCK_TAGS)
+def test_safe_html_with_code_turns_block_tags_into_line_breaks(
+    source: str,
+    expected: str,
+) -> None:
+    """Блочные теги LLM становятся переносами, а не видимыми ``&lt;p&gt;``."""
+    rendered = safe_html_with_code(source)
+
+    assert rendered == expected
+    assert "&lt;p&gt;" not in rendered
+    assert "&lt;br" not in rendered
+    assert "&lt;/p&gt;" not in rendered
+    assert "&lt;div&gt;" not in rendered
 
 
 def test_save_card_body_puts_tag_first_and_review_last() -> None:
